@@ -282,7 +282,8 @@ impl RulePacks {
         self.packs.get(publisher)
     }
 
-    /// The default pack extended by `publisher`'s pack; the default pack alone when there is none.
+    /// The default pack extended by `publisher`'s pack. `"default"` is the default pack alone; any
+    /// other name that no loaded pack has is refused (`CoreError::Invalid`), not silently defaulted.
     pub fn resolve(&self, publisher: &str) -> Result<RulePack, CoreError> {
         let default = self
             .packs
@@ -291,7 +292,12 @@ impl RulePacks {
             .unwrap_or_else(RulePack::default_pack);
         match self.packs.get(publisher) {
             Some(p) if p.publisher != "default" => default.extended_by(p),
-            _ => Ok(default),
+            Some(_) => Ok(default),
+            None if publisher == "default" => Ok(default),
+            None => Err(CoreError::invalid(format!(
+                "unknown rule pack {:?}",
+                publisher.chars().take(64).collect::<String>()
+            ))),
         }
     }
 }

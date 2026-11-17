@@ -1,12 +1,17 @@
 //! Bounded reference extraction: glTF/GLB URIs, OBJ mtllib, MTL map_*. Owner: WP-13.
 //! Contract: implementation-plan §5.1 (References). Everything parsed here is untrusted.
 
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::Path;
+
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
 use crate::relpath::RelPath;
 
-/// Files larger than this are rejected (glTF/GLB) or read only up to this prefix (OBJ/MTL).
+/// glTF files larger than this are rejected; OBJ/MTL are read only up to this prefix; a GLB is
+/// bounded by its JSON chunk, not by its size.
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 /// glTF JSON nesting deeper than this is rejected before parsing.
 pub const MAX_JSON_DEPTH: usize = 128;
@@ -100,6 +105,42 @@ pub fn extract(source: &RelPath, bytes: &[u8]) -> RefsResult {
         Some("mtl") => mtl(bytes),
         _ => RefsResult::failed(RefsError::Unsupported),
     }
+}
+
+// ---------------------------------------------------------------- bounded reads
+
+/// Read the 20-byte GLB header and the JSON chunk that follows it, nothing else. The result is a
+/// prefix of the file that [`extract`] accepts for a `.glb`: the BIN chunk (usually most of the
+/// file) is never read. A JSON chunk longer than [`MAX_BYTES`] is not read; only the header is
+/// returned and `extract` reports `too_large`. A short or non-GLB file returns what it has, and
+/// `extract` reports `malformed`.
+pub fn read_glb_json_prefix(path: &Path) -> io::Result<Vec<u8>> {
+    let mut f = File::open(path)?;
+    let mut head = Vec::with_capacity(20);
+    (&mut f).take(20).read_to_end(&mut head)?;
+    if head.len() < 20 || &head[0..4] != b"glTF" || &head[16..20] != b"JSON" {
+        return Ok(head);
+    }
+    let len = u32::from_le_bytes([head[12], head[13], head[14], head[15]]) as usize;
+    if len > MAX_BYTES {
+        return Ok(head);
+    }
+    (&mut f).take(len as u64).read_to_end(&mut head)?;
+    Ok(head)
+}
+
+/// The bytes [`extract`] needs for `source`: the JSON chunk prefix for a `.glb`
+/// ([`read_glb_json_prefix`]); otherwise the file up to `MAX_BYTES + 1` bytes (so a `.gltf` over
+/// the cap is seen as too large, and OBJ/MTL are cut at the cap).
+pub fn read_for_extract(path: &Path, source: &RelPath) -> io::Result<Vec<u8>> {
+    if source.ext_lower().as_deref() == Some("glb") {
+        return read_glb_json_prefix(path);
+    }
+    let mut buf = Vec::new();
+    File::open(path)?
+        .take(MAX_BYTES as u64 + 1)
+        .read_to_end(&mut buf)?;
+    Ok(buf)
 }
 
 // ---------------------------------------------------------------- glTF
@@ -212,7 +253,9 @@ fn gltf_ref(kind: RefKind, uri: &str) -> ExtractedRef {
 }
 
 fn gltf(bytes: &[u8], glb: bool) -> RefsResult {
-    if bytes.len() > MAX_BYTES {
+    // A GLB is bounded by its JSON chunk (`glb_json_chunk`), not by the file: the BIN chunk is
+    // never read, so a large GLB is fine.
+    if !glb && bytes.len() > MAX_BYTES {
         return RefsResult::failed(RefsError::TooLarge);
     }
     let json = if glb {

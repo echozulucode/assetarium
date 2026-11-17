@@ -679,6 +679,7 @@ fn two_concurrent_syncs_apply_once_and_lose_nothing() {
                                 gate.wait();
                             }
                         })),
+                        ..SyncOptions::default()
                     };
                     sync_with(&cat, &db, &opts).unwrap()
                 })

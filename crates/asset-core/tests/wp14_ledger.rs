@@ -92,7 +92,7 @@ fn fixture_with(version: &str, seq: u64, extra: Option<(&str, &[u8])>) -> Fx {
     let manifest =
         Manifest::from_scan(pack.clone(), version.parse().unwrap(), seq, &s, &opts, None);
     let map = manifest.header.subpacks.clone();
-    let slug = map["KayKit Dungeon"].clone();
+    let slug = map["KayKit Dungeon"].to_string();
     let files: Vec<GroupFile> = manifest
         .entries
         .iter()
@@ -102,7 +102,7 @@ fn fixture_with(version: &str, seq: u64, extra: Option<(&str, &[u8])>) -> Fx {
             hash: None, // exercise the manifest lookup
         })
         .collect();
-    let sp = |p: &RelPath| -> SubpackId { map[p.top().unwrap_or("")].parse().unwrap() };
+    let sp = |p: &RelPath| -> SubpackId { map[p.top().unwrap_or("")].clone() };
     let root = d.path().to_owned();
     let groups = group_release(&files, &sp, &RulePack::default_pack(), &mut |p| {
         fs::read(root.join(p.as_str()))
@@ -740,4 +740,52 @@ fn commit_release_guard_failure_writes_no_manifest() {
     // Pack without a ledger: every manifest is pending.
     let p2 = d.path().join("packs/none");
     assert!(pending_manifests(&p2, None).unwrap().is_empty());
+}
+
+/// WP-18c M1: `prev: None` against a pack that already has a ledger refuses before anything is
+/// written; the committed manifest keeps its bytes.
+#[test]
+fn commit_release_first_mint_refuses_existing_ledger_without_touching_manifest() {
+    let d = catalog();
+    let pack_dir = d.path().join("packs/kay-pack");
+    let lock = CatalogLock::acquire_default(d.path()).unwrap();
+    let fx = fixture();
+    let l = mint(&fx);
+    let m = fx.manifest.to_bytes(&clock()).unwrap();
+    commit_release(&pack_dir, &m, None, &l, &lock).unwrap();
+    let mpath = manifest_path(&pack_dir, &"1.0.0".parse().unwrap());
+    let before = fs::read(&mpath).unwrap();
+
+    let fx2 = fixture_with("1.0.0", 1, Some(("KayKit Dungeon/art/other.png", b"other")));
+    let m2 = fx2.manifest.to_bytes(&clock()).unwrap();
+    assert_ne!(m, m2);
+    assert!(matches!(
+        guard_err(commit_release(&pack_dir, &m2, None, &l, &lock)),
+        GuardError::FileChanged(_)
+    ));
+    assert_eq!(fs::read(&mpath).unwrap(), before);
+}
+
+/// WP-18c M1: a non-NotFound error reading the existing manifest is a refusal, not a skip.
+/// (A directory where the manifest should be gives a read error that is not NotFound.)
+#[test]
+fn commit_release_unreadable_existing_manifest_is_refused() {
+    let d = catalog();
+    let pack_dir = d.path().join("packs/kay-pack");
+    let lock = CatalogLock::acquire_default(d.path()).unwrap();
+    let fx = fixture();
+    let l = mint(&fx);
+    let m = fx.manifest.to_bytes(&clock()).unwrap();
+    commit_release(&pack_dir, &m, None, &l, &lock).unwrap();
+    let snap = Ledger::read_snapshot(&pack_dir.join("assets.ndjson")).unwrap();
+
+    let fx2 = fixture_with("1.1.0", 2, None);
+    let m2 = fx2.manifest.to_bytes(&clock()).unwrap();
+    let n = next_of(&snap);
+    let v2 = manifest_path(&pack_dir, &"1.1.0".parse().unwrap());
+    fs::create_dir_all(&v2).unwrap();
+    assert!(matches!(
+        commit_release(&pack_dir, &m2, Some(&snap), &n, &lock),
+        Err(CoreError::Io(_))
+    ));
 }

@@ -75,7 +75,15 @@ impl Roots {
         for (k, v) in parsed.packs {
             let id = PackId::from_str(&k)
                 .map_err(|e| CoreError::Invalid(format!("roots.toml: bad pack id {k:?}: {e}")))?;
-            packs.insert(id, RootEntry::new(PathBuf::from(v.path)));
+            let path = PathBuf::from(&v.path);
+            if !path.is_absolute() {
+                // A relative root would resolve against whatever the working directory is.
+                return Err(CoreError::Invalid(format!(
+                    "roots.toml: root of pack {k} is not an absolute path: {:?}",
+                    v.path.chars().take(200).collect::<String>()
+                )));
+            }
+            packs.insert(id, RootEntry::new(path));
         }
         Ok(Self {
             packs,
@@ -125,16 +133,38 @@ impl Roots {
 
     /// True when the backing file's mtime differs from the one seen at load (or the file appeared
     /// or vanished). Always false for [`Roots::from_map`]. Callers throttle (at most every 2 s, §8).
+    ///
+    /// Also true when a root that was missing at load exists now (a drive that came back), so the
+    /// refresh does not depend on `roots.toml` changing.
     pub fn is_stale(&self) -> bool {
         match &self.file {
-            Some(f) => file_mtime(f) != self.mtime,
+            Some(f) => file_mtime(f) != self.mtime || self.missing_root_appeared(),
             None => false,
         }
     }
 
-    /// Reload from the backing file when [`Roots::is_stale`]. Returns whether it reloaded. On error
-    /// the previous roots are kept.
+    fn missing_root_appeared(&self) -> bool {
+        self.packs
+            .values()
+            .any(|e| e.canonical.is_none() && e.configured.exists())
+    }
+
+    /// Reload from the backing file when [`Roots::is_stale`]; for in-memory roots
+    /// ([`Roots::from_map`]) re-check the roots that were missing. Returns whether anything
+    /// changed. On error the previous roots are kept.
     pub fn reload_if_changed(&mut self) -> Result<bool, CoreError> {
+        if self.file.is_none() {
+            let mut changed = false;
+            for e in self.packs.values_mut() {
+                if e.canonical.is_none() {
+                    if let Ok(c) = e.configured.canonicalize() {
+                        e.canonical = Some(c);
+                        changed = true;
+                    }
+                }
+            }
+            return Ok(changed);
+        }
         if !self.is_stale() {
             return Ok(false);
         }

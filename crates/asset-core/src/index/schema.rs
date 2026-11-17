@@ -304,3 +304,16 @@ pub fn get_refs(cache: &Connection, blob: &BlobHash) -> Result<Option<RefsResult
         _ => None,
     })
 }
+
+/// Whether the cache holds usable (current analyzer version) references for `blob`
+/// (its `b3:` text form).
+pub fn has_refs(cache: &Connection, blob: &str) -> Result<bool, CoreError> {
+    let v: Option<i64> = cache
+        .query_row(
+            "SELECT version FROM analysis WHERE blob = ?1 AND analyzer = ?2",
+            params![blob, REFS_ANALYZER],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(v == Some(REFS_VERSION))
+}

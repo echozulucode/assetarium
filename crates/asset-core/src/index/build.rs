@@ -17,9 +17,10 @@ use rusqlite::{params, Connection};
 
 use crate::error::{CoreError, GuardError};
 use crate::ledger::{Ledger, LedgerStatus};
-use crate::lock::{rename_with_retry, RENAME_RETRIES, RENAME_RETRY_DELAY};
+use crate::lock::{hash_file, rename_with_retry, RENAME_RETRIES, RENAME_RETRY_DELAY};
 use crate::manifest::{Manifest, ManifestHeader, MANIFEST_FORMAT};
 use crate::pack::PackYaml;
+use crate::paths::Roots;
 use crate::refs::{self, Unresolved};
 use crate::relpath::RelPath;
 use crate::types::{BlobHash, ContentHash, PackId};
@@ -286,6 +287,41 @@ pub fn pack_signature(catalog: &Path, slug: &str) -> Result<Option<String>, Core
     Ok(Some(h.finalize().to_hex().to_string()))
 }
 
+/// `packs.catalog_sig` as stored: the stat signature of the catalog files plus, when any of the
+/// pack's reference-bearing files has cached references, a marker `+r<REFS_VERSION>.<n>` with the
+/// number of such files. The references live only in `cache.sqlite3`, so a refilled (or emptied)
+/// cache must change the signature or the index would keep the `file_refs` it was built with.
+pub fn full_signature(base: &str, refs_cached: usize) -> String {
+    if refs_cached == 0 {
+        base.to_owned()
+    } else {
+        format!("{base}+r{}.{refs_cached}", schema::REFS_VERSION)
+    }
+}
+
+/// Files of `slug` in the index that are reference-bearing, hashed with BLAKE3 and have cached
+/// references now: the `n` of [`full_signature`] as it would be if the pack were loaded now.
+pub fn count_cached_refs(
+    index: &Connection,
+    cache: &Connection,
+    slug: &str,
+) -> Result<usize, CoreError> {
+    let mut st = index.prepare(
+        "SELECT f.hash FROM files f JOIN packs p ON p.id = f.pack_id \
+         WHERE p.slug = ?1 AND f.ext IN ('gltf','glb','obj','mtl') AND f.hash LIKE 'b3:%'",
+    )?;
+    let hashes = st
+        .query_map([slug], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut n = 0;
+    for h in hashes {
+        if schema::has_refs(cache, &h)? {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// `meta.taxonomy_sig`: the same stat signature over `taxonomy.yaml` (empty when absent).
 pub fn taxonomy_signature(catalog: &Path) -> Result<String, CoreError> {
     let mut h = blake3::Hasher::new();
@@ -360,6 +396,24 @@ pub fn load_pack(
     sig: &str,
     cache: Option<&Connection>,
 ) -> Result<Option<PackRows>, CoreError> {
+    load_pack_with(catalog, slug, sig, cache, None)
+}
+
+/// [`load_pack`] with the machine's pack roots. `sig` is the stat signature
+/// ([`pack_signature`]); the stored one carries the cache marker ([`full_signature`]).
+///
+/// When a reference-bearing file (.gltf, .glb, .obj, .mtl) has no cached references and its pack
+/// root is available, the file is read (bounded, [`refs::read_for_extract`]), checked against its
+/// manifest hash, extracted and cached, so a deleted or fresh cache heals itself. A file whose
+/// hash differs from the manifest is not trusted. Misses that remain are one warning per pack:
+/// that pack's `file_refs` and `animation` kinds are incomplete.
+pub fn load_pack_with(
+    catalog: &Path,
+    slug: &str,
+    sig: &str,
+    cache: Option<&Connection>,
+    roots: Option<&Roots>,
+) -> Result<Option<PackRows>, CoreError> {
     let dir = packs_dir(catalog).join(slug);
     let ledger_path = dir.join(LEDGER_NAME);
     let ledger_text = match fs::read_to_string(&ledger_path) {
@@ -374,6 +428,33 @@ pub fn load_pack(
             ledger_path.display(),
             ledger.header.pack
         )));
+    }
+    // One bad pack must not take the index down: refuse it here, as that pack's error. The checks
+    // the writer made at commit time are repeated because files can be edited or merged by hand.
+    crate::ledger::guard::check_handles(&ledger, &[])?;
+    let handle_prefix = format!("{slug}/");
+    let ids: HashSet<&str> = ledger.entries.iter().map(|e| e.id.as_str()).collect();
+    for e in &ledger.entries {
+        for h in std::iter::once(&e.handle).chain(&e.old_handles) {
+            if !h.as_str().starts_with(&handle_prefix) {
+                return Err(CoreError::Invalid(format!(
+                    "{}: handle {} of {} does not belong to pack {slug}",
+                    ledger_path.display(),
+                    h,
+                    e.id
+                )));
+            }
+        }
+        if let Some(p) = &e.parent {
+            if !ids.contains(p.as_str()) {
+                return Err(CoreError::Invalid(format!(
+                    "{}: parent {} of {} is not in the ledger",
+                    ledger_path.display(),
+                    p,
+                    e.id
+                )));
+            }
+        }
     }
     let cur_seq = u64::from(ledger.header.seq);
     let py = match fs::metadata(dir.join("pack.yaml")) {
@@ -443,7 +524,7 @@ pub fn load_pack(
     let mut slug_folder: BTreeMap<String, String> = BTreeMap::new();
     for (folder, sp) in &manifest.header.subpacks {
         slug_folder
-            .entry(sp.clone())
+            .entry(sp.to_string())
             .or_insert_with(|| folder.clone());
     }
     for e in &ledger.entries {
@@ -485,7 +566,7 @@ pub fn load_pack(
             .header
             .subpacks
             .get(folder)
-            .and_then(|s| sp_index.get(s))
+            .and_then(|s| sp_index.get(s.as_str()))
             .copied();
         rows.files.push(FileRow {
             rel_path: e.path.as_str().to_owned(),
@@ -505,6 +586,45 @@ pub fn load_pack(
             .binary_search_by(|e| e.path.as_str().as_bytes().cmp(p.as_bytes()))
             .ok()
     };
+
+    // References live only in the cache: refill misses from the files when the root is available.
+    let pack_id: Option<PackId> = slug.parse().ok();
+    let mut refs_cached = 0usize;
+    let mut refs_missing = 0usize;
+    for e in entries {
+        let Some(ext) = e.path.ext_lower() else {
+            continue;
+        };
+        if !refs::is_ref_bearing_ext(&ext) {
+            continue;
+        }
+        let Some(b3) = e.blake3.as_ref() else {
+            continue; // imported without a BLAKE3: nothing to key or verify the cache by
+        };
+        let Some(c) = cache else {
+            refs_missing += 1;
+            continue;
+        };
+        if schema::has_refs(c, &b3.to_string())? {
+            refs_cached += 1;
+            continue;
+        }
+        let refilled = match (roots, &pack_id) {
+            (Some(r), Some(p)) => refill_refs(r, p, &e.path, b3, c).unwrap_or(false),
+            _ => false,
+        };
+        if refilled {
+            refs_cached += 1;
+        } else {
+            refs_missing += 1;
+        }
+    }
+    if refs_missing > 0 {
+        warnings.push(format!(
+            "{slug}: {refs_missing} reference-bearing file(s) have no cached references and could not be \
+             re-read (pack root unavailable, file missing or changed); file_refs and animation kinds are incomplete"
+        ));
+    }
 
     // Assets, in ledger (ID) order.
     let mut seen_handles: HashSet<String> = HashSet::new();
@@ -717,9 +837,39 @@ pub fn load_pack(
         rules: py.as_ref().and_then(|p| p.rules.clone()),
         current_release: ledger.header.release.to_string(),
         current_seq: i64::from(ledger.header.seq),
-        catalog_sig: sig.to_owned(),
+        catalog_sig: full_signature(sig, refs_cached),
     });
     Ok(Some(rows))
+}
+
+/// Re-extract the references of one file into the cache. `Ok(false)` when the file is not there or
+/// its BLAKE3 is not the manifest's (the cache is keyed by hash and must not be poisoned).
+fn refill_refs(
+    roots: &Roots,
+    pack: &PackId,
+    rel: &RelPath,
+    want: &BlobHash,
+    cache: &Connection,
+) -> Result<bool, CoreError> {
+    let resolved = crate::paths::resolve(roots, pack, rel)?;
+    if !resolved.exists {
+        return Ok(false);
+    }
+    let path = &resolved.path;
+    let bytes = refs::read_for_extract(path, rel)?;
+    let is_glb = rel.ext_lower().as_deref() == Some("glb");
+    // A GLB read is a prefix, and a file over the cap was cut: hash those by streaming the file.
+    let whole = !is_glb && bytes.len() <= refs::MAX_BYTES;
+    let ok = if whole {
+        BlobHash::of(&bytes) == *want
+    } else {
+        hash_file(path)? == Some(*want)
+    };
+    if !ok {
+        return Ok(false);
+    }
+    schema::put_refs(cache, want, &refs::extract(rel, &bytes))?;
+    Ok(true)
 }
 
 // ---------------------------------------------------------------- writing
@@ -751,6 +901,33 @@ pub fn delete_pack(conn: &Connection, slug: &str) -> Result<(), CoreError> {
         conn.execute(sql, [pid])?;
     }
     Ok(())
+}
+
+/// Replace (or add) one pack inside its own SAVEPOINT: on failure that pack's changes are rolled
+/// back (the old rows stay) and the error is returned; the surrounding transaction is untouched.
+/// `replace` deletes the pack's rows first.
+pub fn apply_pack_isolated(
+    conn: &Connection,
+    rows: &PackRows,
+    replace: bool,
+) -> Result<(), CoreError> {
+    conn.execute_batch("SAVEPOINT pack_apply")?;
+    let r = (|| {
+        if replace {
+            delete_pack(conn, rows.slug())?;
+        }
+        insert_pack(conn, rows)
+    })();
+    match r {
+        Ok(()) => {
+            conn.execute_batch("RELEASE pack_apply")?;
+            Ok(())
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK TO pack_apply; RELEASE pack_apply");
+            Err(e)
+        }
+    }
 }
 
 /// Insert one pack. The pack must be absent (see [`delete_pack`]); foreign keys must be deferred
@@ -940,6 +1117,18 @@ pub fn lock_shared(db: &Path) -> Result<File, CoreError> {
     Ok(f)
 }
 
+/// The lock a reader takes while it opens `db` and loads from it: shared, so readers never block
+/// each other or a sync, but a rebuild (exclusive, held while it renames a new file over `db`)
+/// waits until no reader has the old file open. Without it the rename fails on Windows while a
+/// reader has the file open. `None` when `db` does not exist (the open then fails on its own, and
+/// no lock file is created beside a missing index). Drop the returned file after the connection.
+pub fn lock_for_read(db: &Path) -> Result<Option<File>, CoreError> {
+    if !db.exists() {
+        return Ok(None);
+    }
+    lock_shared(db).map(Some)
+}
+
 pub fn lock_exclusive(db: &Path) -> Result<File, CoreError> {
     let f = open_lock(db)?;
     f.lock()?;
@@ -965,18 +1154,40 @@ pub struct RebuildReport {
     pub assets: usize,
     /// Packs that could not be read (slug, message); they are absent from the new index.
     pub errors: Vec<(String, String)>,
+    /// Inconsistencies skipped while reading (slug-prefixed), as in `SyncReport::warnings`.
+    pub warnings: Vec<String>,
     pub elapsed: Duration,
 }
 
 /// Full rebuild: build `index.sqlite3.<pid>.tmp` with a new random epoch, continue the old
 /// file's generation when it is readable (else 1), checkpoint, close, rename over `db`.
 pub fn rebuild(catalog: &Path, db: &Path) -> Result<RebuildReport, CoreError> {
+    rebuild_with(catalog, db, None)
+}
+
+/// [`rebuild`] with the machine's pack roots, so missing cached references are re-read from the
+/// asset files ([`load_pack_with`]). A pack that fails to load or insert is reported in
+/// `errors` and left out; the others are built.
+pub fn rebuild_with(
+    catalog: &Path,
+    db: &Path,
+    roots: Option<&Roots>,
+) -> Result<RebuildReport, CoreError> {
     let _x = lock_exclusive(db)?;
-    rebuild_locked(catalog, db)
+    rebuild_locked_with(catalog, db, roots)
 }
 
 /// [`rebuild`] for a caller that already holds the exclusive lock.
 pub fn rebuild_locked(catalog: &Path, db: &Path) -> Result<RebuildReport, CoreError> {
+    rebuild_locked_with(catalog, db, None)
+}
+
+/// [`rebuild_with`] for a caller that already holds the exclusive lock.
+pub fn rebuild_locked_with(
+    catalog: &Path,
+    db: &Path,
+    roots: Option<&Roots>,
+) -> Result<RebuildReport, CoreError> {
     let t0 = Instant::now();
     let old_gen = fs::metadata(db)
         .ok()
@@ -996,7 +1207,8 @@ pub fn rebuild_locked(catalog: &Path, db: &Path) -> Result<RebuildReport, CoreEr
         let _ = fs::remove_file(tmp.with_file_name(n));
     }
     let cache_path = schema::cache_path_for(db);
-    let cache = if cache_path.exists() {
+    // With roots a missing cache is created and refilled; without, it is only read.
+    let cache = if cache_path.exists() || roots.is_some() {
         schema::open_cache(&cache_path).ok()
     } else {
         None
@@ -1011,12 +1223,15 @@ pub fn rebuild_locked(catalog: &Path, db: &Path) -> Result<RebuildReport, CoreEr
         files: 0,
         assets: 0,
         errors: Vec::new(),
+        warnings: Vec::new(),
         elapsed: Duration::ZERO,
     };
     let result = (|| -> Result<(), CoreError> {
         let mut conn = Connection::open(&tmp)?;
-        // A scratch file nobody else sees: skip the journal and fsyncs until it is complete.
-        conn.pragma_update(None, "journal_mode", "OFF")?;
+        // A scratch file nobody else sees: keep the journal in memory (not OFF: a pack that fails
+        // to insert is rolled back to its SAVEPOINT, which `journal_mode = OFF` does not support)
+        // and skip fsyncs until it is complete.
+        conn.pragma_update(None, "journal_mode", "MEMORY")?;
         conn.pragma_update(None, "synchronous", "OFF")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "temp_store", "MEMORY")?;
@@ -1031,15 +1246,18 @@ pub fn rebuild_locked(catalog: &Path, db: &Path) -> Result<RebuildReport, CoreEr
         for slug in list_pack_slugs(catalog)? {
             let loaded = pack_signature(catalog, &slug).and_then(|sig| match sig {
                 None => Ok(None),
-                Some(sig) => load_pack(catalog, &slug, &sig, cache.as_ref()),
+                Some(sig) => load_pack_with(catalog, &slug, &sig, cache.as_ref(), roots),
             });
             match loaded {
-                Ok(Some(rows)) => {
-                    insert_pack(&tx, &rows)?;
-                    report.packs += 1;
-                    report.files += rows.files.len();
-                    report.assets += rows.assets.len();
-                }
+                Ok(Some(rows)) => match apply_pack_isolated(&tx, &rows, false) {
+                    Ok(()) => {
+                        report.packs += 1;
+                        report.files += rows.files.len();
+                        report.assets += rows.assets.len();
+                        report.warnings.extend(rows.warnings.iter().cloned());
+                    }
+                    Err(e) => report.errors.push((slug, e.to_string())),
+                },
                 Ok(None) => {}
                 Err(e) => report.errors.push((slug, e.to_string())),
             }

@@ -35,7 +35,8 @@ pub struct GroupCompanion {
 #[derive(Clone, Debug)]
 pub struct GroupedAsset {
     /// `<subpack>/` + key of the path below the sub-pack folder (format folder and extension
-    /// removed for models). Unique within the result; a format collision gets `#2`, `#3`, ….
+    /// removed for models; a standalone asset keeps its extension, `x/foo.png`). Unique within the
+    /// result; a format collision (or, rarely, a case or extension-less clash) gets `#2`, `#3`, ….
     pub key: String,
     pub subpack: SubpackId,
     /// The same logical name in its original spelling (no sub-pack prefix).
@@ -86,6 +87,13 @@ pub struct GltfFacts {
     pub skins: u32,
 }
 
+/// `via: sibling` is a heuristic that pairs every FBX with every loose image in its folder. Above
+/// this many FBX representations in one folder it attaches nothing there (Phase 4 replaces it).
+pub const MAX_SIBLING_FBX_PER_FOLDER: usize = 64;
+
+/// Paths kept in `GroupReport::read_error_paths`.
+pub const READ_ERROR_PATHS_CAP: usize = 20;
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct GroupReport {
     pub files: usize,
@@ -95,7 +103,13 @@ pub struct GroupReport {
     pub refs_truncated: usize,
     /// Source files rejected or unreadable, by reason.
     pub refs_rejected: BTreeMap<String, usize>,
+    /// Reference-bearing files (.gltf/.glb/.obj/.mtl) that could not be read at all (I/O error).
+    /// Unlike `refs_rejected` this is not a property of the file's bytes: a retry may read it, and
+    /// grouping without its references can differ from grouping with them, so a writer should
+    /// refuse to commit while this is non-zero.
     pub read_errors: usize,
+    /// The first few paths counted in `read_errors` (bounded, in path order).
+    pub read_error_paths: Vec<String>,
     pub refs_total: usize,
     /// Resolved (non-embedded) rows by `rel`.
     pub resolved_by_rel: BTreeMap<String, usize>,
@@ -104,6 +118,9 @@ pub struct GroupReport {
     /// `via: sibling` companion rows (one per representation x image) and distinct image files.
     pub sibling_companions: usize,
     pub sibling_files: usize,
+    /// Folders with more than [`MAX_SIBLING_FBX_PER_FOLDER`] FBX representations: no `via: sibling`
+    /// companions were attached in them (the heuristic is N x M there).
+    pub sibling_capped_folders: usize,
     pub rule_companions: usize,
     pub orphan_companions: usize,
     pub assets: usize,
@@ -190,13 +207,16 @@ pub fn group_with_refs(
         if !refs::is_ref_bearing_ext(ext) {
             continue;
         }
-        let res = if f.size > refs::MAX_BYTES as u64 && matches!(ext, "gltf" | "glb") {
+        let res = if f.size > refs::MAX_BYTES as u64 && ext == "gltf" {
             RefsResult::failed(RefsError::TooLarge)
         } else {
             match refs_of(f) {
                 Ok(r) => r,
                 Err(_) => {
                     report.read_errors += 1;
+                    if report.read_error_paths.len() < READ_ERROR_PATHS_CAP {
+                        report.read_error_paths.push(f.path.to_string());
+                    }
                     continue;
                 }
             }
@@ -382,12 +402,27 @@ pub fn group_with_refs(
         }
     }
     let mut sibling_files: HashSet<usize> = HashSet::new();
+    let mut fbx_per_dir: HashMap<&str, usize> = HashMap::new();
+    for d in drafts.values() {
+        for &ri in &d.reps {
+            if exts[ri].as_deref() == Some("fbx") {
+                *fbx_per_dir.entry(dir_of(&sorted[ri].path)).or_default() += 1;
+            }
+        }
+    }
+    report.sibling_capped_folders = fbx_per_dir
+        .values()
+        .filter(|&&n| n > MAX_SIBLING_FBX_PER_FOLDER)
+        .count();
     for d in drafts.values_mut() {
         for &ri in &d.reps {
             if exts[ri].as_deref() != Some("fbx") {
                 continue;
             }
             let dir = dir_of(&sorted[ri].path);
+            if fbx_per_dir.get(dir).copied().unwrap_or(0) > MAX_SIBLING_FBX_PER_FOLDER {
+                continue;
+            }
             let cut = if dir.is_empty() { 0 } else { dir.len() + 1 };
             let slot = d.companions.entry(rep_format[&ri].clone()).or_default();
             for ci in range_under(dir) {
@@ -498,6 +533,25 @@ pub fn group_with_refs(
             }],
             companions: BTreeMap::new(),
         });
+    }
+    // Keys are unique per result: models were made unique above (`#N` for a format collision);
+    // a standalone key keeps its extension (`x/foo.png`), so it can only meet another key when two
+    // paths differ by case or Unicode form, or an extension-less file meets a model's key. The
+    // later one (models first, then path order) gets `#N`, so a ledger never holds a key twice.
+    let mut taken: HashSet<String> = HashSet::with_capacity(assets.len());
+    for a in &mut assets {
+        if taken.insert(a.key.clone()) {
+            continue;
+        }
+        let mut n = 2;
+        loop {
+            let k2 = format!("{}#{n}", a.key);
+            if taken.insert(k2.clone()) {
+                a.key = k2;
+                break;
+            }
+            n += 1;
+        }
     }
     assets.sort_by(|a, b| a.key.cmp(&b.key));
     report.orphan_companions = orphans.len();
@@ -613,10 +667,9 @@ pub fn group_files_from_manifest(m: &crate::manifest::Manifest) -> Vec<GroupFile
 pub fn subpack_lookup(m: &crate::manifest::Manifest) -> impl Fn(&RelPath) -> SubpackId {
     let map = m.header.subpacks.clone();
     move |p: &RelPath| {
-        let slug = map
-            .get(p.top().unwrap_or(""))
-            .map_or("_root", String::as_str);
-        slug.parse().expect("manifest sub-pack slugs are valid")
+        map.get(p.top().unwrap_or(""))
+            .cloned()
+            .unwrap_or_else(|| "_root".parse().expect("valid"))
     }
 }
 
@@ -647,8 +700,8 @@ mod adapter_tests {
                 source: "scan".into(),
                 created: String::new(),
                 subpacks: [
-                    ("Dungeon".to_owned(), "dungeon".to_owned()),
-                    (String::new(), "_root".to_owned()),
+                    ("Dungeon".to_owned(), "dungeon".parse().unwrap()),
+                    (String::new(), "_root".parse().unwrap()),
                 ]
                 .into(),
                 subpack_signals: Default::default(),

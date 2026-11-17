@@ -26,6 +26,25 @@ pub fn check_unique_ids(l: &Ledger) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// No two active entries share a `(subpack, key)`: the logical key is how reconcile finds an asset
+/// again, so a duplicate would make the match ambiguous. Tombstoned entries may reuse a key.
+pub fn check_unique_keys(l: &Ledger) -> Result<(), CoreError> {
+    let mut seen = BTreeSet::new();
+    for e in l
+        .entries
+        .iter()
+        .filter(|e| e.status == LedgerStatus::Active)
+    {
+        if !seen.insert((&e.subpack, &e.key)) {
+            return Err(CoreError::Invalid(format!(
+                "ledger key {}/{} is on two active assets",
+                e.subpack, e.key
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Header `assets`, `active` and `tombstoned` equal what the entries say.
 pub fn check_counts(l: &Ledger) -> Result<(), CoreError> {
     let active = l
@@ -142,9 +161,10 @@ pub fn check_prev_chain(prev: Option<&LedgerSnapshot>, next: &Ledger) -> Result<
     Ok(())
 }
 
-/// Checks that need only the ledger itself: unique IDs, header counts.
+/// Checks that need only the ledger itself: unique IDs, unique active keys, header counts.
 pub fn check_ledger(l: &Ledger) -> Result<(), CoreError> {
     check_unique_ids(l)?;
+    check_unique_keys(l)?;
     check_counts(l)
 }
 

@@ -308,23 +308,36 @@ pub fn commit_release(
     // `prev: None` is the first mint: every manifest in the pack is pending (no ledger names any),
     // so a manifest left by a crashed first apply is simply overwritten below.
     Ledger::check_write(false, prev, next)?;
-    if let Some(p) = prev {
-        if hash_file(&ledger_path)? != Some(p.hash) {
-            return Err(match hash_file(&ledger_path)? {
-                Some(found) => GuardError::LedgerChanged {
-                    expected: p.hash,
-                    found,
-                }
-                .into(),
-                None => GuardError::LedgerMissing(next.header.pack.clone()).into(),
-            });
+    match prev {
+        None => {
+            // A ledger already on disk means the manifest may be committed: refuse before
+            // anything is written (the later ledger write would refuse too, but too late).
+            if hash_file(&ledger_path)?.is_some() {
+                return Err(GuardError::FileChanged(ledger_path.display().to_string()).into());
+            }
         }
-        if let Ok(existing) = fs::read(&mpath) {
-            if existing != manifest_bytes && mh.seq <= u64::from(p.ledger.header.seq) {
-                return Err(CoreError::invalid(format!(
-                    "manifest {} is committed and immutable",
-                    mpath.display()
-                )));
+        Some(p) => {
+            if hash_file(&ledger_path)? != Some(p.hash) {
+                return Err(match hash_file(&ledger_path)? {
+                    Some(found) => GuardError::LedgerChanged {
+                        expected: p.hash,
+                        found,
+                    }
+                    .into(),
+                    None => GuardError::LedgerMissing(next.header.pack.clone()).into(),
+                });
+            }
+            match fs::read(&mpath) {
+                Ok(existing) => {
+                    if existing != manifest_bytes && mh.seq <= u64::from(p.ledger.header.seq) {
+                        return Err(CoreError::invalid(format!(
+                            "manifest {} is committed and immutable",
+                            mpath.display()
+                        )));
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
             }
         }
     }

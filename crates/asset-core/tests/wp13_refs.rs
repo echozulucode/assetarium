@@ -96,7 +96,14 @@ fn huge_gltf_rejected_by_size() {
         extract(&rp("a.gltf"), &big).error,
         Some(RefsError::TooLarge)
     );
-    assert_eq!(extract(&rp("a.glb"), &big).error, Some(RefsError::TooLarge));
+    // A GLB is bounded by its JSON chunk, not by the file (WP-18c L1): a JSON chunk over the cap
+    // is too large, a huge file with a small JSON chunk is fine (see `large_glb_is_read_by_prefix`).
+    let mut glb = b"glTF".to_vec();
+    glb.extend(2u32.to_le_bytes());
+    glb.extend(0u32.to_le_bytes());
+    glb.extend(((MAX_BYTES + 1) as u32).to_le_bytes());
+    glb.extend(b"JSON");
+    assert_eq!(extract(&rp("a.glb"), &glb).error, Some(RefsError::TooLarge));
 }
 
 #[test]
