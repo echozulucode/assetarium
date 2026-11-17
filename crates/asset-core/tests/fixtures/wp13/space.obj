@@ -1,0 +1,4 @@
+# two names vs one name with a space
+mtllib my materials.mtl
+mtllib a.mtl b.mtl
+v 0 0 0

@@ -1,1 +1,581 @@
 //! Logical grouping of one release into assets. Owner: WP-13. Contract: implementation-plan §5.1.
+//!
+//! Input is a plain file list (`GroupFile`), not WP-12's manifest types; the lead wires the manifest
+//! in. Output is deterministic: files are processed in path (byte) order.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
+
+use crate::refs::{self, ExtractedRef, RefKind, RefsError, RefsResult, Unresolved};
+use crate::relpath::RelPath;
+use crate::rules::RulePack;
+use crate::types::{CompanionVia, ContentHash, FormatId, KindId, Media, SubpackId};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupFile {
+    pub path: RelPath,
+    pub size: u64,
+    pub hash: Option<ContentHash>,
+}
+
+#[derive(Clone, Debug)]
+pub struct GroupRepr {
+    pub format: FormatId,
+    pub file: GroupFile,
+}
+
+#[derive(Clone, Debug)]
+pub struct GroupCompanion {
+    pub file: GroupFile,
+    pub via: CompanionVia,
+}
+
+#[derive(Clone, Debug)]
+pub struct GroupedAsset {
+    /// `<subpack>/` + key of the path below the sub-pack folder (format folder and extension
+    /// removed for models). Unique within the result; a format collision gets `#2`, `#3`, ….
+    pub key: String,
+    pub subpack: SubpackId,
+    /// The same logical name in its original spelling (no sub-pack prefix).
+    pub logical: String,
+    pub media: Media,
+    /// Tier-0 kind: `animation` when a glTF representation has animations, else the media name.
+    pub kind: KindId,
+    pub representations: Vec<GroupRepr>,
+    pub companions: Vec<GroupCompanion>,
+}
+
+/// One `file_refs` row (§6). `ord` counts rows per source from 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileRefRow {
+    pub source: RelPath,
+    pub ord: u32,
+    pub rel: RefKind,
+    pub raw: String,
+    pub target: Option<RelPath>,
+    pub embedded: bool,
+    pub unresolved: Option<Unresolved>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GltfFacts {
+    pub path: RelPath,
+    pub animations: u32,
+    pub skins: u32,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct GroupReport {
+    pub files: usize,
+    pub key_collision: usize,
+    pub format_collision: usize,
+    /// Source files whose reference list hit the cap.
+    pub refs_truncated: usize,
+    /// Source files rejected or unreadable, by reason.
+    pub refs_rejected: BTreeMap<String, usize>,
+    pub read_errors: usize,
+    pub refs_total: usize,
+    /// Resolved (non-embedded) rows by `rel`.
+    pub resolved_by_rel: BTreeMap<String, usize>,
+    pub embedded_by_rel: BTreeMap<String, usize>,
+    pub unresolved_by_reason: BTreeMap<String, usize>,
+    /// `via: sibling` companion rows (one per representation x image) and distinct image files.
+    pub sibling_companions: usize,
+    pub sibling_files: usize,
+    pub rule_companions: usize,
+    pub orphan_companions: usize,
+    pub assets: usize,
+    pub model_assets: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct GroupResult {
+    pub assets: Vec<GroupedAsset>,
+    pub file_refs: Vec<FileRefRow>,
+    pub gltf_facts: Vec<GltfFacts>,
+    /// `.bin`/`.mtl` files nothing references: companion-only, so never their own asset.
+    pub orphan_companions: Vec<RelPath>,
+    pub report: GroupReport,
+}
+
+/// Extension to media (§5.1 step 1), then the rule pack's extra extensions.
+fn media_for_ext(ext: &str, rules: &RulePack) -> Media {
+    match ext {
+        "fbx" | "gltf" | "glb" | "obj" | "dae" => Media::Model,
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tga" => Media::Image,
+        "wav" | "ogg" | "mp3" | "flac" => Media::Audio,
+        "ttf" | "otf" | "fnt" => Media::Font,
+        "blend" | "psd" | "aseprite" | "kra" | "xcf" | "ma" | "max" => Media::Source,
+        "txt" | "md" | "pdf" | "html" | "json" => Media::Document,
+        "zip" | "7z" | "rar" => Media::Archive,
+        _ => rules.extra_media(ext).unwrap_or(Media::Other),
+    }
+}
+
+fn media_name(m: Media) -> &'static str {
+    match m {
+        Media::Model => "model",
+        Media::Image => "image",
+        Media::Audio => "audio",
+        Media::Font => "font",
+        Media::Source => "source",
+        Media::Document => "document",
+        Media::Archive => "archive",
+        Media::Other => "other",
+    }
+}
+
+fn kind(name: &str) -> KindId {
+    name.parse().expect("static kind id")
+}
+
+/// `RelPath::key()` for a string that may not be a valid `RelPath` (an extension-less stem).
+fn key_of(s: &str) -> String {
+    s.nfc().collect::<String>().to_lowercase()
+}
+
+fn dir_of(p: &RelPath) -> &str {
+    p.as_str().rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+fn is_companion_only(ext: &str) -> bool {
+    matches!(ext, "bin" | "mtl")
+}
+
+/// Group with a caller-supplied reference source (the oracle persists `RefsResult`s).
+pub fn group_with_refs(
+    files: &[GroupFile],
+    subpacks: &impl Fn(&RelPath) -> SubpackId,
+    rules: &RulePack,
+    refs_of: &mut impl FnMut(&GroupFile) -> std::io::Result<RefsResult>,
+) -> GroupResult {
+    let mut sorted: Vec<&GroupFile> = files.iter().collect();
+    sorted.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut report = GroupReport {
+        files: sorted.len(),
+        ..GroupReport::default()
+    };
+
+    // Key index: the first file in path order owns a key.
+    let mut by_key: HashMap<String, usize> = HashMap::with_capacity(sorted.len());
+    for (i, f) in sorted.iter().enumerate() {
+        match by_key.entry(f.path.key()) {
+            std::collections::hash_map::Entry::Occupied(_) => report.key_collision += 1,
+            std::collections::hash_map::Entry::Vacant(v) => {
+                v.insert(i);
+            }
+        }
+    }
+    let find = |k: &str| by_key.get(k).map(|&i| sorted[i].path.clone());
+
+    let exts: Vec<Option<String>> = sorted.iter().map(|f| f.path.ext_lower()).collect();
+    let media: Vec<Media> = exts
+        .iter()
+        .map(|e| media_for_ext(e.as_deref().unwrap_or(""), rules))
+        .collect();
+
+    // ---- references
+    let mut file_refs: Vec<FileRefRow> = Vec::new();
+    let mut gltf_facts = Vec::new();
+    let mut targets: HashMap<RelPath, Vec<RelPath>> = HashMap::new();
+    let mut claimed: HashSet<RelPath> = HashSet::new();
+    let mut animations: HashMap<RelPath, u32> = HashMap::new();
+    for (i, f) in sorted.iter().enumerate() {
+        let ext = exts[i].as_deref().unwrap_or("");
+        if !refs::is_ref_bearing_ext(ext) {
+            continue;
+        }
+        let res = if f.size > refs::MAX_BYTES as u64 && matches!(ext, "gltf" | "glb") {
+            RefsResult::failed(RefsError::TooLarge)
+        } else {
+            match refs_of(f) {
+                Ok(r) => r,
+                Err(_) => {
+                    report.read_errors += 1;
+                    continue;
+                }
+            }
+        };
+        if let Some(e) = res.error {
+            *report
+                .refs_rejected
+                .entry(e.as_str().to_owned())
+                .or_default() += 1;
+            continue;
+        }
+        if res.truncated {
+            report.refs_truncated += 1;
+        }
+        if let (Some(a), Some(s)) = (res.animations, res.skins) {
+            gltf_facts.push(GltfFacts {
+                path: f.path.clone(),
+                animations: a,
+                skins: s,
+            });
+            animations.insert(f.path.clone(), a);
+        }
+        let mut ord = 0u32;
+        let mut resolved_here = Vec::new();
+        for er in &res.refs {
+            if ord as usize >= refs::MAX_REFS {
+                report.refs_truncated += 1;
+                break;
+            }
+            for row in rows_for(&f.path, er, &mut ord, &find) {
+                match (&row.target, row.embedded, row.unresolved) {
+                    (Some(t), _, _) => {
+                        *report
+                            .resolved_by_rel
+                            .entry(row.rel.as_str().into())
+                            .or_default() += 1;
+                        resolved_here.push(t.clone());
+                    }
+                    (None, true, _) => {
+                        *report
+                            .embedded_by_rel
+                            .entry(row.rel.as_str().into())
+                            .or_default() += 1
+                    }
+                    (None, false, Some(u)) => {
+                        *report
+                            .unresolved_by_reason
+                            .entry(u.as_str().into())
+                            .or_default() += 1
+                    }
+                    _ => {}
+                }
+                file_refs.push(row);
+            }
+        }
+        claimed.extend(resolved_here.iter().cloned());
+        targets.insert(f.path.clone(), resolved_here);
+    }
+    report.refs_total = file_refs.len();
+
+    // ---- representations -> groups
+    struct Draft {
+        subpack: SubpackId,
+        logical: String,
+        reps: Vec<usize>,
+        companions: BTreeMap<RelPath, CompanionVia>,
+    }
+    let mut drafts: BTreeMap<String, Draft> = BTreeMap::new();
+    let mut seen: HashSet<(String, FormatId)> = HashSet::new();
+    let mut rep_format: HashMap<usize, FormatId> = HashMap::new();
+    for (i, f) in sorted.iter().enumerate() {
+        if media[i] != Media::Model {
+            continue;
+        }
+        let sp = subpacks(&f.path);
+        let below = f.path.below_top();
+        let segs: Vec<&str> = below.split('/').collect();
+        let ext = exts[i].clone().unwrap_or_default();
+        let mut format: Option<FormatId> = None;
+        let mut logical_segs: Vec<&str> = Vec::new();
+        for (j, seg) in segs.iter().enumerate() {
+            if j + 1 < segs.len() && format.is_none() {
+                if let Some(fid) = rules.format_dir(seg) {
+                    format = Some(fid);
+                    continue;
+                }
+            }
+            logical_segs.push(seg);
+        }
+        let format = format
+            .or_else(|| ext.parse().ok())
+            .unwrap_or_else(|| "other".parse().expect("valid"));
+        // replace the final segment by its stem
+        if let Some(last) = logical_segs.last_mut() {
+            let stem = f.path.stem();
+            *last = stem;
+        }
+        let logical = logical_segs.join("/");
+        let mut key = format!("{}/{}", sp, key_of(&logical));
+        if !seen.insert((key.clone(), format.clone())) {
+            report.format_collision += 1;
+            let mut n = 2;
+            loop {
+                let k2 = format!("{key}#{n}");
+                if !drafts.contains_key(&k2) {
+                    key = k2;
+                    break;
+                }
+                n += 1;
+            }
+            seen.insert((key.clone(), format.clone()));
+        }
+        rep_format.insert(i, format);
+        drafts
+            .entry(key)
+            .or_insert_with(|| Draft {
+                subpack: sp,
+                logical,
+                reps: Vec::new(),
+                companions: BTreeMap::new(),
+            })
+            .reps
+            .push(i);
+    }
+
+    // ---- companions: ref, then rule, then sibling
+    let path_idx: HashMap<&RelPath, usize> = sorted
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (&f.path, i))
+        .collect();
+    let range_under = |dir: &str| -> std::ops::Range<usize> {
+        if dir.is_empty() {
+            return 0..sorted.len();
+        }
+        let prefix = format!("{dir}/");
+        let lo = sorted.partition_point(|f| f.path.as_str() < prefix.as_str());
+        let hi = lo + sorted[lo..].partition_point(|f| f.path.as_str().starts_with(&prefix));
+        lo..hi
+    };
+    let mut rule_claimed: HashSet<usize> = HashSet::new();
+    for d in drafts.values_mut() {
+        for &ri in &d.reps {
+            let rep = &sorted[ri].path;
+            // refs, following .mtl one hop at a time
+            let mut queue: Vec<&RelPath> = targets
+                .get(rep)
+                .map(|v| v.iter().collect())
+                .unwrap_or_default();
+            let mut visited: HashSet<&RelPath> = HashSet::new();
+            while let Some(t) = queue.pop() {
+                if !visited.insert(t) {
+                    continue;
+                }
+                let Some(&ti) = path_idx.get(t) else { continue };
+                if media[ti] == Media::Model || t == rep {
+                    continue;
+                }
+                d.companions.entry(t.clone()).or_insert(CompanionVia::Ref);
+                if exts[ti].as_deref() == Some("mtl") {
+                    if let Some(v) = targets.get(t) {
+                        queue.extend(v.iter());
+                    }
+                }
+            }
+            // rule pairs
+            let dir = dir_of(rep);
+            for rule in rules.companion_rules() {
+                if !rule.matches_rep(rep) {
+                    continue;
+                }
+                let cut = if dir.is_empty() { 0 } else { dir.len() + 1 };
+                for ci in range_under(dir) {
+                    let c = &sorted[ci];
+                    if media[ci] == Media::Model || !rule.matches_file(&c.path.as_str()[cut..]) {
+                        continue;
+                    }
+                    d.companions
+                        .entry(c.path.clone())
+                        .or_insert(CompanionVia::Rule);
+                    rule_claimed.insert(ci);
+                }
+            }
+        }
+    }
+    let mut sibling_files: HashSet<usize> = HashSet::new();
+    for d in drafts.values_mut() {
+        for &ri in &d.reps {
+            if exts[ri].as_deref() != Some("fbx") {
+                continue;
+            }
+            let dir = dir_of(&sorted[ri].path);
+            let cut = if dir.is_empty() { 0 } else { dir.len() + 1 };
+            for ci in range_under(dir) {
+                let c = &sorted[ci];
+                if media[ci] != Media::Image
+                    || c.path.as_str()[cut..].contains('/')
+                    || claimed.contains(&c.path)
+                    || rule_claimed.contains(&ci)
+                {
+                    continue;
+                }
+                d.companions
+                    .entry(c.path.clone())
+                    .or_insert(CompanionVia::Sibling);
+                sibling_files.insert(ci);
+            }
+        }
+    }
+    report.sibling_files = sibling_files.len();
+
+    // ---- assemble
+    let mut assets: Vec<GroupedAsset> = Vec::new();
+    let mut companion_claimed: HashSet<&RelPath> = HashSet::new();
+    for (key, d) in drafts {
+        let mut reps: Vec<GroupRepr> = d
+            .reps
+            .iter()
+            .map(|&i| GroupRepr {
+                format: rep_format[&i].clone(),
+                file: sorted[i].clone(),
+            })
+            .collect();
+        reps.sort_by(|a, b| a.file.path.cmp(&b.file.path));
+        let comps: Vec<GroupCompanion> = d
+            .companions
+            .iter()
+            .map(|(p, via)| GroupCompanion {
+                file: sorted[path_idx[p]].clone(),
+                via: *via,
+            })
+            .collect();
+        for c in &comps {
+            match c.via {
+                CompanionVia::Sibling => report.sibling_companions += 1,
+                CompanionVia::Rule => report.rule_companions += 1,
+                CompanionVia::Ref => {}
+            }
+        }
+        let anim = reps
+            .iter()
+            .any(|r| animations.get(&r.file.path).copied().unwrap_or(0) > 0);
+        assets.push(GroupedAsset {
+            key,
+            subpack: d.subpack,
+            logical: d.logical,
+            media: Media::Model,
+            kind: kind(if anim { "animation" } else { "model" }),
+            representations: reps,
+            companions: comps,
+        });
+    }
+    for c in assets.iter().flat_map(|a| a.companions.iter()) {
+        if let Some(&i) = path_idx.get(&c.file.path) {
+            companion_claimed.insert(&sorted[i].path);
+        }
+    }
+
+    // ---- standalone
+    let mut orphans = Vec::new();
+    for (i, f) in sorted.iter().enumerate() {
+        if media[i] == Media::Model {
+            continue;
+        }
+        let ext = exts[i].as_deref().unwrap_or("");
+        let is_claimed =
+            claimed.contains(&f.path) || rule_claimed.contains(&i) || sibling_files.contains(&i);
+        let overridden = rules.is_standalone_override(&f.path);
+        if is_claimed && !overridden {
+            continue;
+        }
+        if is_companion_only(ext) && !overridden {
+            orphans.push(f.path.clone());
+            continue;
+        }
+        let sp = subpacks(&f.path);
+        let below = f.path.below_top().to_owned();
+        let format: FormatId = ext
+            .parse()
+            .unwrap_or_else(|_| "other".parse().expect("valid"));
+        assets.push(GroupedAsset {
+            key: format!("{}/{}", sp, key_of(&below)),
+            subpack: sp,
+            logical: below,
+            media: media[i],
+            kind: kind(media_name(media[i])),
+            representations: vec![GroupRepr {
+                format,
+                file: (*f).clone(),
+            }],
+            companions: Vec::new(),
+        });
+    }
+    assets.sort_by(|a, b| a.key.cmp(&b.key));
+    report.orphan_companions = orphans.len();
+    report.assets = assets.len();
+    report.model_assets = assets.iter().filter(|a| a.media == Media::Model).count();
+
+    GroupResult {
+        assets,
+        file_refs,
+        gltf_facts,
+        orphan_companions: orphans,
+        report,
+    }
+}
+
+enum Outcome {
+    Embedded,
+    Resolved(RelPath),
+    Unresolved(Unresolved),
+}
+
+/// Expand one extracted reference into `file_refs` rows (an OBJ `mtllib` line may name several files).
+fn rows_for(
+    source: &RelPath,
+    er: &ExtractedRef,
+    ord: &mut u32,
+    find: &impl Fn(&str) -> Option<RelPath>,
+) -> Vec<FileRefRow> {
+    let mut out = Vec::new();
+    let mut push = |raw: String, outcome: Outcome| {
+        if *ord as usize >= refs::MAX_REFS {
+            return;
+        }
+        let (target, unresolved, embedded) = match outcome {
+            Outcome::Embedded => (None, None, true),
+            Outcome::Resolved(t) => (Some(t), None, false),
+            Outcome::Unresolved(u) => (None, Some(u), false),
+        };
+        out.push(FileRefRow {
+            source: source.clone(),
+            ord: *ord,
+            rel: er.kind,
+            raw,
+            target,
+            embedded,
+            unresolved,
+        });
+        *ord += 1;
+    };
+    let resolve = |name: &str| match refs::resolve_target(source, name, find) {
+        Ok(t) => Outcome::Resolved(t),
+        Err(u) => Outcome::Unresolved(u),
+    };
+    if er.embedded {
+        push(er.raw.clone(), Outcome::Embedded);
+        return out;
+    }
+    let Some(target) = &er.target else {
+        let reason = if er.bad_encoding {
+            Unresolved::BadEncoding
+        } else {
+            Unresolved::Empty
+        };
+        push(er.raw.clone(), Outcome::Unresolved(reason));
+        return out;
+    };
+    if er.kind == RefKind::ObjMtllib {
+        // The whole rest of the line is one name when such a file exists; else several names.
+        match resolve(target) {
+            Outcome::Resolved(t) => push(target.clone(), Outcome::Resolved(t)),
+            _ => {
+                for name in target.split_whitespace() {
+                    push(name.to_owned(), resolve(name));
+                }
+            }
+        }
+    } else {
+        push(er.raw.clone(), resolve(target));
+    }
+    out
+}
+
+/// Group with `read` supplying bytes for reference-bearing files (.gltf, .glb, .obj, .mtl) only.
+pub fn group_release(
+    files: &[GroupFile],
+    subpacks: &impl Fn(&RelPath) -> SubpackId,
+    rules: &RulePack,
+    read: &mut impl FnMut(&RelPath) -> std::io::Result<Vec<u8>>,
+) -> GroupResult {
+    group_with_refs(files, subpacks, rules, &mut |f| {
+        read(&f.path).map(|b| refs::extract(&f.path, &b))
+    })
+}

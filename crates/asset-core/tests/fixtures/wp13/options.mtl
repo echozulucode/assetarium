@@ -1,0 +1,9 @@
+map_Kd ignored_before_newmtl.png
+newmtl one
+map_Kd -s 1 1 1 -o 0 0 tex one.png
+map_Bump -bm 0.5 -clamp on bump.png
+map_Ks -mm 0 1 -blendu off spec.png
+map_d plain.png
+Kd 1 1 1
+newmtl two
+map_Kd plain.png
