@@ -1,0 +1,13 @@
+# Smoke --json outputs (VM home replaced by $HOME; trimmed)
+packs --json: {"packs":[{"pack":"kaykit-dungeon","title":"kaykit-dungeon","commitToRepo":false,"release":"1.1.0","assets":326,"available":true}]}
+scan --json: {"packs":[{"pack":"kaykit-dungeon","files":1754,"available":true,"checked":"stat","drift":{"missing":0,"changed":0,"extra":0}}],"generation":1}
+doctor --json: {"catalog":"$HOME/qa/catalog","index":"$HOME/qa/data/index.sqlite3","roots":"$HOME/qa/data/roots.toml","packs":[{"pack":"kaykit-dungeon","root":"$HOME/mnt/game-assets/The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1","available":true,"release":"1.1.0","assets":326,"pending":0}],"problems":[]}
+search banner --json: total 42; first hit {"id":"ast_4s145f1q","handle":"kaykit-dungeon/assets/banner_blue","kind":"model","formats":["fbx","fbx-unity","gltf","obj"],"match":{"field":"filename"}}
+search --files "*/gltf/*" --json: total 567 (limit 3)
+show ast_4s145f1q --json: 4 reps (fbx, fbx-unity, gltf, obj), companions via sibling
+resolve ast_4s145f1q --json (before move): root $HOME/mnt/game-assets/The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1; 3 files (gltf, .bin, dungeon_texture.png) all exists:true
+pack locate (v5 folder, text): kaykit-dungeon is at $HOME/mnt/game-assets/The Complete KayKit Collection v5/KayKit Dungeon Pack 1.1 (64 files verified)
+resolve after locate (v5): root = v5 folder, exists [true,true,true]
+pack locate renamed local copy --json: {"pack":"kaykit-dungeon","root":"$HOME/qa/moved/Dungeon Remastered (old) 1.1","verified":64}
+resolve after locate (renamed): 3 files exists:true
+pack locate unrelated (v6.1 Skeletons): exit 5 "denied: 64 of 64 sampled file(s) do not match pack kaykit-dungeon release 1.1.0 ..."

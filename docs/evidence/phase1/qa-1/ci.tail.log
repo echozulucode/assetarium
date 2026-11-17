@@ -1,0 +1,83 @@
+sts
+test build_rows_follow_the_row_scope ... ok
+test cache_has_its_own_migrations ... ok
+test corrupt_or_empty_index_is_rebuilt ... ok
+test file_refs_and_animation_kind_come_from_the_cache_not_from_asset_files ... ok
+test handles_current_and_old_are_one_table ... ok
+test a_broken_pack_is_reported_and_does_not_block_the_others ... ok
+test many_unsynchronised_syncs_converge ... ok
+test migrations_are_append_only_and_rebuild_kind_is_reported ... ok
+test migrations_are_idempotent_and_newer_is_refused ... ok
+test rebuild_takes_a_new_epoch_and_continues_the_generation ... ok
+test incremental_sync_equals_full_rebuild ... ok
+test two_concurrent_syncs_apply_once_and_lose_nothing ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests/wp17_search.rs (/work/target-qa1/debug/deps/wp17_search-d16d4ce126ce321a)
+
+running 9 tests
+test file_level_hits_roles_and_owners ... ok
+test filters_or_within_and_across ... ok
+test grammar_classes_find_what_they_should ... ok
+test hit_fields_follow_the_contract ... ok
+test nfc_normalization_both_ways ... ok
+test cursors_go_stale_after_a_rebuild_or_an_incremental_change_and_are_bound_to_their_search ... ok
+test ranking_orders_exact_then_word_then_prefix_then_substring_and_ties_by_path ... ok
+test pagination_concatenates_to_the_full_list_without_duplicates ... ok
+test snapshot_swaps_only_forward ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running unittests src/lib.rs (/work/target-qa1/debug/deps/asset_render-310f6b4322ee1cfc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/work/target-qa1/debug/deps/assetarium_cli-9cb48d338289f2dc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/wp16_cli.rs (/work/target-qa1/debug/deps/wp16_cli-74ea2118b2b6486c)
+
+running 6 tests
+test golden_doctor_problems ... ok
+test golden_old_handle_redirect ... ok
+test exit_codes_cover_every_class ... ok
+test pack_add_reports_warnings_on_stderr_in_text_mode_only ... ok
+test stdout_is_only_the_result_and_logs_go_to_stderr ... ok
+test golden_phase1_commands ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+   Doc-tests asset_analyze
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests asset_catalog
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests asset_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests asset_render
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+real	3m0.274s
+user	5m19.655s
+sys	0m21.631s
