@@ -1,0 +1,21 @@
+{
+  "hits": [
+    {
+      "formats": [
+        "gltf"
+      ],
+      "handle": "fixture/dungeon/torch",
+      "id": "ast_epayamsz",
+      "kind": "animation",
+      "media": "model",
+      "name": "torch",
+      "pack": "fixture",
+      "status": "active",
+      "subpack": "dungeon",
+      "tags": []
+    }
+  ],
+  "returned": 1,
+  "total": 1,
+  "warnings": []
+}

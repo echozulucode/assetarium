@@ -1,0 +1,44 @@
+{
+  "hits": [
+    {
+      "assetId": "ast_qnqnxky9",
+      "hash": "b3:730963dd7f41aa973b0d137cbf8550c9cfed584448eae74db6013e88f4e71607",
+      "match": {
+        "field": "filename",
+        "snippet": "stone.png"
+      },
+      "media": "image",
+      "pack": "fixture",
+      "path": "Dungeon/Textures/stone.png",
+      "roles": 4,
+      "size": 17
+    },
+    {
+      "hash": "b3:4d30a11df0039258316f7dfa8f7b3c9506553c5ab94cf60b4d2e4e3eeeaea6ca",
+      "match": {
+        "field": "filename",
+        "snippet": "banner_tex.png"
+      },
+      "media": "image",
+      "pack": "fixture",
+      "path": "Dungeon/gltf/banner_tex.png",
+      "roles": 2,
+      "size": 17
+    },
+    {
+      "hash": "b3:4d30a11df0039258316f7dfa8f7b3c9506553c5ab94cf60b4d2e4e3eeeaea6ca",
+      "match": {
+        "field": "filename",
+        "snippet": "banner_tex.png"
+      },
+      "media": "image",
+      "pack": "fixture",
+      "path": "Dungeon/obj/banner_tex.png",
+      "roles": 2,
+      "size": 17
+    }
+  ],
+  "returned": 3,
+  "total": 3,
+  "warnings": []
+}

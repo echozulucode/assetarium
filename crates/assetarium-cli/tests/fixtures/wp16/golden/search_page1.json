@@ -1,0 +1,37 @@
+{
+  "hits": [
+    {
+      "formats": [
+        "png"
+      ],
+      "handle": "fixture/dungeon/stone",
+      "id": "ast_qnqnxky9",
+      "kind": "image",
+      "media": "image",
+      "name": "stone",
+      "pack": "fixture",
+      "status": "active",
+      "subpack": "dungeon",
+      "tags": []
+    },
+    {
+      "formats": [
+        "gltf",
+        "obj"
+      ],
+      "handle": "fixture/dungeon/banner",
+      "id": "ast_xvceb1gh",
+      "kind": "model",
+      "media": "model",
+      "name": "banner",
+      "pack": "fixture",
+      "status": "active",
+      "subpack": "dungeon",
+      "tags": []
+    }
+  ],
+  "nextCursor": "g<epoch>.1:2:de42728b",
+  "returned": 2,
+  "total": 4,
+  "warnings": []
+}

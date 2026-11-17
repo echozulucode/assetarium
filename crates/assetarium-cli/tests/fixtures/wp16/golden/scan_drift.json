@@ -1,0 +1,21 @@
+{
+  "generation": 1,
+  "packs": [
+    {
+      "available": true,
+      "checked": "stat",
+      "drift": {
+        "changed": 0,
+        "examples": {
+          "missing": [
+            "Dungeon/gltf/banner.bin"
+          ]
+        },
+        "extra": 0,
+        "missing": 1
+      },
+      "files": 10,
+      "pack": "fixture"
+    }
+  ]
+}

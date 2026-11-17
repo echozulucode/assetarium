@@ -1,0 +1,16 @@
+{
+  "catalog": "<TMP>/catalog",
+  "index": "<TMP>/data/index.sqlite3",
+  "packs": [
+    {
+      "assets": 4,
+      "available": true,
+      "pack": "fixture",
+      "pending": 0,
+      "release": "1.0.0",
+      "root": "<TMP>/src/fixture"
+    }
+  ],
+  "problems": [],
+  "roots": "<TMP>/data/roots.toml"
+}

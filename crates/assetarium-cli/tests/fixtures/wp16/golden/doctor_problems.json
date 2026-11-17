@@ -1,0 +1,24 @@
+{
+  "catalog": "<TMP>/catalog",
+  "index": "<TMP>/data/index.sqlite3",
+  "packs": [
+    {
+      "assets": 4,
+      "available": false,
+      "pack": "fixture",
+      "pending": 1,
+      "release": "1.0.0"
+    }
+  ],
+  "problems": [
+    {
+      "code": "pending_manifest",
+      "detail": "fixture: release 2.0.0 (seq 2) is written but not committed"
+    },
+    {
+      "code": "no_root",
+      "detail": "fixture: no root on this machine; run `pack locate fixture DIR`"
+    }
+  ],
+  "roots": "<TMP>/data/roots.toml"
+}
