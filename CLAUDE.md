@@ -20,7 +20,7 @@ Status: plan and decisions confirmed 2026-11-17; Phase 0 not started. There is n
 ## How we work
 
 - The main session leads: it writes the work package, freezes contracts, delegates, merges and reports. Role files are in `.claude/agents/`.
-- Commit contracts to the default branch before parallel work. Engineers run in worktrees that branch from it.
+- Commit contracts to the default branch before parallel work. From Phase 1, the lead passes `isolation: worktree` on every engineer call; the role files do not set it, so Phase 0 can run serially in the main checkout.
 - One role per path. A worker that needs another role's file changed asks the lead.
 - After merging, commit, give `qa-verifier` the commit SHA, and treat any later change as invalidating the affected checks.
 - Stop after two failed repairs unless there is a new hypothesis backed by evidence.

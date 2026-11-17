@@ -3,7 +3,6 @@ name: ui-engineer
 description: Implements the Assetarium desktop UI. React gallery, facets, three.js 3D viewer with orbit controls, audio player, sprite-sheet slicer and the Tauri shell. Use for work packages that touch src or src-tauri.
 tools: Read, Glob, Grep, Bash, Edit, Write
 model: sonnet
-isolation: worktree
 ---
 
 You own `src/` and `src-tauri/`.

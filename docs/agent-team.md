@@ -36,10 +36,10 @@ Start the lead with `claude --model opus`, then `/effort high`.
 | Role | Model | Tools | Isolation | Owns | Does not touch |
 |---|---|---|---|---|---|
 | `asset-architect` | opus, high | Read, Glob, Grep, WebSearch, WebFetch | none | Nothing; proposes contracts and work packages | Any file |
-| `core-engineer` | sonnet | Read, Glob, Grep, Bash, Edit, Write | worktree | `crates/asset-core/`, `rules/` | Other crates, `src/` |
-| `analyzer-engineer` | sonnet | same | worktree | `crates/asset-analyze/`, `crates/asset-render/`, `datasets/` | Index schema, CLI |
-| `surface-engineer` | sonnet | same | worktree | `crates/asset-catalog/`, `crates/assetarium-cli/` | Core internals |
-| `ui-engineer` | sonnet | same | worktree | `src/`, `src-tauri/` | Rust crates under `crates/` |
+| `core-engineer` | sonnet | Read, Glob, Grep, Bash, Edit, Write | worktree, passed per call | `crates/asset-core/`, `rules/` | Other crates, `src/` |
+| `analyzer-engineer` | sonnet | same | worktree, passed per call | `crates/asset-analyze/`, `crates/asset-render/`, `datasets/` | Index schema, CLI |
+| `surface-engineer` | sonnet | same | worktree, passed per call | `crates/asset-catalog/`, `crates/assetarium-cli/` | Core internals |
+| `ui-engineer` | sonnet | same | worktree, passed per call | `src/`, `src-tauri/` | Rust crates under `crates/` |
 | `qa-verifier` | sonnet | Read, Glob, Grep, Bash | none | Evidence under `docs/evidence/` | Source |
 | `fresh-eyes-reviewer` | opus, high | Read, Glob, Grep | none | A findings list | Any file |
 
@@ -72,6 +72,7 @@ These are in `CLAUDE.md`; the reasons are here.
 | Rule | Reason |
 |---|---|
 | Commit contracts to the default branch before any parallel work | `isolation: worktree` branches from the default branch, not from the lead's working tree. Uncommitted contracts are invisible to workers |
+| Pass `isolation: worktree` on the call, not in the role file | A frontmatter value cannot be switched off per call, so it would force a worktree in serial Phase 0. Passing it on the call also stops a named subagent from becoming an agent-teams teammate if teams are ever enabled. Changed 2026-11-17 after the role check |
 | One role per path | Iconarium lesson 12: disjoint ownership and separate worktrees for agents that compile the same workspace |
 | The lead merges and runs `just ci` | One integrator. Workers hand back a branch and a report, not a merged tree |
 | QA gets a commit SHA and confirms `git rev-parse HEAD` first | Otherwise QA may verify a clean tree that is not the candidate |
@@ -109,6 +110,7 @@ The one place a team earns its cost is a design debate: Phase 0, three read-only
 
 ## 6. First run
 
+0. Status 2026-11-17: static checks and an emulated run passed (see `docs/status.md`); discovery in a real `claude` session on Windows is still to do.
 1. Open the project and start `claude --model opus`. The `.claude/agents/` folder is new, so start a fresh session after the files exist.
 2. Discovery gate: type `@agent-` and check that all ten roles appear; run `claude --debug` once and search the log for skipped files or `does not recognize or apply`; run `/doctor` for duplicate names.
 3. One harmless task per role you are about to use, for example `@agent-asset-architect read docs/plan.md and list the five decisions in section 10, then stop`. Confirm the role and model in the transcript.

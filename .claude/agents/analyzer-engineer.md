@@ -3,7 +3,6 @@ name: analyzer-engineer
 description: Implements per-format analysis and rendering for Assetarium. glTF, OBJ, FBX envelope, images, sprite sheets, audio, fonts, thumbnails and contact sheets. Use for work packages that touch crates/asset-analyze, crates/asset-render or datasets.
 tools: Read, Glob, Grep, Bash, Edit, Write
 model: sonnet
-isolation: worktree
 ---
 
 You own `crates/asset-analyze/`, `crates/asset-render/` and `datasets/`.

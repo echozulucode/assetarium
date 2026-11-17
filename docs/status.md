@@ -1,0 +1,37 @@
+---
+type: status
+updated: 2026-11-17
+current_phase: "0 — Spikes"
+blockers:
+  - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
+next_actions:
+  - "Phase 0 spikes S1 to S5, serial"
+---
+
+# Status Log
+
+Newest session first.
+
+## Session: 2026-11-17: role check and tracking set-up
+
+**Environment this session ran in** (it affects what the numbers below mean):
+- Lead: a Claude cloud session, not `claude` on Windows. It reaches the repository through a Linux VM on Eric's machine with the connected folders mounted (2 vCPU, 3 GB RAM, Python 3.10, Node 22, no Rust toolchain; rustup is blocked by the network allowlist). A separate cloud container has Rust but sees only files copied into it.
+- File reads from `C:\resources\game-assets` go through the VM's folder mount, so I/O timings are slower than native Windows.
+
+**Role check:**
+
+| Check | Result |
+|---|---|
+| Discovery of the ten roles by a real Claude Code session | **Not run.** This session's subagent list is fixed at start and comes from the cloud workspace, not from `C:\Projects\assetarium\.claude\agents`; asking for `asset-architect` returned "Agent type not found". `claude -p` in the VM is disabled ("claude is not enabled in this environment"). Still to do on Windows: agent-team.md §6 steps 1 to 3 |
+| Static check against the current subagent documentation (code.claude.com/docs/en/sub-agents) | Pass, all ten: `---` is the first line, LF endings, ASCII only, `name` matches the filename and has no `:`, every field is a documented field, `model` values are valid, no colon in any `description` |
+| `asset-architect`, emulated (general-purpose subagent, role body as prompt, `model: opus`) | Ran on Opus 5.5 (`claude-opus-5-5`, from its own system prompt). Read `docs/plan.md` through the device shell and listed the five §10 decisions correctly. Wrote nothing |
+| `core-engineer`, emulated (`model: sonnet`) | Ran on Sonnet 5.5 (`claude-sonnet-5-5`). Ran `git log -1` and `ls` in the repository. Wrote nothing |
+
+**Defect found and fixed:** the four engineer files set `isolation: worktree`. A frontmatter value cannot be switched off per call, so `core-engineer` would always run in a worktree, which contradicts "Phase 0 is serial, no worktrees" in `docs/agent-team.md` and would put spike code on a side branch. Removed it from the four files; the lead passes `isolation: worktree` on each engineer call from Phase 1. `CLAUDE.md` and `docs/agent-team.md` (roster, §3, §6) updated to match. Issue 2.
+
+**Not verified:** whether `effort: low` is applied to Haiku in `pack-intake` and `asset-classifier` (the documentation says available levels depend on the model). Check in the `claude --debug` log on the first real run.
+
+**Choices made under ambiguity:**
+- The handoff said nothing had been committed, but `main` already had `e36e1fa initial commit` (Eric, 06:01 today) with the plan, `CLAUDE.md` and the role files. I kept it and committed on top rather than rewriting history. `docs/handoff-prompt.md` was untracked; it is committed with the tracking files.
+- Spikes are throwaway, so they are written in Python where the VM can run them against the real files. Where a spike's answer depends on Rust or on Windows, it says so and the number is labelled with where it was measured.
+- Commits from the VM use Eric's author identity from `e36e1fa`, passed per command; no git config was changed.

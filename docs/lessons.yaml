@@ -1,0 +1,11 @@
+# Lessons learned: append-only. Supersede with a new entry rather than editing.
+lessons:
+  - id: 1
+    date: 2026-11-17
+    source: "issue-2"
+    category: process
+    lesson: |
+      A subagent's frontmatter `isolation: worktree` cannot be switched off per call. When one role
+      runs both serially and in parallel, set isolation on the call. Passing it on the call also keeps
+      a named subagent from turning into an agent-teams teammate.
+    applied: true

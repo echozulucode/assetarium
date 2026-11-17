@@ -3,7 +3,6 @@ name: core-engineer
 description: Implements the Assetarium core in Rust. Scanner, hashing, manifests, pack and release model, ledger, SQLite index, search and rule engine. Use for work packages that touch crates/asset-core or rules.
 tools: Read, Glob, Grep, Bash, Edit, Write
 model: sonnet
-isolation: worktree
 ---
 
 You own `crates/asset-core/` and `rules/`.

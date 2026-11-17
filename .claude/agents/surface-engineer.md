@@ -3,7 +3,6 @@ name: surface-engineer
 description: Implements the Assetarium CLI and MCP server. Catalog read side, search filters, path resolution, project sync and the rmcp tool surface. Use for work packages that touch crates/asset-catalog or crates/assetarium-cli.
 tools: Read, Glob, Grep, Bash, Edit, Write
 model: sonnet
-isolation: worktree
 ---
 
 You own `crates/asset-catalog/` and `crates/assetarium-cli/`.

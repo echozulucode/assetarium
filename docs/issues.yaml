@@ -1,0 +1,31 @@
+# Issue log: bugs, blockers and their resolutions. Resolved issues feed docs/lessons.yaml.
+issues:
+  - id: 1
+    date: 2026-11-17
+    title: "Role discovery not verified in a real Claude Code session"
+    status: open
+    description: |
+      The lead for Phase 0 runs as a cloud session whose subagent list does not include the
+      repository's .claude/agents, and `claude -p` is disabled in the VM. Roles were checked
+      statically and by emulation only (status.md, 2026-11-17).
+    attempts:
+      - date: 2026-11-17
+        action: "Agent call with subagent_type asset-architect; `claude -p` in the VM"
+        outcome: "Agent type not found; claude is not enabled in this environment"
+    resolution: ""
+    lesson: ""
+
+  - id: 2
+    date: 2026-11-17
+    title: "isolation: worktree in engineer role files forces a worktree in serial Phase 0"
+    status: resolved
+    description: |
+      core-engineer, analyzer-engineer, surface-engineer and ui-engineer set `isolation: worktree`.
+      The value cannot be turned off for one call, so Phase 0 spike work would land on a temporary
+      branch cut from the default branch, contrary to agent-team.md.
+    attempts:
+      - date: 2026-11-17
+        action: "Removed the field from the four files; documented per-call isolation in CLAUDE.md and agent-team.md"
+        outcome: "Static check passes; no file sets isolation"
+    resolution: "Lead passes isolation: worktree on each engineer call from Phase 1"
+    lesson: "Put isolation on the call, not in the role, when the same role runs both serially and in parallel."

@@ -1,1 +1,6 @@
 .vscode/
+# spike scratch output that must never be committed
+spikes/**/out/
+spikes/**/.venv/
+spikes/**/node_modules/
+spikes/**/target/

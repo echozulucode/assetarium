@@ -1,0 +1,25 @@
+project: "Assetarium"
+created: 2026-11-17
+updated: 2026-11-17
+docs:
+  - file: docs/plan.md
+    type: plan
+    status: active
+    note: "Product plan; §8 phases and Phase 0 spikes, §10 confirmed decisions"
+  - file: docs/agent-team.md
+    type: reference
+    status: active
+    note: "Roles in .claude/agents, models, who runs in which phase, first-run checks"
+  - file: docs/status.md
+    type: status
+    status: active
+  - file: docs/issues.yaml
+    type: issues
+    status: active
+  - file: docs/lessons.yaml
+    type: lessons
+    status: active
+  - file: docs/handoff-prompt.md
+    type: handoff
+    status: active
+    note: "Prompt that started implementation on 2026-11-17"
