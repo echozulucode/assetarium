@@ -1,7 +1,7 @@
 ---
 type: plan
-status: frozen by the lead 2026-11-17 after fresh-eyes review; awaiting Eric's approval before WP-00
-contract_version: 1
+status: v1 approved by Eric 2026-11-17; v2 = v1 plus the Phase 1 changes in §16 (lead, 2026-11-17)
+contract_version: 2
 baseline: assetarium f02f927, iconarium 0f051f3
 updated: 2026-11-17
 ---
@@ -794,3 +794,23 @@ Every WP: the worker gets the committed contract SHA and its owned paths; change
 | L10 | One import/repo rule, in §10 and §1 I7 | §1 I7; §10; §14 #18 |
 | Lead-1 | WP-00 delivers the pre-declared module list | §13 |
 | Lead-2 | Open question 1 decided: exact numbers | §5.6; §14 #1 |
+
+---
+
+## 16. Contract version 2 (Phase 1 changes, lead, 2026-11-17)
+
+Version 2 records what Phase 1 implementation, QA-1 and the FE-1 review settled. Work packages that list these sections re-check against them; Phase 1 evidence was re-run after the change (see `docs/status.md`).
+
+| § | Change | Source |
+|---|---|---|
+| 2.1 | `asset-catalog` gains `config` (machine-local paths, env overrides) and `ingest` (`pack add`/`locate` orchestration); the CLI's shared helpers live in `assetarium-cli/src/support.rs` (lead-owned) | WP-16, integration |
+| 3 | `PackId` and `ReleaseVersion` also reject Windows device names (`con`, `prn`, `aux`, `nul`, `com1`–`9`, `lpt1`–`9`, any case; `con.1` for versions). The encoded-slash probe (`a%2fb`) is stopped by the protocol layer: a decoded segment containing `/` is 403 | FE-1 L8, WP-11 |
+| 4.3 | Manifest header `subpacks` values are `SubpackId`, validated at parse | FE-1 L3 (issue 8) |
+| 4.4 | Ledger keys are unique per (sub-pack, key) among active entries, enforced by the guard. Collisions (same key and format; an extension-less standalone against a model stem; case-only twins) give the later asset `<key>#N`, models first, then path order | FE-1 L7 |
+| 5.1 | Standalone assets keep their extension in the logical key. Reference-bearing files are read through `refs::read_for_extract`: a GLB is capped by its JSON chunk (64 MiB), not by file size. A read error on a reference-bearing file blocks the commit like `unreadable`; deterministic rejections stay warnings. `via: sibling` is capped at 64 FBX representations per folder; above the cap the folder's images stay standalone and the report counts `sibling_capped_folders`. Only links that std reports as symlinks (incl. junctions) are skipped; OneDrive placeholders, WOF and dedup files are scanned | FE-1 M2, M6, L1, L9 |
+| 5.5 | `commit_release` with no previous ledger refuses before writing anything if a ledger exists; an unreadable existing manifest is a refusal | FE-1 M1 |
+| 6 | Parsed references live in `cache.sqlite3` `analysis` (analyzer `refs`, keyed by blob). On a cache miss with the pack root available, sync and rebuild re-read the file, check its hash against the manifest and refill the cache; remaining misses are warnings. `catalog_sig` ends with a cache marker so a refilled cache triggers a resync. Each pack is applied in its own SAVEPOINT: a bad pack goes to `errors` with its old rows kept. Readers that load a snapshot hold the shared `<db>.lock`, so a rebuild's rename never races an open reader on Windows. A sync that applies nothing does not bump the generation | FE-1 M3, M4, M5 |
+| 7 | A snapshot swap requires a higher generation across epochs too (rebuilds continue the generation). A cursor reused with a different `--limit` is accepted: offsets are absolute and pages stay consistent | FE-1 L6, QA-1 |
+| 8 | `roots.toml` paths must be absolute; a root missing at load is re-checked on every refresh | FE-1 L5 |
+| 9 | No `doctor --catalog` switch (`--catalog` is a global flag); `doctor` always checks the catalog and adds a stat-only drift check per pack with an available root (problem `drift`, exit 4). `pack add`: once the ledger is committed, root or index failures are warnings and the command exits 0; a re-run on a committed pack says "already added" (exit 5) and never suggests deleting; a pending first manifest with no ledger resumes when a re-scan gives the same manifest. Corrupt catalog data exits 1; 2 is usage only. `pack locate` refuses a folder inside the catalog. `pack add` writes `<catalog>/.gitattributes` (`*.ndjson -text`, `*.yaml text eol=lf`) if absent | FE-1 H1, L2, L9; QA-1; issue 9 |
+
