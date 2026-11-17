@@ -1,0 +1,114 @@
+publisher: kenney
+# Grammar: kebab-case ("tower-square"), snake_NNN ("tile_0042", "impactMetal_001"),
+# camelCase in older 2D packs ("treePineTallLarge"). Unit = (group, pack,
+# retained folders, basename) with format, size and preview folders collapsed.
+excluded_names: [license, preview, sample, instructions, overview, readme, patreon, 'visit kenney', 'visit kenney bluesky', 'assets']
+excluded_exts: [url, html, htm, txt, pdf, json, md]
+excluded_groups: [Goodies]
+# Extensions that form a unit (everything else is a companion of a same-stem unit).
+unit_exts:
+  model: [fbx, obj, glb, gltf, dae, stl, blend, '3ds']
+  image: [png, jpg, jpeg, svg, gif]
+  audio: [ogg, wav, mp3]
+  font: [ttf, otf]
+# Collapsed folder names (case-insensitive regex, whole segment).
+collapse_folders:
+  - '^(png|vector|svg|models|source|audio|sprites?|sounds?|retina)$'
+  - '^(fbx|obj|glb|gltf|dae|stl|3ds|blend|unity) ?(format)?$'
+  - '^(fbx|obj|glb|gltf|dae|stl) format$'
+  - '^previews?$'
+  - '^(default|double)( size| \(\d+px\))?$'
+  - '^(1x|2x|large \(2.\)|small \(1.\)|sprites x2|sprites x1|default \(\d+px\)|double \(\d+px\))$'
+  - '^png( \(.*\))?$'
+colour_folders: [black, blue, green, grey, white, red, yellow, silver, gold, bronze, brown, purple, pink, orange, beige, tan]
+style_folders:
+  - '^(basic|outline|monochrome|colored|flat|pixel|thick outline|thin outline|dot matrix|inverted|style [a-z]|thick|thin|fantasy|space)$'
+# Folder names whose role gives a kind (0.7).
+kind_folder_roles:
+  spritesheet: sheet
+  spritesheets: sheet
+  tilesheet: sheet
+  tilemap: sheet
+  tiles: tile
+  tile: tile
+  textures: texture
+  hud: ui
+# Group -> kind (0.7)
+group_kind:
+  '2D assets': sprite
+  'UI assets': ui
+  'Icons': icon
+  'Archive': sprite
+  'Early access': model
+# Pack-name regex -> category (0.7). First match wins.
+pack_roles:
+  'Weapon': weapon
+  'Food Kit|Donuts': food
+  'Car Kit|Toy Car|Racing Kit|Racing Pack|Watercraft|Mini Car|Pixel Vehicle|Tank Pack|Topdown Tanks|Isometric Tiles Vehicles|Train Kit|Tappy Plane': vehicle
+  'Furniture Kit': furniture
+  'Animated Characters|Blocky Characters|Mini Characters|Character Pack|Platformer Characters|Toon Characters|Roguelike Characters|Shape Characters|Cube Pets': character
+  'Animal Pack|Fish Pack|Monster Builder': creature
+  'Foliage|Nature Kit': vegetation
+  'Road|City Kit - Roads': road-path
+  'Medieval Weapons': weapon
+  'Cursor': cursor
+  'Input Prompts': input-prompt
+  'Game Icons|Board Game Icons|Board Game Info': item-icon
+  'Mobile Controls': ui-control
+  'UI Pack|UI Adventure|UI Pixel|Fantasy UI Borders': ui-panel
+  'Hexagon Buildings|Building Kit|Modular Buildings|Isometric Modular Buildings|Isometric Vector Buildings|Isometric Tiles Buildings|Platformer Assets Buildings|Fantasy Town Kit|Castle Kit|City Kit - (Commercial|Industrial|Suburban)|Retro Urban Kit|Retro Fantasy Kit': building
+  'Explosion|Particle|Smoke Particles|Splat': effect
+  'Background Elements': background
+  'Playing Cards|Boardgame|Letter Tiles|Sokoban': game-piece
+  'Impact Sounds': sfx-impact
+  'Interface Sounds|UI Audio': sfx-interface
+  'Music Jingles|Music Loops': music
+  'Voiceover|Synth Voice': voice
+folder_roles:
+  characters: character
+  enemies: creature
+  players: character
+  player: character
+  zombie: character
+  robot: character
+  items: prop
+  backgrounds: background
+  environment: terrain
+  ground: terrain
+  keyboard & mouse: input-prompt
+  'nintendo switch': input-prompt
+  'playstation series': input-prompt
+  'xbox series': input-prompt
+# Pack -> theme facet (first regex match).
+pack_theme:
+  'Medieval|Castle|Fantasy Town|Retro Fantasy|Tiny Dungeon|Mini Dungeon|Modular Dungeon': medieval
+  'Dungeon|Graveyard|Scribble Dungeons': dungeon
+  'Space|Sci-fi|Alien|Planet|Blaster': sci-fi
+  'Holiday|Christmas': holiday
+  'Nature|Foliage|Cartography|Animal': nature
+  'Platformer': platformer
+  'Prototype': prototype
+  'Boardgame|Playing Cards|Board Game': board-game
+  'City|Urban|Suburban|Road|Racing': modern-city
+  'Pirate|Nautical': fantasy
+dictionary_overrides:
+  'Audio|Sounds|Jingles|Voice': {}
+# Pack-name regex -> kind (0.7); a second agreeing source (group role) lifts to 0.9.
+pack_kind:
+  'Icons|Input Prompts|Game Icons|Board Game Icons|Board Game Info': icon
+  'UI Pack|UI Adventure|UI Pixel|Fantasy UI Borders|Cursor|Mobile Controls': ui
+  'Textures': texture
+  'Letter Tiles|Hexagon Base|Pixel Platformer Blocks': tile
+# Whole-token kind dictionary (0.9), image files only.
+kind_tokens:
+  sheet: [spritesheet, tilesheet, tilemap, sheet, atlas, tileset]
+  tile: [tile, tiles]
+  texture: [texture, textures, colormap]
+  icon: [icon, icons]
+# Pack/folder forces (0.7): the role wins over name tokens.
+pack_force:
+  'Brick Kit': game-piece
+folder_force:
+  hud: item-icon
+ground_folders: [ground, terrain, grass, tiles]
+ground_packs: 'Bases|Base Pack|Hexagon Base|Tiles Base'

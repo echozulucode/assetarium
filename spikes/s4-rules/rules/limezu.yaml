@@ -1,0 +1,34 @@
+publisher: limezu
+# Grammar: ME_Singles_<Theme>_<NN>x<NN>_<Name>_<N> (singles, merged across
+# 16/32/48 px and Complete_Singles + theme-sorter). Sheets are kind sheet.
+tile_sizes: [16, 32, 48]
+# Theme-sorter theme -> (theme facet, optional category role at 0.7).
+themes:
+  Camping:                     {theme: nature}
+  Terrains_and_Fences:         {theme: modern-city}
+  City_Terrains:               {theme: modern-city, role: terrain}
+  City_Props:                  {theme: modern-city, role: prop}
+  Floor_Modular_Building:      {theme: modern-city, role: building-part}
+  Generic_Building:            {theme: modern-city, role: building}
+  Villas:                      {theme: modern-city, role: building}
+  Vehicles:                    {theme: modern-city, role: vehicle}
+  Swimming_Pool:               {theme: modern-city}
+  Garden:                      {theme: nature}
+  School:                      {theme: modern-city}
+  Garage_Sales:                {theme: modern-city}
+  Worksite:                    {theme: modern-city}
+  Shopping_Center_and_Markets: {theme: modern-city}
+  Hotel_and_Hospital:          {theme: modern-city}
+  Police_Station:              {theme: modern-city}
+# Theme folders where a single exactly one tile in size is a tile.
+tile_themes: [Terrains_and_Fences, City_Terrains]
+# Theme-specific dictionary overrides (token -> category).
+dictionary_overrides:
+  Terrains_and_Fences: {grass: terrain, fence: fence-barrier, water: water}
+  City_Terrains: {grass: terrain, asphalt: road-path, sidewalk: road-path, curb: road-path, crosswalk: road-path}
+  Camping: {grass: terrain}
+  Garden: {grass: terrain}
+# Excluded names / extensions.
+excluded_exts: [ini, txt, zip, pdf]
+excluded_names: [palette, desktop]
+mixed_folders: [Vehicles]

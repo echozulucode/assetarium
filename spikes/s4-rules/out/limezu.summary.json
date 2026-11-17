@@ -1,0 +1,192 @@
+{
+ "coverage": {
+  "units_classifiable": 3490,
+  "kind_only_units": 421,
+  "families": 327,
+  "T0.9": {
+   "classified": 2216,
+   "classified_pct": 63.5,
+   "residual": 1274,
+   "residual_pct": 36.5,
+   "residual_families": 148,
+   "residual_families_pct": 45.26,
+   "tier3_sheets_of_24_families": 7
+  },
+  "T0.7": {
+   "classified": 2450,
+   "classified_pct": 70.2,
+   "residual": 1040,
+   "residual_pct": 29.8,
+   "residual_families": 118,
+   "residual_families_pct": 36.09,
+   "tier3_sheets_of_24_families": 5
+  },
+  "facet_coverage_pct": {
+   "perspective": 89.2,
+   "style": 100.0,
+   "theme": 89.2,
+   "tile_size": 89.2,
+   "variant": 89.2
+  },
+  "units_with_any_content_facet_pct": 100.0
+ },
+ "info": {
+  "paths_total": 22999,
+  "excluded": {
+   "txt": 4,
+   "ini": 20,
+   "zip": 3,
+   "pdf": 1,
+   "png": 1
+  },
+  "gif_previews": 909,
+  "gif_distinct_names": 305,
+  "singles_paths": 20838,
+  "sheets": 421,
+  "sheet_tiles_upper_bound_16px_sets": 355328,
+  "region_classification": "not attempted (Phase 5 slicer)",
+  "annotation_oracle": {
+   "annotated": 21,
+   "matched_unit": 21,
+   "classified_0.9": 8,
+   "classified_0.7": 21,
+   "agree_0.7": 21,
+   "disagree_0.7": [],
+   "residual_0.7": 0
+  },
+  "curated_groups_oracle": "not run (curated groups are sheet-region/tile-coordinate level; see report)",
+  "kind_only_by_kind": {
+   "sheet": 421
+  }
+ },
+ "residual_tokens": [
+  [
+   "modular",
+   199
+  ],
+  [
+   "yard",
+   119
+  ],
+  [
+   "pool",
+   88
+  ],
+  [
+   "toy",
+   79
+  ],
+  [
+   "school",
+   77
+  ],
+  [
+   "tube",
+   57
+  ],
+  [
+   "pier",
+   41
+  ],
+  [
+   "condo",
+   36
+  ],
+  [
+   "flowered",
+   35
+  ],
+  [
+   "store",
+   27
+  ],
+  [
+   "bait",
+   24
+  ],
+  [
+   "stretcher",
+   23
+  ],
+  [
+   "floating",
+   20
+  ],
+  [
+   "butchery",
+   18
+  ],
+  [
+   "gym",
+   18
+  ],
+  [
+   "injured",
+   18
+  ],
+  [
+   "graffiti",
+   17
+  ],
+  [
+   "cream",
+   16
+  ],
+  [
+   "station",
+   15
+  ],
+  [
+   "sunbed",
+   15
+  ],
+  [
+   "buoy",
+   14
+  ],
+  [
+   "shutter",
+   14
+  ],
+  [
+   "food",
+   13
+  ],
+  [
+   "block",
+   12
+  ],
+  [
+   "starting",
+   12
+  ],
+  [
+   "others",
+   10
+  ],
+  [
+   "gas",
+   10
+  ],
+  [
+   "wood",
+   9
+  ],
+  [
+   "conditioner",
+   9
+  ],
+  [
+   "unit",
+   9
+  ]
+ ],
+ "rule_usage": {
+  "none": 467,
+  "dict": 2013,
+  "conflict": 573,
+  "headfirst": 24,
+  "headlast": 179,
+  "role": 234
+ }
+}

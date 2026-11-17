@@ -1,0 +1,391 @@
+id,pack,unit_key,kind,category,rule_id,confidence,residual
+u012d2ab5,kaykit,Board Game Bits/cube_yellow,model,game-piece,k:fact:gltf-mesh|c:role:pack,0.7,0
+u96f18af8,kaykit,Forest Nature Pack/Color3/Rock_5_A_Color3,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+ua9262e04,kaykit,Platformer Pack/neutral/barrier_4x1x4,model,fence-barrier,k:fact:gltf-mesh|c:dict:barrier,0.9,0
+ucd0b33a4,kaykit,Platformer Pack/green/platform_slope_2x4x4_green,model,terrain,k:fact:gltf-mesh|c:dict:slope,0.9,0
+u62de9218,kaykit,Holiday Bits/candy_C_pink,model,food,k:fact:gltf-mesh|c:dict:candy,0.9,0
+u7e1e964d,kaykit,Forest Nature Pack/Color2/Bush_2_D_Color2,model,vegetation,k:fact:gltf-mesh|c:dict:bush,0.9,0
+u9e82f23d,kaykit,Adventurers/Rogue_Hooded,model,character,k:fact:gltf-mesh|c:dict:rogue,0.9,0
+u0195d139,kaykit,Forest Nature Pack/Color4/Hill_Cliff_A_OuterCorner_Color4,model,terrain,"k:fact:gltf-mesh|c:dict:cliff,hill",0.9,0
+ud6b34f45,kaykit,Platformer Pack/blue/chest_large_blue,model,container,k:fact:gltf-mesh|c:dict:chest,0.9,0
+u32022f58,kaykit,Holiday Bits/basketball,model,prop,k:fact:gltf-mesh|c:dict:basketball,0.9,0
+u28560ba3,kaykit,Platformer Pack/green/chest_large_green,model,container,k:fact:gltf-mesh|c:dict:chest,0.9,0
+u1b274a42,kaykit,Forest Nature Pack/Color3/Rock_3_G_Color3,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+u771c0f6e,kaykit,RPG Tools Bits/lock_A_part,model,prop,k:ext:.obj|c:dict:lock,0.9,0
+u9570adee,kaykit,Forest Nature Pack/Color6/Hill_8x8x2_Color6,model,terrain,k:fact:gltf-mesh|c:dict:hill,0.9,0
+u6ca6d231,kaykit,Forest Nature Pack/Color3/Hill_Cliff_Tall_F_Side_Color3,model,terrain,"k:fact:gltf-mesh|c:dict:cliff,hill",0.9,0
+u0f78a2c2,kaykit,Forest Nature Pack/Color4/Rock_3_D_Color4,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+u21086d94,kaykit,Forest Nature Pack/Color4/Rock_1_I_Color4,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+u22749e1f,kaykit,Board Game Bits/tile_skeleton_brute,model,creature,k:fact:gltf-mesh|c:dict:skeleton,0.9,0
+u8b6ded8d,kaykit,Forest Nature Pack/Color6/Bush_2_D_Color6,model,vegetation,k:fact:gltf-mesh|c:dict:bush,0.9,0
+u5a70474f,kaykit,Board Game Bits/domino_tile_0-6,model,game-piece,k:fact:gltf-mesh|c:dict:domino,0.9,0
+u50d48fd5,kaykit,Forest Nature Pack/Color6/Hill_Cliff_I_InnerCorner_Color6,model,terrain,"k:fact:gltf-mesh|c:dict:cliff,hill",0.9,0
+ufb52eabf,kaykit,Forest Nature Pack/Color3/Hill_Cliff_C_InnerCorner_Color3,model,terrain,"k:fact:gltf-mesh|c:dict:cliff,hill",0.9,0
+u3c10febd,kaykit,RPG Tools Bits/handdrill,model,tool,k:fact:gltf-mesh|c:role:pack,0.7,0
+uf3af4b5c,kaykit,Platformer Pack/blue/barrier_4x1x1_blue,model,fence-barrier,k:fact:gltf-mesh|c:dict:barrier,0.9,0
+ubb10bfce,kaykit,Medieval Hexagon Pack/units/green/ship_green_full,model,vehicle,k:fact:gltf-mesh|c:dict:ship,0.9,0
+u526be494,kaykit,MM6/Farmers/lettuce,model,food,k:fact:gltf-mesh|c:dict:lettuce,0.9,0
+ubc5ea5db,kaykit,Platformer Pack/blue/saw_trap_double_blue_saw_trap_double_sawblade_A_blue,model,prop,"k:ext:.obj|c:dict:saw,sawblade,trap",0.9,0
+ude01c152,kaykit,Forest Nature Pack/Color5/Hill_4x2x2_Color5,model,terrain,k:fact:gltf-mesh|c:dict:hill,0.9,0
+ufc6f95d4,kaykit,Forest Nature Pack/Color4/Tree_Bare_2_A_Color4,model,vegetation,k:fact:gltf-mesh|c:dict:tree,0.9,0
+u675797c4,kaykit,Fantasy Weapons Bits/fistweapon_A,model,weapon,k:fact:gltf-mesh|c:role:pack,0.7,0
+ud65be340,kaykit,Medieval Hexagon Pack/decoration/props/haybale,model,prop,k:fact:gltf-mesh|c:role:folder:props,0.7,0
+u36cdc842,kaykit,Medieval Hexagon Pack/decoration/props/ladder,model,building-part,k:fact:gltf-mesh|c:dict:ladder,0.9,0
+u4cd82602,kaykit,Forest Nature Pack/Color8/Rock_2_G_Color8,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+u7c497614,kaykit,Forest Nature Pack/Color4/Bush_1_E_Color4,model,vegetation,k:fact:gltf-mesh|c:dict:bush,0.9,0
+u33ca69d8,kaykit,Fantasy Weapons Bits/arrow_A,model,weapon,k:fact:gltf-mesh|c:dict:arrow,0.9,0
+udc52ca1a,kaykit,Forest Nature Pack/Color2/Hill_4x4x8_Color2,model,terrain,k:fact:gltf-mesh|c:dict:hill,0.9,0
+ua31155f6,kaykit,Space Base Bits/mobile_base_frame_wheel_right_front,model,prop,k:ext:.obj|c:dict:wheel,0.9,0
+ub662b1cc,kaykit,RPG Tools Bits/lockpick_B,model,tool,k:fact:gltf-mesh|c:dict:lockpick,0.9,0
+u0dba4c60,kaykit,Medieval Hexagon Pack/buildings/blue/building_church_blue,model,building,"k:fact:gltf-mesh|c:dict:building,church",0.9,0
+u73742d19,kaykit,Forest Nature Pack/Color4/Rock_1_C_Color4,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+u15ee1291,kaykit,Platformer Pack/blue/swiper_quad_blue,model,prop,k:fact:gltf-mesh|c:dict:swiper,0.9,0
+u66a6f434,kaykit,Restaurant Bits/wall_orderwindow,model,building-part,k:fact:gltf-mesh|c:dict:wall,0.9,0
+u4b793c22,kaykit,Platformer Pack/blue/cannon_base_blue_cannon_turret_blue,model,prop,"k:ext:.obj|c:dict:cannon,turret",0.9,0
+ua6dc37da,kaykit,Forest Nature Pack/Color7/Hill_12x12x8_Color7,model,terrain,k:fact:gltf-mesh|c:dict:hill,0.9,0
+u4f508f50,kaykit,Medieval Hexagon Pack/decoration/props/crate_long_A,model,container,k:fact:gltf-mesh|c:dict:crate,0.9,0
+uaec606b8,kaykit,Board Game Bits/meeple_blue,model,game-piece,k:fact:gltf-mesh|c:dict:meeple,0.9,0
+u4c64ec59,kaykit,Dungeon Pack/floor_foundation_front_and_back,model,building-part,"k:fact:gltf-mesh|c:dict:floor,foundation",0.9,0
+u0820306f,kaykit,Forest Nature Pack/Color2/Tree_2_E_Color2,model,vegetation,k:fact:gltf-mesh|c:dict:tree,0.9,0
+u7febb003,kaykit,MM4/Animations/Rig_Large/Rig_Large_MovementBasic,animation,character,k:fact:gltf-animations|c:role:fact:anim+folder:animations,0.9,0
+u701ad0b9,kaykit,Forest Nature Pack/Color5/Rock_3_N_Color5,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+u01c07c7a,kaykit,Forest Nature Pack/Color7/Hill_Cliff_G_OuterCorner_Color7,model,terrain,"k:fact:gltf-mesh|c:dict:cliff,hill",0.9,0
+u1f1e3529,kaykit,Restaurant Bits/stew_bowl,model,food,k:fact:gltf-mesh|c:dict:stew,0.9,0
+u0d6d7555,kaykit,Dungeon Pack/scaffold_frame_large,model,building-part,k:fact:gltf-mesh|c:dict:scaffold,0.9,0
+u787f713d,kaykit,MM5/Witch/Basket_Mushrooms,model,container,k:fact:gltf-mesh|c:dict:basket,0.9,0
+uc4f4a555,kaykit,Platformer Pack/yellow/barrier_2x1x4_yellow,model,fence-barrier,k:fact:gltf-mesh|c:dict:barrier,0.9,0
+u2cf79a97,kaykit,Medieval Hexagon Pack/buildings/blue/building_market_blue,model,building,"k:fact:gltf-mesh|c:dict:building,market",0.9,0
+u28ff417c,kaykit,Forest Nature Pack/Color1/Rock_3_G_Color1,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+u4b014b5c,kaykit,Forest Nature Pack/Color4/Hill_Cliff_B_Side_Color4,model,terrain,"k:fact:gltf-mesh|c:dict:cliff,hill",0.9,0
+u92f5eb6e,kaykit,Dungeon Pack/wall_open_scaffold,model,building-part,"k:fact:gltf-mesh|c:dict:scaffold,wall",0.9,0
+ucf769028,kaykit,Medieval Hexagon Pack/buildings/yellow/building_tower_B_top_yellow,model,building,"k:ext:.obj|c:dict:building,tower",0.9,0
+uca400982,kaykit,Forest Nature Pack/Color4/Rock_6_B_Color4,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+ueb470e89,kaykit,Forest Nature Pack/Color2/Grass_2_C_Singlesided_Color2,model,vegetation,k:fact:gltf-mesh|c:dict:grass,0.9,0
+u00d09a54,kaykit,Forest Nature Pack/Color4/Tree_4_C_Color4,model,vegetation,k:fact:gltf-mesh|c:dict:tree,0.9,0
+u863c33c9,kaykit,Medieval Hexagon Pack/decoration/props/trough,model,prop,k:fact:gltf-mesh|c:role:folder:props,0.7,0
+u694ec53b,kaykit,Forest Nature Pack/Color5/Grass_1_D_Singlesided_Color5,model,vegetation,k:fact:gltf-mesh|c:dict:grass,0.9,0
+uc61d714a,kaykit,Medieval Hexagon Pack/buildings/red/catapult_arm_red,model,building,k:ext:.obj|c:role:folder:buildings,0.7,0
+u7cc7acc6,kaykit,Forest Nature Pack/Color4/Rock_3_K_Color4,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+u04e35183,kaykit,Forest Nature Pack/Color2/Hill_Cliff_A_InnerCorner_Color2,model,terrain,"k:fact:gltf-mesh|c:dict:cliff,hill",0.9,0
+u2c6f7aa9,kaykit,Platformer Pack/red/platform_slope_2x2x2_red,model,terrain,k:fact:gltf-mesh|c:dict:slope,0.9,0
+u149e5ab5,kaykit,Medieval Hexagon Pack/units/red/catapult_red_full,model,character,k:fact:gltf-mesh|c:role:folder:units,0.7,0
+u5280cb65,kaykit,Forest Nature Pack/Color2/Rock_3_A_Color2,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+ub0666192,kaykit,Forest Nature Pack/Color3/Hill_4x4x2_Color3,model,terrain,k:fact:gltf-mesh|c:dict:hill,0.9,0
+u09f2e246,kaykit,Forest Nature Pack/Color2/Bush_1_E_Color2,model,vegetation,k:fact:gltf-mesh|c:dict:bush,0.9,0
+ue4b44c48,kaykit,Adventurers/arrow_crossbow,model,weapon,"k:fact:gltf-mesh|c:dict:arrow,crossbow",0.9,0
+uca824ac1,kaykit,Forest Nature Pack/Color3/Tree_Bare_1_A_Color3,model,vegetation,k:fact:gltf-mesh|c:dict:tree,0.9,0
+u747b57e0,kaykit,Dungeon Pack/banner_shield_red,model,sign-decor,k:fact:gltf-mesh|c:dict:banner,0.9,0
+u8fbcc904,kaykit,Dungeon Pack/box_small,model,container,k:fact:gltf-mesh|c:dict:box,0.9,0
+ud42efe84,kaykit,Forest Nature Pack/Color8/Hill_Cliff_Tall_E_Color8,model,terrain,"k:fact:gltf-mesh|c:dict:cliff,hill",0.9,0
+uda83725c,kaykit,Forest Nature Pack/Color5/Bush_4_B_Color5,model,vegetation,k:fact:gltf-mesh|c:dict:bush,0.9,0
+u5ab8a693,kaykit,MM4/Clown/balloon_yellow,model,prop,k:fact:gltf-mesh|c:dict:balloon,0.9,0
+ua1a1e68d,kaykit,RPG Tools Bits/lock_C_part,model,prop,k:ext:.obj|c:dict:lock,0.9,0
+u1b92bec8,kaykit,Dungeon Pack/table_small_decorated_C,model,furniture,k:fact:gltf-mesh|c:dict:table,0.9,0
+uc75b4917,kaykit,Platformer Pack/blue/saw_trap_blue,model,prop,"k:fact:gltf-mesh|c:dict:saw,trap",0.9,0
+ua80d1e51,kaykit,Forest Nature Pack/Color3/Grass_2_D_Singlesided_Color3,model,vegetation,k:fact:gltf-mesh|c:dict:grass,0.9,0
+u32c3ce72,kaykit,Resource Bits/Containers_Box_Small,model,container,"k:fact:gltf-mesh|c:dict:box,containers",0.9,0
+u53ea3ac7,kaykit,Fantasy Weapons Bits/fistweapon_B,model,weapon,k:fact:gltf-mesh|c:role:pack,0.7,0
+u0979c1d0,kaykit,Platformer Pack/yellow/pipe_180_A_yellow,model,prop,k:fact:gltf-mesh|c:dict:pipe,0.9,0
+u2f4fdb48,kaykit,Forest Nature Pack/Color5/Tree_3_C_Color5,model,vegetation,k:fact:gltf-mesh|c:dict:tree,0.9,0
+ua46f1656,kaykit,Forest Nature Pack/Color8/Hill_2x2x4_Color8,model,terrain,k:fact:gltf-mesh|c:dict:hill,0.9,0
+u7d4f6c89,kaykit,Platformer Pack/green/pipe_180_B_green,model,prop,k:fact:gltf-mesh|c:dict:pipe,0.9,0
+uc5f699d5,kaykit,Medieval Hexagon Pack/buildings/yellow/building_watchtower_yellow,model,building,"k:fact:gltf-mesh|c:dict:building,watchtower",0.9,0
+u23db07aa,kaykit,Medieval Hexagon Pack/tiles/rivers/hex_river_B,model,water,k:fact:gltf-mesh|c:dict:river,0.9,0
+u31a2708b,kaykit,Forest Nature Pack/Color2/Rock_2_A_Color2,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+udcadcc66,kaykit,Prototype Bits/Primitive_Slope_Half_InnerCorner,model,terrain,k:fact:gltf-mesh|c:dict:slope,0.9,0
+ueb2fe91d,kaykit,Forest Nature Pack/Color4/Rock_3_G_Color4,model,terrain,k:fact:gltf-mesh|c:dict:rock,0.9,0
+u90d984c5,kaykit,Halloween Bits/path_D,model,road-path,k:fact:gltf-mesh|c:dict:path,0.9,0
+u6a97eb04,kaykit,Forest Nature Pack/Color4/Grass_1_B_Color4,model,vegetation,k:fact:gltf-mesh|c:dict:grass,0.9,0
+ueab58ba7,kaykit,Platformer Pack/yellow/swiper_double_long_yellow,model,prop,k:fact:gltf-mesh|c:dict:swiper,0.9,0
+u429a6cbd,kaykit,Forest Nature Pack/Color5/Hill_4x4x2_Color5,model,terrain,k:fact:gltf-mesh|c:dict:hill,0.9,0
+u438f1f96,kaykit,Holiday Bits/christmas_tree_withoutLights,model,vegetation,k:fact:gltf-mesh|c:dict:tree,0.9,0
+u4efb7cbe,kaykit,Restaurant Bits/plate_small,model,,k:fact:gltf-mesh|c:,0.0,1
+u7f8ce8ed,kaykit,Block Bits/colored_block_yellow,model,,k:fact:gltf-mesh|c:,0.0,1
+u13d5b134,kaykit,Block Bits/vault,model,,k:fact:gltf-mesh|c:,0.0,1
+uae3744d4,kaykit,Medieval Hexagon Pack/buildings/blue/building_lumbermill_saw_blue,model,building,"k:ext:.obj|c:conflict:building,prop",0.5,1
+u60fb5e5f,kaykit,Platformer Pack/blue/platform_4x2x1_blue,model,,k:fact:gltf-mesh|c:,0.0,1
+u86f1cfc1,kaykit,Adventurers/shield_badge_color,model,,k:fact:gltf-mesh|c:,0.0,1
+u2e02a030,kaykit,MM4/Orc Raider/Orc_Backpack,model,creature,"k:ext:.fbx|c:conflict:creature,equipment",0.5,1
+ua1896ee0,kaykit,Restaurant Bits/pizza_oven,model,food,"k:fact:gltf-mesh|c:conflict:food,furniture",0.5,1
+u4244c38b,kaykit,MM4/Survivalist/ballistic_shield_A,model,,k:fact:gltf-mesh|c:,0.0,1
+ucfc8f472,kaykit,MM4/Survivalist/firehydrant,model,,k:fact:gltf-mesh|c:,0.0,1
+u5b54dcda,kaykit,Halloween Bits/candy_bucket_B_handle,model,food,"k:ext:.obj|c:conflict:container,food",0.5,1
+uf623fa37,kaykit,Platformer Pack/red/hammer_red,model,,k:fact:gltf-mesh|c:,0.0,1
+u1c74ed09,kaykit,Board Game Bits/playercard_knight_green,model,game-piece,"k:fact:gltf-mesh|c:conflict:character,game-piece",0.5,1
+ucbd054f8,kaykit,Board Game Bits/playercard_knight_yellow,model,game-piece,"k:fact:gltf-mesh|c:conflict:character,game-piece",0.5,1
+u681c42f1,kaykit,Board Game Bits/playercard_mage_blue,model,game-piece,"k:fact:gltf-mesh|c:conflict:character,game-piece",0.5,1
+uea124232,kaykit,Medieval Hexagon Pack/buildings/neutral/building_dirt,model,building,"k:fact:gltf-mesh|c:conflict:building,terrain",0.5,1
+uf10832c6,kaykit,MM5/Helpers/Toy_Workbench,model,,k:fact:gltf-mesh|c:,0.0,1
+u49ea3d3e,kaykit,Space Base Bits/tunnel_diagonal_long_B,model,,k:fact:gltf-mesh|c:,0.0,1
+u65cea4b9,kaykit,Platformer Pack/green/signage_arrows_right_green,model,sign-decor,"k:fact:gltf-mesh|c:conflict:sign-decor,weapon",0.5,1
+u2102c09c,kaykit,Platformer Pack/red/power_red,model,,k:fact:gltf-mesh|c:,0.0,1
+ua030b035,kaykit,Platformer Pack/yellow/signage_arrows_right_yellow,model,sign-decor,"k:fact:gltf-mesh|c:conflict:sign-decor,weapon",0.5,1
+u45dcdc4f,kaykit,Platformer Pack/yellow/platform_4x4x2_yellow,model,,k:fact:gltf-mesh|c:,0.0,1
+u9ab19adf,kaykit,Resource Bits/Silver_Bars_Stack_Small,model,,k:fact:gltf-mesh|c:,0.0,1
+ua08442b9,kaykit,Halloween Bits/candy_bucket_B_decorated,model,food,"k:fact:gltf-mesh|c:conflict:container,food",0.5,1
+u86322477,kaykit,Platformer Pack/red/platform_4x2x4_red,model,,k:fact:gltf-mesh|c:,0.0,1
+u9fae2b50,kaykit,Platformer Pack/green/platform_hole_6x6x1_green,model,,k:fact:gltf-mesh|c:,0.0,1
+u89c5f671,kaykit,Platformer Pack/yellow/bomb_A_yellow,model,,k:fact:gltf-mesh|c:,0.0,1
+u891a022f,kaykit,Space Base Bits/solarpanel,model,,k:fact:gltf-mesh|c:,0.0,1
+udc0c3e5d,kaykit,Adventurers/spellbook_open,model,,k:fact:gltf-mesh|c:,0.0,1
+u03fd3946,kaykit,Space Base Bits/eco_module,model,,k:fact:gltf-mesh|c:,0.0,1
+u80eee08c,kenney,kenney:2D/Isometric Watercraft/watercraftPack_026_6,sprite,vehicle,k:role:group|c:dict:watercraft,0.7,0
+ud2c16d07,kenney,kenney:2D/Platformer Assets Extra Animations & Enemies/Alien sprites/alienBlue_h,sprite,creature,k:role:group|c:dict:alien,0.7,0
+u9a4b2c27,kenney,kenney:3D/Brick Kit/none-hq-brick-slope-3x2,model,terrain,k:ext:model|c:dict:slope,0.9,0
+u9c11a15c,kenney,kenney:2D/Isometric Modular Roads/roadTile_254_0,tile,road-path,k:dict:tile|c:dict:road,0.9,0
+ufeb50450,kenney,kenney:2D/Foliage Sprites/sprite_0031,sprite,vegetation,k:role:group|c:role:pack,0.7,0
+u9cb3a541,kenney,kenney:3D/City Kit - Suburban/building-type-u,model,building,k:ext:model|c:dict:building,0.9,0
+u580eaa54,kenney,kenney:Icons/Game Icons Expansion/deviceTilt_right,icon,item-icon,k:role:group+pack|c:role:pack,0.7,0
+ub8c1a764,kenney,kenney:2D/Isometric Tiles Vehicles/Civilian/Sedan 3/carBlue4_011,sprite,vehicle,k:role:group|c:dict:car,0.7,0
+u13a43f1e,kenney,kenney:3D/Building Kit/wall-corner-column-small,model,building-part,"k:ext:model|c:dict:column,wall",0.9,0
+u84f994e3,kenney,kenney:Icons/Input Prompts/Nintendo Switch 2/controller_switch,icon,input-prompt,k:role:group+pack|c:role:pack,0.7,0
+u1e01b0f5,kenney,kenney:Audio/Impact Sounds/impactPlate_heavy_000,audio,sfx-impact,k:ext:audio|c:dict:impact,0.9,0
+uf5a867be,kenney,kenney:Icons/Input Prompts/Steam Frame/frame_dpad_none,icon,input-prompt,k:role:group+pack|c:role:pack,0.7,0
+u11158b50,kenney,kenney:2D/Hexagon Pack/Objects/scifi_factory,sprite,building,k:role:group|c:dict:factory,0.7,0
+uc4f19743,kenney,kenney:2D/Isometric Vector Buildings/Stone buildings/stone024,sprite,building,k:role:group|c:role:pack,0.7,0
+u14f4fef3,kenney,kenney:3D/Car Kit/taxi,model,vehicle,k:ext:model|c:dict:taxi,0.9,0
+udc4c100b,kenney,kenney:3D/Nature Kit/stump_squareDetailed,model,vegetation,k:ext:model|c:dict:stump,0.9,0
+u11d5a678,kenney,kenney:3D/Prototype Kit/pipe-half,model,prop,k:ext:model|c:dict:pipe,0.9,0
+u4a002a71,kenney,kenney:2D/Toon Characters/Zombie/Poses/character_zombie_hold,sprite,character,"k:role:group|c:dict:character,zombie",0.7,0
+ube75ec0f,kenney,kenney:3D/Space Kit/hangar_roundGlass,model,building,k:ext:model|c:dict:hangar,0.9,0
+u764781f2,kenney,kenney:Audio/Interface Sounds/question_002,audio,sfx-interface,k:ext:audio|c:dict:question,0.9,0
+u177e0541,kenney,kenney:2D/Playing Cards Pack/Cards (small)/card_clubs_02,sprite,game-piece,k:role:group|c:dict:card,0.7,0
+u5b6312d6,kenney,kenney:Icons/Input Prompts/Nintendo Switch/switch_dpad_right_outline,icon,input-prompt,k:role:group+pack|c:role:folder:nintendo switch+pack,0.9,0
+u9557efa4,kenney,kenney:2D/Monster Builder Pack/leg_whiteD,sprite,creature,k:role:group|c:role:pack,0.7,0
+u8e0fe79e,kenney,kenney:2D/Isometric Modular Roads/roadTile_198_0,tile,road-path,k:dict:tile|c:dict:road,0.9,0
+u6450b5c6,kenney,kenney:2D/Character Pack/Face/Mouth/mouth_glad,sprite,character,k:role:group|c:role:pack,0.7,0
+u073ee616,kenney,kenney:2D/Playing Cards Pack/Cards (small)/card_clubs_A,sprite,game-piece,k:role:group|c:dict:card,0.7,0
+uae6b01ef,kenney,kenney:3D/City Kit - Roads/light-curved,model,road-path,k:ext:model|c:role:pack,0.7,0
+u4cdcd0f0,kenney,kenney:2D/Hexagon Buildings Pack/woodWindowBlindsLeft,sprite,building-part,k:role:group|c:dict:window,0.7,0
+ufc494966,kenney,kenney:3D/Retro Fantasy Kit/tree-large,model,vegetation,k:ext:model|c:dict:tree,0.9,0
+ufd74b6f5,kenney,kenney:Icons/Board Game Info/pen_paper,icon,item-icon,k:role:group+pack|c:role:pack,0.7,0
+uafe5fdbb,kenney,kenney:3D/Space Kit/craterLarge,model,terrain,k:ext:model|c:dict:crater,0.9,0
+u9192ce0e,kenney,kenney:2D/Topdown Tanks/Bullets/bulletBeige_outline,sprite,weapon,k:role:group|c:dict:bullet,0.7,0
+ua4434cd9,kenney,kenney:Icons/Input Prompts/Meta Quest/quest_stick_r_right,icon,input-prompt,k:role:group+pack|c:role:pack,0.7,0
+u1147e8c4,kenney,kenney:3D/Fantasy Town Kit/wall-wood-block,model,building-part,k:ext:model|c:dict:wall,0.9,0
+ue896ac35,kenney,kenney:3D/Nature Kit (Classic)/tree_default,model,vegetation,k:ext:model|c:dict:tree,0.9,0
+u35726463,kenney,kenney:3D/Graveyard Kit/pillar-large,model,building-part,k:ext:model|c:dict:pillar,0.9,0
+ubce2a324,kenney,kenney:2D/Toon Characters/Male adventurer/Poses/character_maleAdventurer_kick,sprite,character,"k:role:group|c:dict:adventurer,character",0.7,0
+u6a28d3e1,kenney,kenney:2D/Voxel Pack/Items/ore_silver,sprite,prop,k:role:group|c:role:folder:items,0.7,0
+uffc709fd,kenney,kenney:2D/Puzzle Pack 2/Particles yellow/particleYellow_3,sprite,effect,k:role:group|c:dict:particle,0.7,0
+u8e253fae,kenney,kenney:Icons/Board Game Info/Space (128px)/duration_45_60,icon,item-icon,k:role:group+pack|c:role:pack,0.7,0
+u68cc2eb7,kenney,kenney:2D/Isometric Tiles Vehicles/Civilian/Pick-up 1/carGreen1_002,sprite,vehicle,k:role:group|c:dict:car,0.7,0
+u3872fcad,kenney,kenney:2D/Isometric Vector Buildings/Stone buildings/stone030,sprite,building,k:role:group|c:role:pack,0.7,0
+u218d1478,kenney,kenney:2D/Isometric Modular Roads/roadTile_290_3,tile,road-path,k:dict:tile|c:dict:road,0.9,0
+u2937f7ac,kenney,kenney:3D/Prototype Kit/floor-small-square,model,building-part,k:ext:model|c:dict:floor,0.9,0
+ua5525cde,kenney,kenney:2D/Scribble Platformer/item_sword,sprite,weapon,k:role:group|c:dict:sword,0.7,0
+uc771e7c2,kenney,kenney:2D/Isometric Modular Buildings/modularBuildings_009_1,sprite,building,k:role:group|c:dict:buildings,0.7,0
+ua13bd801,kenney,kenney:3D/Factory Kit/pipe-large-bend,model,prop,k:ext:model|c:dict:pipe,0.9,0
+u6653a1bf,kenney,kenney:2D/Toon Characters/Zombie/character_zombie,sprite,character,"k:role:group|c:dict:character,zombie",0.7,0
+ufed5ac66,kenney,kenney:2D/Character Pack/Face/Eyes/eyePine_large,sprite,vegetation,k:role:group|c:dict:pine,0.7,0
+uf7cbf49e,kenney,kenney:2D/Hexagon Pack/Objects/rockGrey_small1,sprite,terrain,k:role:group|c:dict:rock,0.7,0
+uaf411b42,kenney,kenney:UI/UI Pack - Sci-fi/Extra/crosshair_c,ui,ui-panel,k:role:group+pack|c:role:pack,0.7,0
+ud389bc4c,kenney,kenney:2D/Isometric Tower Defense/towerDefense_086_2,sprite,building,k:role:group|c:dict:tower,0.7,0
+u194d87c0,kenney,kenney:2D/Racing Pack/Characters/character_blonde_blue,sprite,character,k:role:group|c:dict:character,0.7,0
+u4665f284,kenney,kenney:2D/Animal Pack Remastered/Square without details/walrus,sprite,creature,k:role:group|c:role:pack,0.7,0
+u444535d4,kenney,kenney:3D/Graveyard Kit/stone-wall-curve,model,building-part,k:ext:model|c:dict:wall,0.9,0
+uab86f828,kenney,kenney:2D/Isometric Watercraft/watercraftPack_012_2,sprite,vehicle,k:role:group|c:dict:watercraft,0.7,0
+ua68232a9,kenney,kenney:Icons/Board Game Icons/d10,icon,game-piece,k:role:group+pack|c:dict:d10,0.9,0
+uc3d6609f,kenney,kenney:Icons/Board Game Info/Fantasy (256px)/puzzle,icon,item-icon,k:role:group+pack|c:role:pack,0.7,0
+u27a54b31,kenney,kenney:3D/Train Kit/train-diesel-a,model,vehicle,k:ext:model|c:dict:train,0.9,0
+u1d5e673a,kenney,kenney:2D/Splat Pack/splat04,sprite,effect,k:role:group|c:dict:splat,0.7,0
+u831cc71b,kenney,kenney:3D/Factory Kit/conveyor-long-stripe-sides-part-middle,model,prop,k:ext:model|c:dict:conveyor,0.9,0
+u2692648c,kenney,kenney:2D/Scribble Platformer/tile_spikes,tile,prop,k:dict:tile|c:dict:spikes,0.9,0
+u18956039,kenney,kenney:2D/Platformer Assets Buildings/houseDarkAlt2,sprite,building,k:role:group|c:dict:house,0.7,0
+ub0096407,kenney,kenney:2D/Fish Pack/fish_orange_skeleton_outline,sprite,creature,"k:role:group|c:dict:fish,skeleton",0.7,0
+u48038d16,kenney,kenney:2D/Isometric Modular Roads/roadTile_140_1,tile,road-path,k:dict:tile|c:dict:road,0.9,0
+u2243c007,kenney,kenney:2D/Platformer Pack Remastered/HUD/hudKey_yellow_empty,sprite,prop,k:role:group|c:dict:key,0.7,0
+u20e5c414,kenney,kenney:3D/Brick Kit/none-hq-brick-slope-2x3,model,terrain,k:ext:model|c:dict:slope,0.9,0
+u7bb5a54d,kenney,kenney:2D/Fish Pack/fish_red_outline,sprite,creature,k:role:group|c:dict:fish,0.7,0
+u9188adba,kenney,kenney:3D/Coaster Kit/tree,model,vegetation,k:ext:model|c:dict:tree,0.9,0
+u79fa40bb,kenney,kenney:Archive/Space Kit (Legacy)/monorailTrack_cornerLarge_exclusive,model,road-path,k:ext:model|c:dict:track,0.9,0
+ud0059d5f,kenney,kenney:2D/Platformer Pack Remastered/Ground/Dirt/dirtCenter,sprite,terrain,k:role:group|c:dict:dirt,0.7,0
+u00b8dfe4,kenney,kenney:2D/Racing Pack/Objects/barrel_red,sprite,container,k:role:group|c:dict:barrel,0.7,0
+u5b4e3626,kenney,kenney:2D/Particle Pack/muzzle_03,sprite,effect,k:role:group|c:dict:muzzle,0.7,0
+ua118082e,kenney,kenney:2D/Isometric Watercraft/watercraftPack_003_5,sprite,vehicle,k:role:group|c:dict:watercraft,0.7,0
+u08cc0836,kenney,kenney:2D/Voxel Expansion Pack/track_bendNone_BR,sprite,road-path,k:role:group|c:dict:track,0.7,0
+ue9e90839,kenney,kenney:3D/Factory Kit/cog-d,model,prop,k:ext:model|c:dict:cog,0.9,0
+u107f8d91,kenney,kenney:3D/City Kit - Commercial/building-skyscraper-d,model,building,"k:ext:model|c:dict:building,skyscraper",0.9,0
+u049537c7,kenney,kenney:3D/Space Station Kit/stairs-small-edge-handrail,model,building-part,k:ext:model|c:dict:stairs,0.9,0
+uf592744d,kenney,kenney:2D/Foliage Pack/foliagePack_045,sprite,vegetation,k:role:group|c:dict:foliage,0.7,0
+uf6e67524,kenney,kenney:2D/Isometric Miniature Bases/Isometric/square_grass_high_detail_E,sprite,vegetation,k:role:group|c:dict:grass,0.7,0
+u5c9d96d1,kenney,kenney:2D/Isometric Modular Roads/roadTile_197_2,tile,road-path,k:dict:tile|c:dict:road,0.9,0
+ua7eee64c,kenney,kenney:2D/Isometric Modular Roads/roadTile_267_1,tile,road-path,k:dict:tile|c:dict:road,0.9,0
+ubdee6f5a,kenney,kenney:2D/Isometric Modular Roads/roadTile_153_0,tile,road-path,k:dict:tile|c:dict:road,0.9,0
+ud1602255,kenney,kenney:3D/Watercraft Pack/boat-fishing-small,model,vehicle,k:ext:model|c:dict:boat,0.9,0
+u977dbcd3,kenney,kenney:2D/Boardgame Pack/Pieces (Purple)/piecePurple_border04,sprite,game-piece,k:role:group|c:role:pack,0.7,0
+ucf252fbc,kenney,kenney:2D/Isometric Tiles Vehicles/Civilian/Sedan 4/carBlack5_006,sprite,vehicle,k:role:group|c:dict:car,0.7,0
+ue8bb9c31,kenney,kenney:2D/Animal Pack Remastered/Round/panda,sprite,creature,k:role:group|c:dict:panda,0.7,0
+ud7c189dc,kenney,kenney:Audio/Synth Voice 1/final_round,audio,voice,k:ext:audio|c:role:pack,0.7,0
+ua3d2faa3,kenney,kenney:2D/Isometric Vector Buildings/Wood buildings/wood007,sprite,building,k:role:group|c:role:pack,0.7,0
+u6238a954,kenney,kenney:2D/Isometric Watercraft/watercraftPack_028_6,sprite,vehicle,k:role:group|c:dict:watercraft,0.7,0
+u1a905a12,kenney,kenney:2D/Character Pack/Hair/tanWoman4,sprite,character,k:role:group|c:role:pack,0.7,0
+u6bde5a0b,kenney,kenney:2D/Space Shooter Remastered/Backgrounds/purple,sprite,background,k:role:group|c:role:folder:backgrounds,0.7,0
+u3f1bd990,kenney,kenney:2D/Voxel Pack/Characters/Fox/fox_leg,sprite,creature,k:role:group|c:dict:fox,0.7,0
+u7f43df53,kenney,kenney:2D/Platformer Assets Buildings/roofYellowLeft,sprite,building-part,k:role:group|c:dict:roof,0.7,0
+u9a7b141e,kenney,kenney:2D/Fish Pack/seaweed_pink_b_outline,sprite,creature,k:role:group|c:role:pack,0.7,0
+u703ed540,kenney,kenney:2D/Platformer Pack Remastered/Ground/Grass/grassHalf_right,sprite,vegetation,k:role:group|c:dict:grass,0.7,0
+u58e282c8,kenney,kenney:2D/Jumper Pack/Items/wing_right,sprite,prop,k:role:group|c:role:folder:items,0.7,0
+ub5350ecb,kenney,kenney:2D/Platformer Characters 1/Adventurer/Poses/adventurer_walk2,sprite,character,k:role:group|c:dict:adventurer,0.7,0
+u5dd095fb,kenney,kenney:3D/Fantasy Town Kit/hedge-large,model,vegetation,k:ext:model|c:dict:hedge,0.9,0
+u600bce24,kenney,kenney:2D/Platformer Pack Remastered/Players/Variable sizes/alienGreen_stand,sprite,creature,k:role:group|c:dict:alien,0.7,0
+u1e560c0c,kenney,kenney:Icons/Input Prompts Pixel 1-Bit/Tiles (Black)/tile_0014,tile,input-prompt,k:dict:tile|c:role:pack|kind-mismatch,0.5,1
+uc38c1f6a,kenney,kenney:3D/Animated Characters Bundle/Skins/Animals/animalBaseC,sprite,creature,k:default|c:dict:animal,0.5,1
+u2e048739,kenney,kenney:Icons/Input Prompts Pixel/Tiles/tile_0568,tile,input-prompt,k:dict:tile|c:role:pack|kind-mismatch,0.5,1
+uf58e9f73,kenney,kenney:2D/Axonometric Blocks/Platformer tiles/platformerTile_42,tile,,k:dict:tile|c:,0.0,1
+ue2f5906f,kenney,kenney:2D/Voxel Expansion Pack/tile_bricksGrey,tile,,k:dict:tile|c:,0.0,1
+u2ca9c73d,kenney,kenney:2D/Monochrome RPG Tileset/Tiles/tile_0002,tile,,k:dict:tile|c:,0.0,1
+u6ae5475c,kenney,kenney:2D/Letter Tiles Redux/StyleB/tile_plus,tile,game-piece,k:dict:tile|c:role:pack|kind-mismatch,0.5,1
+ubc49fe8a,kenney,kenney:2D/Rune Pack/Slab (outline)/runeBlue_slabOutline_028,sprite,,k:role:group|c:,0.0,1
+u7051ff76,kenney,kenney:2D/Axonometric Blocks/Voxel tiles/voxelTile_45,tile,,k:dict:tile|c:,0.0,1
+u972f5dfb,kenney,kenney:3D/Car Kit/debris-door,model,effect,"k:ext:model|c:conflict:building-part,effect|kind-mismatch",0.5,1
+u75cff066,kenney,kenney:Archive/Onscreen Controls/lineLight/lineLight42,sprite,,k:role:group|c:,0.0,1
+u26a0fc2f,kenney,kenney:2D/Rune Pack/Slab/runeBlue_slab_033,sprite,,k:role:group|c:,0.0,1
+u35430734,kenney,kenney:2D/RTS Medieval/Tile/medievalTile_35,tile,,k:dict:tile|c:,0.0,1
+u58d31d23,kenney,kenney:2D/Pattern Pack/pattern_55,sprite,,k:role:group|c:,0.0,1
+u62dfa327,kenney,kenney:2D/Platformer Assets Tile Extensions/PNG Cake/slice33_33,sprite,,k:role:group|c:,0.0,1
+ud1c08d26,kenney,kenney:Icons/Input Prompts Pixel 1-Bit/Tiles (Black)/tile_0815,tile,input-prompt,k:dict:tile|c:role:pack|kind-mismatch,0.5,1
+u12302885,kenney,kenney:2D/Cartography Pack/elementSquare,sprite,,k:role:group|c:,0.0,1
+u8f349236,kenney,kenney:2D/Platformer Assets Pixel/tile_204,tile,,k:dict:tile|c:,0.0,1
+ud0c83d9a,kenney,kenney:2D/Scribble Platformer/effect_shotLarge,sprite,,k:role:group|c:,0.0,1
+u581efb76,kenney,kenney:Archive/Onscreen Controls/shadedDark/shadedDark37,sprite,,k:role:group|c:,0.0,1
+ucb028342,kenney,kenney:2D/Simplified Platformer Pack/Tiles/platformPack_tile029,tile,,k:dict:tile|c:,0.0,1
+ua044135e,kenney,kenney:2D/Rune Pack/Tile (outline)/runeGrey_tileOutline_019,tile,,k:dict:tile|c:,0.0,1
+u043c2edd,kenney,kenney:2D/Topdown Shooter/Tiles/tile_400,tile,,k:dict:tile|c:,0.0,1
+ufde0b449,kenney,kenney:2D/Puzzle Pack 2/Tiles green/tileGreen_18,tile,,k:dict:tile|c:,0.0,1
+u202e93bb,kenney,kenney:2D/Isometric Nature/naturePack_009_3,sprite,,k:role:group|c:,0.0,1
+u73e18196,kenney,kenney:UI/UI Adventure Pack/iconCheck_blue,icon,ui-panel,k:dict:icon|c:role:pack|kind-mismatch,0.5,1
+uf5a94e71,kenney,kenney:2D/Pixel Platformer/Tiles/tile_0102,tile,,k:dict:tile|c:,0.0,1
+udcf33ac3,kenney,kenney:Audio/RPG Audio/bookFlip1,audio,,k:ext:audio|c:,0.0,1
+u9eb06a05,kenney,kenney:2D/Pixel Platformer Blocks/Tiles/Stone/tile_0007,tile,,k:dict:tile|c:,0.0,1
+ub98ecd20,kenney,kenney:Archive/Space Kit (Legacy)/buildingCorridor,model,building,"k:ext:model|c:conflict:building,building-part",0.5,1
+u74c85571,limezu,limezu:City_Terrains/Sidewalk_5_9,tile,road-path,k:fact:grid-1x1|c:dict:sidewalk,0.9,0
+u778a4ede,limezu,limezu:Villas/Villa_Props_18,sprite,building,k:grammar:singles|c:dict:villa,0.9,0
+u41b538f5,limezu,limezu:Terrains_and_Fences/Fence_1_6,tile,fence-barrier,k:fact:grid-1x1|c:dict:fence,0.9,0
+u73f6defc,limezu,limezu:City_Props/Trash_1,sprite,prop,k:grammar:singles|c:role:folder:City_Props,0.7,0
+u9d0d0bb4,limezu,limezu:City_Props/Barrel_8,sprite,container,k:grammar:singles|c:dict:barrel,0.9,0
+u462f29ce,limezu,limezu:City_Props/Container_Modular_12,sprite,container,k:grammar:singles|c:dict:container,0.9,0
+u341d950b,limezu,limezu:City_Terrains/Asphalt_1_Variation_23,tile,road-path,k:fact:grid-1x1|c:dict:asphalt,0.9,0
+u329a0f34,limezu,limezu:Camping/Tree_346,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+u4ff8d962,limezu,limezu:Camping/Tree_157,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+u39a953ba,limezu,limezu:City_Terrains/Sidewalk_4_50,sprite,road-path,k:grammar:singles|c:dict:sidewalk,0.9,0
+u17e55a53,limezu,limezu:Camping/Tree_92,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+uffda8762,limezu,limezu:Camping/Tree_252,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+u29c01805,limezu,limezu:Camping/Mobile_House_Big_3,sprite,building,k:grammar:singles|c:dict:house,0.9,0
+uc41d7414,limezu,limezu:Floor_Modular_Building/Roof_Modular_21,sprite,building-part,k:grammar:singles|c:dict:roof,0.9,0
+u537d1c42,limezu,limezu:City_Props/Container_Modular_9,sprite,container,k:grammar:singles|c:dict:container,0.9,0
+u4ac27fda,limezu,limezu:City_Terrains/Sidewalk_5_21,sprite,road-path,k:grammar:singles|c:dict:sidewalk,0.9,0
+u8e8fba0a,limezu,limezu:Police_Station/Police_Car_1,sprite,vehicle,"k:grammar:singles|c:dict:car,police",0.9,0
+u8b7b97eb,limezu,limezu:City_Terrains/Sidewalk_3_44,sprite,road-path,k:grammar:singles|c:dict:sidewalk,0.9,0
+u7559ceb4,limezu,limezu:Floor_Modular_Building/Roof_Modular_16,sprite,building-part,k:grammar:singles|c:dict:roof,0.9,0
+u6c44c43a,limezu,limezu:City_Terrains/Sidewalk_4_35,sprite,road-path,k:grammar:singles|c:dict:sidewalk,0.9,0
+u46705938,limezu,limezu:City_Terrains/Sidewalk_3_22,sprite,road-path,k:grammar:singles|c:dict:sidewalk,0.9,0
+ue93a6f89,limezu,limezu:Vehicles/Gas_Station_2,sprite,vehicle,k:grammar:singles|c:role:folder:Vehicles,0.7,0
+uf8f6e358,limezu,limezu:City_Props/Junk_3,sprite,prop,k:grammar:singles|c:role:folder:City_Props,0.7,0
+ue7df584d,limezu,limezu:Garden/Bush_Potted_2,sprite,vegetation,k:grammar:singles|c:dict:bush,0.9,0
+uce618c72,limezu,limezu:Terrains_and_Fences/Props_Dirt_19,tile,terrain,k:fact:grid-1x1|c:dict:dirt,0.9,0
+u0b9bf4e5,limezu,limezu:Villas/Picnic_3,sprite,building,k:grammar:singles|c:role:folder:Villas,0.7,0
+u698de7b8,limezu,limezu:Terrains_and_Fences/Wall_1_15,tile,building-part,k:fact:grid-1x1|c:dict:wall,0.9,0
+uf279fbe8,limezu,limezu:Terrains_and_Fences/Grass_4_12,tile,terrain,k:fact:grid-1x1|c:dict:grass,0.9,0
+udc6e4dc9,limezu,limezu:Generic_Building/Condo_4_25,sprite,building,k:grammar:singles|c:role:folder:Generic_Building,0.7,0
+u25b96be0,limezu,limezu:Camping/Mobile_House_Small_6,sprite,building,k:grammar:singles|c:dict:house,0.9,0
+u372c82bf,limezu,limezu:Camping/Tree_328,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+ufe3ede06,limezu,limezu:Camping/Tree_109,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+ue5d6f9e2,limezu,limezu:Vehicles/Boat_1_Right_1,sprite,vehicle,k:grammar:singles|c:dict:boat,0.9,0
+u734b913b,limezu,limezu:Worksite/Ground_1_4,sprite,terrain,k:grammar:singles|c:dict:ground,0.9,0
+u8a444f41,limezu,limezu:Camping/Tree_205,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+uc3b3d121,limezu,limezu:Garden/Pillar_Modular_14,sprite,building-part,k:grammar:singles|c:dict:pillar,0.9,0
+u848b9881,limezu,limezu:Terrains_and_Fences/Fence_3_9,sprite,fence-barrier,k:grammar:singles|c:dict:fence,0.9,0
+u5b261ac5,limezu,limezu:Camping/Tree_30,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+ud024efef,limezu,limezu:City_Props/Barrel_2,sprite,container,k:grammar:singles|c:dict:barrel,0.9,0
+ue1f2729c,limezu,limezu:City_Terrains/Sidewalk_1_45,sprite,road-path,k:grammar:singles|c:dict:sidewalk,0.9,0
+uc93fd6cd,limezu,limezu:Camping/Tree_Props_6,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+u395e05cf,limezu,limezu:City_Terrains/Sidewalk_5_19,tile,road-path,k:fact:grid-1x1|c:dict:sidewalk,0.9,0
+u9daf1e61,limezu,limezu:Camping/Backpack_3,sprite,equipment,k:grammar:singles|c:dict:backpack,0.9,0
+ub9ac4261,limezu,limezu:City_Props/Traffic_Sign_Modular_4,sprite,sign-decor,k:grammar:singles|c:dict:sign,0.9,0
+uc6894780,limezu,limezu:Villas/Hanging_Flowers_11,sprite,vegetation,k:grammar:singles|c:dict:flowers,0.9,0
+u5381374d,limezu,limezu:Camping/Lantern_1,sprite,light,k:grammar:singles|c:dict:lantern,0.9,0
+uc78b4fc4,limezu,limezu:Shopping_Center_and_Markets/Market_Medium_10,sprite,building,k:grammar:singles|c:dict:market,0.9,0
+u4559c849,limezu,limezu:Camping/Wood_Board_3,sprite,game-piece,k:grammar:singles|c:dict:board,0.9,0
+uf557485f,limezu,limezu:Terrains_and_Fences/Props_Grass_8,tile,terrain,k:fact:grid-1x1|c:dict:grass,0.9,0
+ue0f3e640,limezu,limezu:Worksite/Fence_1_7,sprite,fence-barrier,k:grammar:singles|c:dict:fence,0.9,0
+ubeed98e2,limezu,limezu:Villas/Villa_Yard_Props_5,sprite,building,k:grammar:singles|c:dict:villa,0.9,0
+u569b9f92,limezu,limezu:City_Terrains/Sidewalk_4_6,tile,road-path,k:fact:grid-1x1|c:dict:sidewalk,0.9,0
+u1b65b98e,limezu,limezu:Terrains_and_Fences/Grass_Fenced_1_7,tile,terrain,k:fact:grid-1x1|c:dict:grass,0.9,0
+u7dc07909,limezu,limezu:Generic_Building/Condo_4_22,sprite,building,k:grammar:singles|c:role:folder:Generic_Building,0.7,0
+uc0a6d399,limezu,limezu:Terrains_and_Fences/Deep_Water_1_18,tile,water,k:fact:grid-1x1|c:dict:water,0.9,0
+u2c98ed38,limezu,limezu:Floor_Modular_Building/Grate_5,sprite,building-part,k:grammar:singles|c:role:folder:Floor_Modular_Building,0.7,0
+u2da08ff9,limezu,limezu:Vehicles/Bus_Stop_1,sprite,vehicle,k:grammar:singles|c:dict:bus,0.9,0
+u278ea70e,limezu,limezu:Camping/Bucket_1,sprite,container,k:grammar:singles|c:dict:bucket,0.9,0
+uefbf58cc,limezu,limezu:Villas/Villa_Props_19,sprite,building,k:grammar:singles|c:dict:villa,0.9,0
+u6d9490f7,limezu,limezu:Terrains_and_Fences/Wall_3_12,tile,building-part,k:fact:grid-1x1|c:dict:wall,0.9,0
+u31e52818,limezu,limezu:City_Terrains/Sidewalk_2_42,sprite,road-path,k:grammar:singles|c:dict:sidewalk,0.9,0
+ufedbefb6,limezu,limezu:Camping/Tree_95,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+u98af3c7f,limezu,limezu:Terrains_and_Fences/Grass_4_16,tile,terrain,k:fact:grid-1x1|c:dict:grass,0.9,0
+ud0abbee9,limezu,limezu:Generic_Building/Condo_4_15,sprite,building,k:grammar:singles|c:role:folder:Generic_Building,0.7,0
+u4f898237,limezu,limezu:City_Props/Hanging_Clothes_3,sprite,prop,k:grammar:singles|c:role:folder:City_Props,0.7,0
+uc39029d5,limezu,limezu:City_Props/Danger_Sign_7,sprite,sign-decor,k:grammar:singles|c:dict:sign,0.9,0
+u775cf62a,limezu,limezu:Villas/Villa_Props_20,sprite,building,k:grammar:singles|c:dict:villa,0.9,0
+ue527776d,limezu,limezu:City_Props/Barrel_12,sprite,container,k:grammar:singles|c:dict:barrel,0.9,0
+uf6add4a6,limezu,limezu:City_Props/Barrel_14,sprite,container,k:grammar:singles|c:dict:barrel,0.9,0
+u73f92294,limezu,limezu:Camping/Tree_307,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+u962a77f5,limezu,limezu:Shopping_Center_and_Markets/Mall_Signboard_3,sprite,prop,k:grammar:singles|c:dict:signboard,0.9,0
+uc08cc04f,limezu,limezu:City_Props/Barrel_13,sprite,container,k:grammar:singles|c:dict:barrel,0.9,0
+u8b9b6314,limezu,limezu:Worksite/Excavator_2,sprite,vehicle,k:grammar:singles|c:dict:excavator,0.9,0
+u8a3bb8fe,limezu,limezu:Terrains_and_Fences/Props_Dirt_23,tile,terrain,k:fact:grid-1x1|c:dict:dirt,0.9,0
+uc8fb93a4,limezu,limezu:School/Basketball_Ball_2,sprite,prop,"k:grammar:singles|c:dict:ball,basketball",0.9,0
+u55e2da8d,limezu,limezu:Terrains_and_Fences/Props_Dirt_13,tile,terrain,k:fact:grid-1x1|c:dict:dirt,0.9,0
+ufaacd2ed,limezu,limezu:Terrains_and_Fences/Grass_3_17,tile,terrain,k:fact:grid-1x1|c:dict:grass,0.9,0
+uac671bbc,limezu,limezu:City_Props/Traffic_Sign_15,sprite,sign-decor,k:grammar:singles|c:dict:sign,0.9,0
+u32ca9d22,limezu,limezu:Camping/Tree_180,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+uedcac767,limezu,limezu:Vehicles/Hot_Dog_Cart_Props_8,sprite,creature,k:grammar:singles|c:dict:dog,0.9,0
+ub2021039,limezu,limezu:City_Props/Flower_Bush_1,sprite,vegetation,"k:grammar:singles|c:dict:bush,flower",0.9,0
+u8bc0b7e8,limezu,limezu:Police_Station/Automatic_Barrier_2,sprite,fence-barrier,k:grammar:singles|c:dict:barrier,0.9,0
+ud18c9429,limezu,limezu:Police_Station/Badge_Sign_2,sprite,sign-decor,k:grammar:singles|c:dict:sign,0.9,0
+u4fe3d5aa,limezu,limezu:Garage_Sales/Building_2_9,sprite,building,k:grammar:singles|c:dict:building,0.9,0
+ua583a70b,limezu,limezu:City_Props/Grate_3,sprite,prop,k:grammar:singles|c:role:folder:City_Props,0.7,0
+u0a231fa5,limezu,limezu:Camping/Tree_64,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+u151918c6,limezu,limezu:Camping/Tree_120,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+u42ff1c60,limezu,limezu:Camping/Tree_243,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+u00bd3f97,limezu,limezu:City_Terrains/Sidewalk_5_14,tile,road-path,k:fact:grid-1x1|c:dict:sidewalk,0.9,0
+u522faf38,limezu,limezu:Worksite/Ground_1_2,sprite,terrain,k:grammar:singles|c:dict:ground,0.9,0
+u73fc716b,limezu,limezu:Camping/Backpack_11,sprite,equipment,k:grammar:singles|c:dict:backpack,0.9,0
+ub1a33210,limezu,limezu:City_Props/Traffic_Sign_Modular_9,sprite,sign-decor,k:grammar:singles|c:dict:sign,0.9,0
+ubfa66365,limezu,limezu:City_Terrains/Asphalt_1_Variation_27,sprite,road-path,k:grammar:singles|c:dict:asphalt,0.9,0
+udcda5b5c,limezu,limezu:Garage_Sales/Sign_3,sprite,sign-decor,k:grammar:singles|c:dict:sign,0.9,0
+u349cf81e,limezu,limezu:Camping/Tree_112,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+u88fcc603,limezu,limezu:City_Terrains/Sidewalk_2_41,sprite,road-path,k:grammar:singles|c:dict:sidewalk,0.9,0
+u48d44396,limezu,limezu:City_Props/Bench_4,sprite,furniture,k:grammar:singles|c:dict:bench,0.9,0
+u1dbf125c,limezu,limezu:City_Terrains/Sidewalk_4_18,tile,road-path,k:fact:grid-1x1|c:dict:sidewalk,0.9,0
+u77c4afc5,limezu,limezu:Camping/Tree_Dead_Stick_2,sprite,vegetation,k:grammar:singles|c:dict:tree,0.9,0
+ue237b798,limezu,limezu:Vehicles/Car_Down_4,sprite,vehicle,k:grammar:singles|c:dict:car,0.9,0
+u2a9f9f6f,limezu,limezu:Floor_Modular_Building/Ground_Floor_Shop_Modular_4,sprite,terrain,"k:grammar:singles|c:conflict:building,building-part,terrain",0.5,1
+u42ccf0b3,limezu,limezu:Villas/Villa_Chimney_3,sprite,building,"k:grammar:singles|c:conflict:building,building-part",0.5,1
+u60569b5b,limezu,limezu:Terrains_and_Fences/Grass_Water_3_3,tile,terrain,"k:fact:grid-1x1|c:conflict:terrain,water",0.5,1
+u6a20fdbe,limezu,limezu:Floor_Modular_Building/Ground_Floor_Ice_Cream_Shop_1,sprite,terrain,"k:grammar:singles|c:conflict:building,building-part,terrain",0.5,1
+u1814fc3e,limezu,limezu:Swimming_Pool/Pool_2_16,sprite,,k:grammar:singles|c:,0.0,1
+udba2950e,limezu,limezu:Floor_Modular_Building/Ground_Floor_Shop_Modular_9,sprite,terrain,"k:grammar:singles|c:conflict:building,building-part,terrain",0.5,1
+uc46b9528,limezu,limezu:Floor_Modular_Building/Ground_Floor_Bakery_Modular_2,sprite,terrain,"k:grammar:singles|c:conflict:building,building-part,terrain",0.5,1
+ue8fdba05,limezu,limezu:Garden/Grass_Wall_2_Flowered_16,sprite,terrain,"k:grammar:singles|c:conflict:building-part,terrain",0.5,1
+ud12705e7,limezu,limezu:Floor_Modular_Building/Ground_Floor_Butchery_Modular_2,sprite,terrain,"k:grammar:singles|c:conflict:building-part,terrain",0.5,1
+u5f781cca,limezu,limezu:Floor_Modular_Building/Ground_Floor_Bait_Shop_Modular_2,sprite,terrain,"k:grammar:singles|c:conflict:building,building-part,terrain",0.5,1
+ub3a5c015,limezu,limezu:Terrains_and_Fences/Grass_Water_1_6,tile,terrain,"k:fact:grid-1x1|c:conflict:terrain,water",0.5,1
+uf7abe32c,limezu,limezu:School/Stands_3,sprite,,k:grammar:singles|c:,0.0,1
+u27ff3531,limezu,limezu:Floor_Modular_Building/Ground_Floor_Shop_Modular_27,sprite,terrain,"k:grammar:singles|c:conflict:building,building-part,terrain",0.5,1
+u76683052,limezu,limezu:Floor_Modular_Building/Ground_Floor_Shop_Modular_36,sprite,terrain,"k:grammar:singles|c:conflict:building,building-part,terrain",0.5,1
+u8afc7029,limezu,limezu:School/School_Yard_Tube_Modular_2_15,sprite,,k:grammar:singles|c:,0.0,1
+u6310c763,limezu,limezu:Swimming_Pool/Toy_5,sprite,,k:grammar:singles|c:,0.0,1
+u3884a975,limezu,limezu:Terrains_and_Fences/Grass_Water_1_15,tile,terrain,"k:fact:grid-1x1|c:conflict:terrain,water",0.5,1
+ue167fd50,limezu,limezu:Garden/Grass_Wall_1_17,sprite,terrain,"k:grammar:singles|c:conflict:building-part,terrain",0.5,1
+u720fff65,limezu,limezu:Worksite/Stacked_Material_7,sprite,,k:grammar:singles|c:,0.0,1
+uff976cb1,limezu,limezu:City_Props/Car_Wreck_10,sprite,vehicle,"k:grammar:singles|c:conflict:prop,vehicle",0.5,1
+u96dc896a,limezu,limezu:Floor_Modular_Building/Ground_Floor_Shop_4,sprite,terrain,"k:grammar:singles|c:conflict:building,building-part,terrain",0.5,1
+u4c932295,limezu,limezu:Vehicles/Street_Food_Sign_1,sprite,road-path,"k:grammar:singles|c:conflict:road-path,sign-decor",0.5,1
+u025f7387,limezu,limezu:Swimming_Pool/Pool_31,sprite,,k:grammar:singles|c:,0.0,1
+u34a701e3,limezu,limezu:Garage_Sales/Graffiti_6,sprite,,k:grammar:singles|c:,0.0,1
+ufb554bf7,limezu,limezu:Swimming_Pool/Sunbed_13,sprite,,k:grammar:singles|c:,0.0,1
+ua24a3822,limezu,limezu:Villas/Villa_Solar_Panel_5,sprite,building,"k:grammar:singles|c:conflict:building,prop",0.5,1
+u603ba4a2,limezu,limezu:Garage_Sales/Graffiti_2,sprite,,k:grammar:singles|c:,0.0,1
+uf8b04c9b,limezu,limezu:Villas/Villa_Solar_Panel_4,sprite,building,"k:grammar:singles|c:conflict:building,prop",0.5,1
+u6c024a35,limezu,limezu:Floor_Modular_Building/Ground_Floor_Gym_8,sprite,terrain,"k:grammar:singles|c:conflict:building-part,terrain",0.5,1
+u6c576e04,limezu,limezu:Garden/Grass_Wall_1_Flowered_3,sprite,terrain,"k:grammar:singles|c:conflict:building-part,terrain",0.5,1

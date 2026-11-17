@@ -1,0 +1,49 @@
+# DRAFT taxonomy for spike S4 (version 0-draft). Not a contract.
+version: 0-draft
+kinds: [model, animation, sprite, tile, sheet, texture, ui, icon, audio, font]
+# Kinds with no category: units of these kinds are "kind-only" and are reported
+# separately from the classifiable population (WP: sheets are theme only).
+kind_only: [sheet, texture, font]
+categories:
+  character:     [model, animation, sprite]
+  creature:      [model, animation, sprite]
+  weapon:        [model, sprite, icon]
+  tool:          [model, sprite, icon]
+  equipment:     [model, sprite, icon]
+  prop:          [model, sprite, tile]
+  furniture:     [model, sprite]
+  food:          [model, sprite, icon]
+  container:     [model, sprite]
+  vehicle:       [model, sprite]
+  light:         [model, sprite]
+  sign-decor:    [model, sprite]
+  building:      [model, sprite]
+  building-part: [model, sprite, tile]
+  terrain:       [model, sprite, tile]
+  vegetation:    [model, sprite, tile]
+  water:         [model, sprite, tile]
+  road-path:     [model, sprite, tile]
+  fence-barrier: [model, sprite, tile]
+  game-piece:    [model, sprite, icon]
+  effect:        [sprite, audio]
+  background:    [sprite, tile]
+  ui-control:    [ui, sprite]
+  ui-panel:      [ui, sprite]
+  cursor:        [ui, sprite]
+  input-prompt:  [icon, ui]
+  item-icon:     [icon, sprite, ui]
+  sfx-impact:    [audio]
+  sfx-interface: [audio]
+  sfx-footstep:  [audio]
+  sfx-weapon:    [audio]
+  voice:         [audio]
+  music:         [audio]
+facets:
+  theme: [medieval, fantasy, dungeon, sci-fi, modern-city, holiday, nature, restaurant, platformer, prototype, board-game]
+  style: [low-poly, pixel, flat-vector, 1-bit]
+  colour: [red, orange, yellow, green, blue, purple, pink, brown, black, white, grey, beige, colorN]
+  variant: free-text
+  tile_size: integer
+  rigged: bool
+  animated: bool
+  perspective: [top-down, side, isometric, 3d]

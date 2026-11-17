@@ -1,0 +1,41 @@
+{
+ "count_check": [
+  {
+   "yaml": "scribble-dungeons.yaml",
+   "dir": "2D assets/Scribble Dungeons",
+   "asset_count": 281,
+   "find": 281,
+   "diff_pct": 0.0
+  },
+  {
+   "yaml": "mini-arcade.yaml",
+   "dir": "3D assets/Mini Arcade",
+   "asset_count": 114,
+   "find": 114,
+   "diff_pct": 0.0
+  },
+  {
+   "yaml": "rpg-audio.yaml",
+   "dir": "Audio/RPG Audio",
+   "asset_count": 53,
+   "find": 53,
+   "diff_pct": 0.0
+  },
+  {
+   "yaml": "impact-sounds.yaml",
+   "dir": "Audio/Impact Sounds",
+   "asset_count": 132,
+   "find": 132,
+   "diff_pct": 0.0
+  },
+  {
+   "yaml": "car-kit.yaml",
+   "dir": "3D assets/Car Kit",
+   "asset_count": 259,
+   "find": 259,
+   "diff_pct": 0.0
+  }
+ ],
+ "total_yaml_paths": 87138,
+ "total_yaml_asset_count": 87138
+}

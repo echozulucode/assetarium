@@ -1,0 +1,189 @@
+{
+ "coverage": {
+  "units_classifiable": 45883,
+  "kind_only_units": 957,
+  "families": 10192,
+  "T0.9": {
+   "classified": 6026,
+   "classified_pct": 13.13,
+   "residual": 39857,
+   "residual_pct": 86.87,
+   "residual_families": 7898,
+   "residual_families_pct": 77.49,
+   "tier3_sheets_of_24_families": 330
+  },
+  "T0.7": {
+   "classified": 21204,
+   "classified_pct": 46.21,
+   "residual": 24679,
+   "residual_pct": 53.79,
+   "residual_families": 3081,
+   "residual_families_pct": 30.23,
+   "tier3_sheets_of_24_families": 129
+  },
+  "facet_coverage_pct": {
+   "animated": 0.3,
+   "colour": 14.2,
+   "perspective": 43.3,
+   "rigged": 0.1,
+   "style": 42.6,
+   "theme": 42.5,
+   "variant": 81.9
+  },
+  "units_with_any_content_facet_pct": 81.0
+ },
+ "info": {
+  "paths_total": 87138,
+  "excluded": {
+   "doc/license/preview-name": 1007,
+   "root-file": 10,
+   "group:Goodies": 6,
+   "preview-only": 4
+  },
+  "orphan_companions": {
+   "companion-only": 157
+  },
+  "units_strict_pack_basename": 40846,
+  "glb_total": 4961,
+  "glb_read_this_run": 0,
+  "glb_remaining": 0,
+  "yaml_files": 265,
+  "yaml_asset_count_sum": 87138,
+  "kind_only_by_kind": {
+   "sheet": 627,
+   "texture": 291,
+   "font": 39
+  }
+ },
+ "residual_tokens": [
+  [
+   "tile",
+   14064
+  ],
+  [
+   "nature",
+   752
+  ],
+  [
+   "rune",
+   651
+  ],
+  [
+   "space",
+   567
+  ],
+  [
+   "light",
+   418
+  ],
+  [
+   "element",
+   417
+  ],
+  [
+   "medieval",
+   390
+  ],
+  [
+   "outline",
+   358
+  ],
+  [
+   "item",
+   349
+  ],
+  [
+   "generic",
+   328
+  ],
+  [
+   "interior",
+   321
+  ],
+  [
+   "tiles",
+   315
+  ],
+  [
+   "slice",
+   315
+  ],
+  [
+   "defense",
+   299
+  ],
+  [
+   "stone",
+   241
+  ],
+  [
+   "nautical",
+   241
+  ],
+  [
+   "emote",
+   232
+  ],
+  [
+   "rpg",
+   229
+  ],
+  [
+   "slab",
+   216
+  ],
+  [
+   "shaded",
+   211
+  ],
+  [
+   "transparent",
+   208
+  ],
+  [
+   "wood",
+   202
+  ],
+  [
+   "line",
+   202
+  ],
+  [
+   "platform",
+   201
+  ],
+  [
+   "map",
+   189
+  ],
+  [
+   "color",
+   178
+  ],
+  [
+   "letter",
+   163
+  ],
+  [
+   "brick",
+   148
+  ],
+  [
+   "city",
+   140
+  ],
+  [
+   "voxel",
+   137
+  ]
+ ],
+ "rule_usage": {
+  "none": 17519,
+  "dict": 15348,
+  "role": 10956,
+  "conflict": 1508,
+  "headfirst": 97,
+  "force": 418,
+  "roleconflict": 37
+ }
+}

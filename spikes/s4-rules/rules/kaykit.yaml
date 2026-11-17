@@ -1,0 +1,50 @@
+publisher: kaykit
+# Grammar: Base_Part_Variant, lower or Title case, '_' separated; colour either a
+# trailing token (Tree_5_D_Color6, diamond_yellow) or a folder (Color1, blue).
+# Unit = OKF logical asset (companions: textures, .blend, docs).
+colour_folders: [color1, color2, color3, color4, color5, color6, color7, color8, blue, green, red, yellow, neutral]
+# Leading role folders dropped when forming the short unit key.
+role_folders_dropped: [assets, characters, character, unity]
+# Folder roles (confidence 0.7): case-insensitive folder name -> category.
+folder_roles:
+  characters: character
+  character: character
+  animations: character
+  buildings: building
+  units: character
+  tiles: terrain
+  nature: vegetation
+  props: prop
+  roads: road-path
+  rivers: water
+  coast: terrain
+# Pack roles (0.7): regex on pack name -> category. Only packs with one dominant role.
+pack_roles:
+  'Fantasy Weapons': weapon
+  'Furniture Bits': furniture
+  'RPG Tools': tool
+  'Board Game': game-piece
+  'Forest Nature': vegetation
+  'Skeletons': character
+# Pack -> theme facet.
+pack_theme:
+  'Medieval': medieval
+  'Dungeon': dungeon
+  'Fantasy': fantasy
+  'Forest': nature
+  'Halloween': holiday
+  'Holiday': holiday
+  'Restaurant': restaurant
+  'Space': sci-fi
+  'Platformer': platformer
+  'Prototype': prototype
+  'Board Game': board-game
+  'City': modern-city
+# Pack-specific dictionary overrides (token -> category), applied before common.
+dictionary_overrides:
+  'Restaurant': {bar: furniture, counter: furniture}
+# Role folders with mixed contents: never corroborate, never above 0.7.
+mixed_folders: [units]
+head_first_pack:
+  'Board Game': {tile: game-piece}
+ground_folders: [tiles, ground, terrain, base]

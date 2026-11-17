@@ -5,14 +5,40 @@ current_phase: "0 — Spikes"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
-  - "Spikes S4 and S5, serial"
+  - "Spike S5, serial"
   - "Eric: run spikes/s3-viewer/tauri-shell on Windows (README steps)"
-  - "Eric: approve or reject the plan amendments from S1 (§3), S2 and S3 (§6)"
+  - "Eric: approve or reject the plan amendments from S1 (§3), S2 and S3 (§6), S4 (§5)"
 ---
 
 # Status Log
 
 Newest session first.
+
+## Spike S4: rule coverage (2026-11-17)
+
+Rules only, no model or API calls. Units: KayKit = OKF logical assets (4,778); Kenney = kit items (45,883, from the `asset-index` inventory, count-checked against 5 packs with 0% difference); LimeZu = `modernexteriors-win` singles (3,490) plus 421 sheets reported separately. Draft taxonomy: 10 kinds, 32 categories (`spikes/s4-rules/taxonomy.draft.yaml`).
+
+**Number** (after one rule-promotion round; precision on a held-out sample of 50 per pack, marked by me by name):
+
+| pack | classified at T = 0.7 | residual | holdout precision | residual families → sheets of 24 |
+|---|---|---|---|---|
+| KayKit | 82.4% | 17.6% | 98% | 372 → 16 |
+| Kenney | 46.2% | 53.8% | 88% | 3,081 → 129 |
+| LimeZu singles | 70.2% | 29.8% | 96% | 118 → 5 (+ 421 sheets, ≤ 355,328 regions, not attempted) |
+
+The kind check against OKF matched 4,777 of 4,778 KayKit units; the one miss is an OKF label error, a "character" with no skin.
+
+**Decision:** the plan's guess that "KayKit may need almost no model use" is false as worded: residual is 17.6%, above the 10% bar. But the KayKit tier-3 job is 16 sheets, so it costs almost nothing. Kenney is where tier 3 matters: 14,068 residual units are numbered `tile_NNNN` files whose names say nothing. Its folder-role labels are 88% precise, below the 95% bar, so they need audit before they are trusted. LimeZu's cost is the sheets, which need the Phase 5 slicer before any tier-3 run.
+
+**Proposed plan §5 changes:**
+- Tier 1 for Kenney is pack, group and folder only; `assets.json` has no per-item category.
+- Labels that come only from a folder role (0.7) are provisional until the audit.
+- Rules carry an explicit precedence order, with name tokens above folder roles and multi-word phrases and head-nouns before single tokens. The one held-out cursor error was a conflict between two rules.
+- Tier-3 budget is sized per pack from residual families (a few hundred sheets in total for these three, before LimeZu regions).
+
+**Not run:** precision with images in view (I judged names only; Kenney's `towerDefense_*` could not be judged); Kenney facets; LimeZu interiors; accuracy against `asset-index/curated` regions, which are sheet-level.
+
+**Lead rerun:** all three packs rerun; Kenney's summary is byte-identical; KayKit and LimeZu differ only in how tied tokens are ordered in the top-token lists, with identical counts.
 
 ## Spike S3: three.js viewer through a Tauri custom protocol (2026-11-17)
 
