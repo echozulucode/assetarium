@@ -163,10 +163,10 @@ issues:
   - id: 14
     date: 2026-11-17
     title: "Read commands stay silent when a pack's catalog files fail to load"
-    status: open
+    status: resolved
     description: |
       index::sync keeps a broken pack's old rows and reports it in SyncReport.errors (FE-1 M4 design), but
       packs, search and show exit 0 without telling the user. doctor reports it (exit 4).
     attempts: []
-    resolution: "Phase 2: the reader prints SyncReport.errors as stderr warnings (and MCP returns them in `warnings`)"
+    resolution: "WP-18w: SyncReport errors and warnings go to stderr for packs, search, show, resolve, scan (test per_pack_load_failures_are_stderr_warnings_with_clean_json). MCP `warnings` in Phase 2"
     lesson: ""
