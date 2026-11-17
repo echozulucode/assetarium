@@ -12,7 +12,7 @@ use crate::lock::atomic_write;
 use crate::relpath::RelPath;
 use crate::scan::{ScanOptions, ScanResult};
 use crate::slug::slugify;
-use crate::types::{BlobHash, Media, PackId, ReleaseVersion, Sha256Hash};
+use crate::types::{BlobHash, Media, PackId, ReleaseVersion, Sha256Hash, SubpackId};
 
 /// Highest `$manifest` version this build reads and writes.
 pub const MANIFEST_FORMAT: u32 = 1;
@@ -87,7 +87,7 @@ pub struct ManifestHeader {
     /// From the injected clock at write time; excluded from byte-identity comparisons (M1).
     pub created: String,
     /// Top folder (`""` = files at the root) -> sub-pack slug (`_root` for the root).
-    pub subpacks: BTreeMap<String, String>,
+    pub subpacks: BTreeMap<String, SubpackId>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub subpack_signals: BTreeMap<String, String>,
 }
@@ -119,7 +119,7 @@ pub struct Manifest {
 
 /// First-import folder -> slug map: `slugify(folder)`, `""` -> `_root`; two folders that slug alike
 /// get `-2`, `-3` in folder byte order. WP-31 replaces this with identity matching on updates.
-pub fn default_subpacks(files: &[RelPath]) -> BTreeMap<String, String> {
+pub fn default_subpacks(files: &[RelPath]) -> BTreeMap<String, SubpackId> {
     let mut folders: Vec<&str> = files.iter().map(|p| p.top().unwrap_or("")).collect();
     folders.sort_unstable();
     folders.dedup();
@@ -141,7 +141,11 @@ pub fn default_subpacks(files: &[RelPath]) -> BTreeMap<String, String> {
             cand
         };
         taken.insert(slug.clone());
-        map.insert(f.to_owned(), slug);
+        map.insert(
+            f.to_owned(),
+            slug.parse()
+                .unwrap_or_else(|_| "sub".parse().expect("valid")),
+        );
     }
     map
 }
@@ -154,7 +158,7 @@ impl Manifest {
         seq: u64,
         scan: &ScanResult,
         opts: &ScanOptions,
-        subpacks: Option<BTreeMap<String, String>>,
+        subpacks: Option<BTreeMap<String, SubpackId>>,
     ) -> Manifest {
         let entries: Vec<ManifestEntry> = scan
             .files

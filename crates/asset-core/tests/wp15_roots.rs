@@ -268,8 +268,18 @@ fn set_root_windows_style_path_round_trips() {
     let toml = b.join("roots.toml");
     let p = r"C:\resources\game-assets\Kay Kit";
     set_root(&toml, &pid("p1"), Path::new(p)).unwrap();
-    let roots = Roots::load(&toml).unwrap();
-    assert_eq!(roots.configured(&pid("p1")).unwrap(), Path::new(p));
+    // The string round-trips through the file; on a machine where it is not an absolute path
+    // (any non-Windows one) `load` refuses it (WP-18c L5).
+    #[cfg(windows)]
+    {
+        let roots = Roots::load(&toml).unwrap();
+        assert_eq!(roots.configured(&pid("p1")).unwrap(), Path::new(p));
+    }
+    #[cfg(not(windows))]
+    assert!(matches!(
+        Roots::load(&toml),
+        Err(asset_core::error::CoreError::Invalid(_))
+    ));
 }
 
 #[test]

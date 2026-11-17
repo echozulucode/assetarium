@@ -355,7 +355,10 @@ pub fn write_pack(catalog: &Path, spec: &PackSpec) -> Written {
             ignored: 0,
             source: "scan".into(),
             created: String::new(),
-            subpacks: subs,
+            subpacks: subs
+                .into_iter()
+                .map(|(k, v)| (k, v.parse().unwrap()))
+                .collect(),
             subpack_signals: BTreeMap::new(),
         },
         entries: m_entries,

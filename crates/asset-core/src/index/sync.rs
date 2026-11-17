@@ -21,6 +21,7 @@ use std::path::Path;
 use rusqlite::{Connection, ErrorCode, TransactionBehavior};
 
 use crate::error::CoreError;
+use crate::paths::Roots;
 
 use super::build::{self, PackRows};
 use super::schema::{self, INDEX_MIGRATIONS};
@@ -48,6 +49,10 @@ type Hook = Box<dyn Fn(u32) + Send + Sync>;
 /// Options for [`sync_with`].
 #[derive(Default)]
 pub struct SyncOptions {
+    /// Pack roots of this machine. With them, reference-bearing files that have no cached
+    /// references are re-read (hash-checked) and the cache is created if it is missing; without,
+    /// the cache is only read and misses become warnings.
+    pub roots: Option<Roots>,
     /// Test hook: runs after the new rows are computed and before `BEGIN IMMEDIATE`, with the
     /// attempt number (0, then 1 after a lost race). Lets a test hold two syncs at the same point.
     pub before_apply: Option<Hook>,
@@ -66,7 +71,7 @@ pub fn sync_with(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRe
         let x = build::lock_exclusive(db)?;
         // Another process may have rebuilt it while this one waited for the lock.
         if probe(db)? == DbState::NeedsRebuild {
-            let r = build::rebuild_locked(catalog, db)?;
+            let r = build::rebuild_locked_with(catalog, db, opts.roots.as_ref())?;
             drop(x);
             return Ok(SyncReport {
                 applied: true,
@@ -74,6 +79,7 @@ pub fn sync_with(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRe
                 epoch: r.epoch,
                 generation: r.generation,
                 errors: r.errors,
+                warnings: r.warnings,
                 ..SyncReport::default()
             });
         }
@@ -144,11 +150,33 @@ fn read_stored(conn: &Connection) -> Result<Stored, CoreError> {
     Ok(Stored { meta, sigs })
 }
 
+/// Whether the stored signature of `slug` still matches the catalog (`base`, the stat signature)
+/// and the cache (the marker, see [`build::full_signature`]).
+fn pack_unchanged(
+    index: &Connection,
+    cache: Option<&Connection>,
+    slug: &str,
+    stored: Option<&String>,
+    base: &str,
+) -> Result<bool, CoreError> {
+    let Some(stored) = stored else {
+        return Ok(false);
+    };
+    if !stored.starts_with(base) {
+        return Ok(false);
+    }
+    let n = match cache {
+        Some(c) => build::count_cached_refs(index, c, slug)?,
+        None => 0,
+    };
+    Ok(*stored == build::full_signature(base, n))
+}
+
 fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncReport, CoreError> {
     let mut conn = schema::open_writer(db)?;
     schema::migrate(&mut conn, INDEX_MIGRATIONS, &db.display().to_string())?;
     let cache_path = schema::cache_path_for(db);
-    let cache = if cache_path.exists() {
+    let cache = if cache_path.exists() || opts.roots.is_some() {
         schema::open_cache(&cache_path).ok()
     } else {
         None
@@ -177,11 +205,12 @@ fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRepo
             v.sort();
             v
         };
-        let changed: Vec<&String> = disk
-            .iter()
-            .filter(|(k, sig)| stored.sigs.get(*k) != Some(*sig))
-            .map(|(k, _)| k)
-            .collect();
+        let mut changed: Vec<&String> = Vec::new();
+        for (slug, base) in &disk {
+            if !pack_unchanged(&conn, cache.as_ref(), slug, stored.sigs.get(slug), base)? {
+                changed.push(slug);
+            }
+        }
         let tax_sig = build::taxonomy_signature(catalog)?;
         let tax_changed = tax_sig != stored.meta.taxonomy_sig;
 
@@ -198,7 +227,13 @@ fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRepo
         // 2. New rows of the changed packs.
         let mut loaded: Vec<PackRows> = Vec::new();
         for slug in changed {
-            match build::load_pack(catalog, slug, &disk[slug], cache.as_ref()) {
+            match build::load_pack_with(
+                catalog,
+                slug,
+                &disk[slug],
+                cache.as_ref(),
+                opts.roots.as_ref(),
+            ) {
                 Ok(Some(rows)) => {
                     report.warnings.extend(rows.warnings.iter().cloned());
                     loaded.push(rows);
@@ -243,10 +278,20 @@ fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRepo
             build::delete_pack(&tx, slug)?;
             report.packs_removed.push(slug.clone());
         }
+        // Each pack in its own SAVEPOINT: one that fails (a handle another pack owns, a constraint)
+        // is reported and keeps its old rows; the others are applied.
+        let mut wrote = !removed.is_empty();
         for rows in &loaded {
-            build::delete_pack(&tx, rows.slug())?;
-            build::insert_pack(&tx, rows)?;
-            report.packs_updated.push(rows.slug().to_owned());
+            match build::apply_pack_isolated(&tx, rows, true) {
+                Ok(()) => {
+                    report.packs_updated.push(rows.slug().to_owned());
+                    wrote = true;
+                }
+                Err(e) => report.errors.push((rows.slug().to_owned(), e.to_string())),
+            }
+        }
+        if !wrote && !tax_changed {
+            return Ok(report); // nothing applied: no generation bump; the tx rolls back on drop
         }
         if tax_changed {
             tx.execute(

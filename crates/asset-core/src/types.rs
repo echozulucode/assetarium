@@ -98,12 +98,28 @@ fn keep(s: &str) -> String {
     s.to_owned()
 }
 
-string_newtype!(/// `^[a-z0-9][a-z0-9-]{1,47}$`, assigned by the user at `pack add`.
-    PackId, "pack id", keep, |s| lc_ident(s, &['-'], 47) && s.len() >= 2);
+/// Windows device names (`con`, `nul`, `com1`, ...) in any case, with or without an extension-like
+/// suffix after the first `.` (`con.1` names the console too). Pack and release names become folder
+/// and file names (`packs/<id>/`, `releases/<v>.manifest.ndjson`), so they must not be one.
+fn is_device_name(s: &str) -> bool {
+    let stem = s.split('.').next().unwrap_or(s).to_ascii_lowercase();
+    match stem.as_str() {
+        "con" | "prn" | "aux" | "nul" => true,
+        t => {
+            t.len() == 4
+                && (t.starts_with("com") || t.starts_with("lpt"))
+                && matches!(t.as_bytes()[3], b'1'..=b'9')
+        }
+    }
+}
+
+string_newtype!(/// `^[a-z0-9][a-z0-9-]{1,47}$`, assigned by the user at `pack add`; not a Windows device name.
+    PackId, "pack id", keep, |s| lc_ident(s, &['-'], 47) && s.len() >= 2 && !is_device_name(s));
 string_newtype!(/// `^[a-z0-9][a-z0-9-]{0,63}$` or `_root`; minted at first import (§5.4).
     SubpackId, "sub-pack id", keep, |s| s == "_root" || lc_ident(s, &['-'], 63));
-string_newtype!(/// Lowercased; `^[0-9a-z][0-9a-z.+_-]{0,31}$`; never parsed as semver.
-    ReleaseVersion, "release version", |s| s.to_ascii_lowercase(), |s| lc_ident(s, &['.', '+', '_', '-'], 31));
+string_newtype!(/// Lowercased; `^[0-9a-z][0-9a-z.+_-]{0,31}$`; never parsed as semver; not a Windows device name
+    /// (`con`, `com1`, `con.1`, ...).
+    ReleaseVersion, "release version", |s| s.to_ascii_lowercase(), |s| lc_ident(s, &['.', '+', '_', '-'], 31) && !is_device_name(s));
 string_newtype!(/// `ast_` + 8 lowercase Crockford base32 characters.
     AssetId, "asset id", keep, |s| s.strip_prefix("ast_").is_some_and(|r| r.len() == 8 && r.bytes().all(crate::id::is_crockford)));
 string_newtype!(/// `<pack>/<alias>/<name>`.

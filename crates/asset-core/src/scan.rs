@@ -160,20 +160,11 @@ fn mtime_ns(md: &Metadata) -> i64 {
         .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
 }
 
-/// Symlinks everywhere; on Windows also junctions and any other reparse point.
-fn is_link(ft: fs::FileType, md: Option<&Metadata>) -> bool {
-    if ft.is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    if let Some(md) = md {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        return md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
-    }
-    #[cfg(not(windows))]
-    let _ = md;
-    false
+/// Only what std reports as a symlink is a link: on Windows that is symlinks and junctions (the
+/// name-surrogate reparse tags). Other reparse points (OneDrive and other cloud placeholders, WOF
+/// compressed files, deduplicated files) are ordinary files that hydrate on read, so they stay.
+fn is_link(ft: fs::FileType) -> bool {
+    ft.is_symlink()
 }
 
 fn lossy_rel(root: &Path, abs: &Path) -> String {
@@ -217,7 +208,7 @@ fn walk(root: &Path, ignore: &IgnoreSet) -> Result<Walked, CoreError> {
         }
         let ft = entry.file_type();
         let md = entry.metadata().ok();
-        if is_link(ft, md.as_ref()) {
+        if is_link(ft) {
             w.skipped_links.push(lossy_rel(root, entry.path()));
             continue;
         }

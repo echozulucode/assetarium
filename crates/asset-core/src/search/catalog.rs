@@ -4,7 +4,7 @@
 //! asset level (one entry per asset) and a file level (one entry per file of the committed current
 //! releases). Search is a scan-and-sort over precomputed lower-case field strings (Iconarium
 //! `catalog.rs` as ported in S5, engine `a2`). A [`CatalogCell`] holds the current snapshot and
-//! swaps it only forward (a newer generation of the same epoch, or another epoch).
+//! swaps it only forward (a higher generation, across epochs too).
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -550,6 +550,9 @@ impl Catalog {
 
     /// Open `db` read-only and load the given levels only.
     pub fn open_levels(db: &Path, levels: Levels) -> Result<Catalog, CoreError> {
+        // Declared first, dropped last: the shared lock outlives the connection (rebuild renames
+        // over `db` under the exclusive lock, which fails while a reader has the file open).
+        let _read_lock = crate::index::build::lock_for_read(db)?;
         let conn = schema::open_reader(db)?;
         Self::load_levels(&conn, KindTree::taxonomy_v1(), levels)
     }
@@ -1554,9 +1557,9 @@ fn window(mut hits: Vec<(i64, u32)>, off: usize, limit: usize) -> (usize, Vec<(i
 
 // ---------------------------------------------------------------- snapshot cell
 
-/// The current snapshot, swapped only forward: to a newer generation of the same epoch, or to a
-/// different epoch (a rebuild). An older generation of the same epoch is refused, so a slow
-/// refresh can never roll a reader back (§7 [H8]).
+/// The current snapshot, swapped only forward: to a higher generation, whether of the same epoch
+/// or of a rebuilt one (a rebuild continues the generation). An equal or older generation is
+/// refused, so a slow refresh can never roll a reader back (§7 [H8]).
 pub struct CatalogCell {
     cur: RwLock<Arc<Catalog>>,
 }
@@ -1579,7 +1582,10 @@ impl CatalogCell {
     /// Install `c` when it is a forward move. Returns whether it was installed.
     pub fn swap_forward(&self, c: Catalog) -> bool {
         let mut g = self.cur.write().unwrap_or_else(|e| e.into_inner());
-        let forward = c.epoch != g.epoch || c.generation > g.generation;
+        // A rebuild continues the generation of the file it replaces, so "newer" is a higher
+        // generation across epochs too; a stale snapshot from a lost race cannot win by having
+        // a different epoch.
+        let forward = c.generation > g.generation;
         if forward {
             *g = Arc::new(c);
         }
@@ -1588,6 +1594,7 @@ impl CatalogCell {
 
     /// Reload from `db` when its epoch or generation differs from the current snapshot.
     pub fn refresh(&self, db: &Path) -> Result<bool, CoreError> {
+        let _read_lock = crate::index::build::lock_for_read(db)?;
         let conn = schema::open_reader(db)?;
         let Some(m) = schema::read_meta(&conn)? else {
             return Ok(false);

@@ -761,7 +761,7 @@ fn snapshot_swaps_only_forward() {
     // the same generation is not a forward move either
     let same = Catalog::open(&db).unwrap();
     assert!(!cell.swap_forward(same));
-    // a different epoch is always accepted (rebuild), even with a lower generation
+    // a rebuild takes a new epoch and continues the generation, so it is a forward move
     build::rebuild(&cat, &db).unwrap();
     assert!(cell.refresh(&db).unwrap());
     assert_ne!(cell.current().epoch(), e1);

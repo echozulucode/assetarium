@@ -437,7 +437,16 @@ fn embedded_packs_load() {
     let k = packs.resolve("kaykit").unwrap();
     assert_eq!(k.format_dir("fbx (Unity)").unwrap().as_str(), "fbx-unity");
     assert!(k.format_dir("textures").is_none());
-    assert!(packs.resolve("nobody").unwrap().format_dir("OBJ").is_some());
+    // WP-18c L4: "default" is the default pack; an unknown name is refused, not defaulted.
+    assert!(packs
+        .resolve("default")
+        .unwrap()
+        .format_dir("OBJ")
+        .is_some());
+    assert!(matches!(
+        packs.resolve("nobody"),
+        Err(asset_core::error::CoreError::Invalid(_))
+    ));
 }
 
 // ---- WP-13b: companions per representation ------------------------------------------------------

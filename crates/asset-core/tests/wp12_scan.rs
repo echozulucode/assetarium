@@ -474,9 +474,15 @@ fn default_subpack_slugs() {
     put(r, "root.txt", b"4");
     let m = manifest_of(r, &ScanOptions::default());
     let sp = &m.header.subpacks;
-    assert_eq!(sp[""], "_root");
+    assert_eq!(sp[""].as_str(), "_root");
     // Folder byte order: 'K' < 'k', so the first folder keeps the plain slug.
-    assert_eq!(sp["KayKit Dungeon Pack 1.1"], "kaykit-dungeon-pack-1-1");
-    assert_eq!(sp["kaykit-dungeon-pack-1-1"], "kaykit-dungeon-pack-1-1-2");
-    assert_eq!(sp["!!!"], "sub");
+    assert_eq!(
+        sp["KayKit Dungeon Pack 1.1"].as_str(),
+        "kaykit-dungeon-pack-1-1"
+    );
+    assert_eq!(
+        sp["kaykit-dungeon-pack-1-1"].as_str(),
+        "kaykit-dungeon-pack-1-1-2"
+    );
+    assert_eq!(sp["!!!"].as_str(), "sub");
 }
