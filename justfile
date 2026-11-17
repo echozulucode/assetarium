@@ -38,8 +38,8 @@ mcp-inspect:
     npx --yes @modelcontextprotocol/inspector@2.10.1 cargo run -q -p assetarium-cli -- mcp
 
 # Phase 1 acceptance against the real KayKit folder and the OKF repo (implementation-plan §5.6); not in ci
-oracle-kaykit ROOT OKF:
-    cargo run -q --release -p asset-core --example oracle_kaykit -- "{{ROOT}}" "{{OKF}}"
+oracle-kaykit ROOT OKF *ARGS:
+    cargo run -q --release -p asset-core --example oracle_kaykit -- "{{ROOT}}" "{{OKF}}" {{ARGS}}
 
 # Phase 3 acceptance: v5 -> v6.1 replay (implementation-plan §5.6); not in ci
 replay-s1 OKF V61ROOT:
