@@ -16,11 +16,11 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use rusqlite::{params, Connection};
 
 use crate::error::{CoreError, GuardError};
-use crate::ledger::{Ledger, LedgerEntry, LedgerHeader, LedgerStatus, LEDGER_FORMAT};
+use crate::ledger::{Ledger, LedgerStatus};
 use crate::lock::{rename_with_retry, RENAME_RETRIES, RENAME_RETRY_DELAY};
 use crate::manifest::{Manifest, ManifestHeader, MANIFEST_FORMAT};
 use crate::pack::PackYaml;
-use crate::refs::{self, ExtractedRef, RefKind, Unresolved};
+use crate::refs::{self, Unresolved};
 use crate::relpath::RelPath;
 use crate::types::{BlobHash, ContentHash, PackId};
 
@@ -308,46 +308,6 @@ pub fn taxonomy_version(catalog: &Path) -> Option<String> {
 
 // ---------------------------------------------------------------- reading
 
-/// Parse `assets.ndjson`: a `$ledger` header line, then one entry per line (§4.4).
-pub fn parse_ledger(text: &str, file: &str) -> Result<Ledger, CoreError> {
-    let err = |line: usize, msg: String| CoreError::Manifest {
-        file: file.to_owned(),
-        line,
-        msg,
-    };
-    let mut lines = text.split('\n');
-    let first = lines.next().unwrap_or("");
-    let probe: serde_json::Value =
-        serde_json::from_str(first).map_err(|e| err(1, format!("header: {e}")))?;
-    let found = probe
-        .get("$ledger")
-        .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| err(1, "first line is not a ledger header".to_owned()))?;
-    if found > u64::from(LEDGER_FORMAT) {
-        return Err(GuardError::NewerFormat {
-            file: file.to_owned(),
-            found: u32::try_from(found).unwrap_or(u32::MAX),
-            supported: LEDGER_FORMAT,
-        }
-        .into());
-    }
-    let header: LedgerHeader =
-        serde_json::from_value(probe).map_err(|e| err(1, format!("header: {e}")))?;
-    let rest: Vec<&str> = lines.collect();
-    let mut entries = Vec::with_capacity(rest.len());
-    for (i, l) in rest.iter().enumerate() {
-        if l.is_empty() {
-            if i + 1 == rest.len() {
-                break;
-            }
-            return Err(err(i + 2, "blank line".to_owned()));
-        }
-        let e: LedgerEntry = serde_json::from_str(l).map_err(|e| err(i + 2, e.to_string()))?;
-        entries.push(e);
-    }
-    Ok(Ledger { header, entries })
-}
-
 /// First line of a manifest, parsed as its header.
 fn manifest_header_of(text: &str, file: &str) -> Result<ManifestHeader, CoreError> {
     let first = text.split('\n').next().unwrap_or("");
@@ -391,59 +351,6 @@ fn cached_refs(cache: Option<&Connection>, hash: Option<&BlobHash>) -> Option<re
     schema::get_refs(c, h).ok().flatten()
 }
 
-/// Expand one extracted reference into `file_refs` rows (an OBJ `mtllib` line may name several
-/// files). Mirrors `group::rows_for`, which is private to WP-13.
-fn ref_rows_for(
-    source: &RelPath,
-    er: &ExtractedRef,
-    ord: &mut i64,
-    find: &impl Fn(&str) -> Option<RelPath>,
-    out: &mut Vec<(i64, RefKind, String, Outcome)>,
-) {
-    let mut push = |raw: String, o: Outcome| {
-        if *ord as usize >= refs::MAX_REFS {
-            return;
-        }
-        out.push((*ord, er.kind, raw, o));
-        *ord += 1;
-    };
-    let resolve = |name: &str| match refs::resolve_target(source, name, find) {
-        Ok(t) => Outcome::Resolved(t),
-        Err(u) => Outcome::Unresolved(u),
-    };
-    if er.embedded {
-        push(er.raw.clone(), Outcome::Embedded);
-        return;
-    }
-    let Some(target) = &er.target else {
-        let reason = if er.bad_encoding {
-            Unresolved::BadEncoding
-        } else {
-            Unresolved::Empty
-        };
-        push(er.raw.clone(), Outcome::Unresolved(reason));
-        return;
-    };
-    if er.kind == RefKind::ObjMtllib {
-        match resolve(target) {
-            Outcome::Resolved(t) => push(target.clone(), Outcome::Resolved(t)),
-            _ => {
-                for name in target.split_whitespace() {
-                    push(name.to_owned(), resolve(name));
-                }
-            }
-        }
-    } else {
-        push(er.raw.clone(), resolve(target));
-    }
-}
-
-enum Outcome {
-    Embedded,
-    Resolved(RelPath),
-    Unresolved(Unresolved),
-}
-
 /// Rows of one pack from the catalog folder. `Ok(None)` when the pack has no ledger yet.
 /// `cache` supplies parsed references and glTF facts; without it `file_refs` stay empty and
 /// every model is `model` (no `animation`).
@@ -460,7 +367,7 @@ pub fn load_pack(
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    let ledger = parse_ledger(&ledger_text, &ledger_path.display().to_string())?;
+    let ledger = Ledger::parse(&ledger_text, &ledger_path.display().to_string())?;
     if ledger.header.pack.as_str() != slug {
         return Err(CoreError::Invalid(format!(
             "{}: ledger names pack {}, folder is {slug}",
@@ -769,26 +676,19 @@ pub fn load_pack(
             let Some(res) = cached_refs(cache, e.blake3.as_ref()) else {
                 continue;
             };
-            let mut ord = 0i64;
-            let mut out = Vec::new();
+            let mut ord = 0u32;
             for er in &res.refs {
-                ref_rows_for(&e.path, er, &mut ord, &find_in, &mut out);
-            }
-            for (ord, kind, raw, o) in out {
-                let (target, embedded, reason) = match o {
-                    Outcome::Embedded => (None, true, None),
-                    Outcome::Resolved(t) => (file_idx(t.as_str()), false, None),
-                    Outcome::Unresolved(u) => (None, false, Some(u.as_str())),
-                };
-                ref_rows.push(RefRow {
-                    file: fi,
-                    ord,
-                    rel: kind.as_str(),
-                    raw,
-                    target,
-                    embedded,
-                    reason,
-                });
+                for r in crate::group::rows_for(&e.path, er, &mut ord, &find_in) {
+                    ref_rows.push(RefRow {
+                        file: fi,
+                        ord: i64::from(r.ord),
+                        rel: r.rel.as_str(),
+                        raw: r.raw,
+                        target: r.target.as_ref().and_then(|t| file_idx(t.as_str())),
+                        embedded: r.embedded,
+                        reason: r.unresolved.map(Unresolved::as_str),
+                    });
+                }
             }
         }
         rows.file_refs = ref_rows;
