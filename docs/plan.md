@@ -1,7 +1,7 @@
 ---
 type: plan
 status: active
-updated: 2026-11-17
+updated: 2026-11-17 (Phase 0 amendments)
 ---
 
 # Assetarium — High-Level Plan
@@ -58,6 +58,7 @@ This comparison used filename and size, not hashes. It agrees with the SHA-256 p
 |---|---|---|
 | Blob | BLAKE3 of the file bytes | Immutable. Thumbnails and analysis are cached per blob, so duplicates are processed once |
 | Pack | A slug you assign once, such as `kaykit-complete`. Never derived from a folder name | Permanent |
+| Sub-pack | A slug minted at the first import of a top-level folder inside a pack; later releases inherit it by content overlap (blob-set Jaccard ≥ 0.9), never by folder name | Permanent; the slug text is a historical label |
 | Release | Pack plus version, with a manifest of `relative path → blob` | One per update you ingest |
 | Asset | Minted ID such as `ast_7k3f9q2m`, recorded in the pack's ledger | Permanent. Removed assets are tombstoned, not deleted |
 | Handle | Readable alias such as `kaykit-complete/dungeon/banner_blue` | May change; old handles redirect |
@@ -66,7 +67,7 @@ This comparison used filename and size, not hashes. It agrees with the SHA-256 p
 Rules:
 
 1. Nothing a publisher controls goes into an ID. Folder names carry marketing labels and version suffixes that change without content changing (`Dungeon Remastered 1.1` → `Dungeon Pack 1.1`, `Series 4` → `Series 4 (1.1)`). Your OKF lesson `20260808-003` says the same.
-2. On update, match in this order: same blob for any representation → same asset, new path. Same normalized key within the pack → same asset, flagged "content changed". Otherwise mint a new ID.
+2. On update, match in this order, and claim each old file at most once: same key and same blob → unchanged. Blob of an old file not yet claimed → moved (prefer the same sub-pack). Same key, old file not yet claimed, different blob → same asset, flagged "content changed". Otherwise mint a new ID. Old files left unclaimed are tombstoned. Assert that no old ID lands on two new paths. (Spike S1: the literal "same blob → same asset" rule gave 8 byte-copied Mystery Monthly 6 files the IDs of Adventurers files that still exist.)
 3. Tags, categories, kit membership and human review attach to the asset ID and carry forward automatically. Only assets with new payloads go back to classification.
 4. A release manifest is kept for every version you ingest, so a diff never needs the old files on disk. The v5 folder being overwritten is exactly the case this covers.
 
@@ -135,7 +136,7 @@ assetarium-catalog/
 
 | File | Format | Written by | Why this format |
 |---|---|---|---|
-| `*.manifest.ndjson` | NDJSON, sorted by path | `scan`, `pack update` | Line-diffable, streamable, no 7 MB YAML document to parse. Git stores successive releases as small deltas |
+| `*.manifest.ndjson` | NDJSON, sorted by path | `scan`, `pack update` | Line-diffable, streamable, no 7 MB YAML document to parse. Git stores successive releases as small deltas. BLAKE3 always; SHA-256 too when `pack.yaml` sets `hashes: [blake3, sha256]` (on for KayKit, for linking to the OKF repo). Both come from one read, and hashing is negligible next to I/O (S1, S5) |
 | `assets.ndjson` | NDJSON, sorted by ID | Ledger reconcile only | The one generated file that is not safe to regenerate from scratch, because IDs are minted. Guard it: refuse to overwrite without the previous ledger as input |
 | `tags.rules.ndjson`, `tags.llm.ndjson` | NDJSON keyed by asset ID | Rules engine, classifier | Machine-written, large, replaceable per source. Each line records its source, version and confidence |
 | `pack.yaml`, `tags.yaml`, `kits.yaml`, `taxonomy.yaml` | YAML | You, or an agent through the CLI | Small and hand-edited. Same parser and write discipline as `iconarium.yaml` (atomic write, unknown keys kept) |
@@ -187,8 +188,8 @@ Tags in the old index were path words. The replacement is a controlled taxonomy 
 | Tier | Source | Covers | Cost |
 |---|---|---|---|
 | 0 | File facts: extension, parsed metadata (mesh, skin and animation counts, bounds, image size, alpha, frame grid, duration, channels) | Kind, format, rigged, animated, dimensions, tile size | Free, deterministic |
-| 1 | Publisher metadata where it exists, such as Kenney's `assets.json` | Pack, category, preview | Free |
-| 2 | Rule packs per publisher: name grammar (`banner_patternA_blue` → base `banner`, variant `patternA`, color `blue`), folder roles, a stop list for words like `assets` and `fbx(unity)` | Most category, variant, color and theme tags for well-named packs | Free once written |
+| 1 | Publisher metadata where it exists. Kenney's `assets.json` is a file list (pack, group, folder) with no per-item category (S4) | Pack, group, folder, preview, license | Free |
+| 2 | Rule packs per publisher: name grammar (`banner_patternA_blue` → base `banner`, variant `patternA`, color `blue`), folder roles, a stop list for words like `assets` and `fbx(unity)`. Fixed precedence: multi-word phrases, then the head noun, then single tokens, then folder roles; a name token always beats a folder role | Most category, variant, color and theme tags for well-named packs. Labels from a folder role alone are provisional until audited | Free once written |
 | 3 | Cheap vision model on contact sheets, 24 to 48 assets per call, output constrained to the taxonomy | Whatever tiers 0 to 2 leave below a confidence threshold | Small; see below |
 | 4 | Your overrides in `tags.yaml` | Corrections and kits | Your time |
 
@@ -205,7 +206,9 @@ Provider options:
 |---|---|---|
 | Claude Haiku through the Batch API | Chosen | The Batch API is asynchronous and discounted 50% on input and output. At the Haiku 5.5 rates reported at launch, classifying on the order of 150,000 items at 24 per sheet is single-digit dollars. Check the pricing page before a large run |
 | Local vision model through Ollama | You want it offline or free | Not chosen (section 10). If it is revisited, measure it against the same 200-sample audit |
-| None | Packs with good names | KayKit may need almost no model use; Phase 0 measures this |
+| None | Packs with good names | Measured in S4: no publisher gets there. Residual families → sheets of 24: KayKit 372 → 16, Kenney 3,081 → 129 (mostly numbered `tile_NNNN` files), LimeZu exterior singles 118 → 5, plus LimeZu sheet regions after the Phase 5 slicer |
+
+Budget tier 3 per pack from its residual families, and run the audit on rule labels too: S4's holdout precision was 98% (KayKit), 96% (LimeZu) and 88% (Kenney).
 
 The spend that matters is review time, not tokens. That is why the taxonomy is fixed up front and the audit is part of the pipeline.
 
@@ -220,9 +223,15 @@ The spend that matters is review time, not tokens. That is why the taxonomy is f
 | Font | Sample text render | Type-your-own sample | Family, style, glyph coverage |
 | Archive (`.zip`) | Icon | Contents listing | Treated as an un-ingested release; `pack add` extracts and hashes it |
 
-The viewer prefers the glTF representation of an asset when one exists and falls back to three.js FBX and OBJ loaders. Search and filter syntax is Iconarium's (words, phrases, exclusions, globs, `re:`) plus facets for kind, pack, category, tag, format, rigged, animated, tile size and license, and a folder tree.
+The viewer prefers the glTF representation of an asset when one exists and falls back to three.js FBX and OBJ loaders. Search and filter syntax is Iconarium's (words, phrases, exclusions, globs, `re:`), with the query NFC-normalized first, plus facets for kind, pack, category, tag, format, rigged, animated, tile size and license, and a folder tree.
 
-Open technical question for a spike: headless 3D thumbnails for the CLI and MCP contact sheets. Candidate A is a small Rust renderer (`wgpu`, glTF only, flat lighting), which keeps the CLI independent of the app. Candidate B is the app's own three.js renderer filling the cache, which is simpler but means previews exist only after the app has run. Recommendation: A if the spike renders KayKit and Kenney glTF correctly in under 50 ms each; otherwise B.
+Headless 3D thumbnails (decided by spike S2): a CPU-only Rust rasterizer in `asset-render` (glTF via the `gltf` crate, z-buffer, Lambert plus ambient, base colour × texture × vertex colour, `KHR_texture_transform`, bind pose). It rendered 200 KayKit and Kenney models at 19.3 ms p95 for 256 px and matched three.js (silhouette IoU ≥ 0.982), with no GPU, so the CLI and MCP never depend on the app. `wgpu` is not used. Rules: fit the camera to projected vertices, not bounding-box corners; if coverage is under 3%, re-render from the opposite yaw (one-sided geometry); cache as lossy WebP per blob and renderer version.
+
+Interactive viewer (spike S3, emulated; Windows run pending):
+- The app serves pack files through a custom protocol `pack`, with path-shaped URLs `http://pack.localhost/{pack_id}/{pack-relative path}` on Windows (`pack://localhost/...` elsewhere). The browser then resolves `.bin`, textures and `.mtl` relative to the model with no loader hooks. The handler decodes once, rejects `.`, `..`, `\`, `:`, NUL and empty segments, canonicalizes, requires the pack root as prefix, allows GET and HEAD only, and sends `Access-Control-Allow-Origin` with `Vary: Origin`. It is a plain function over `http` types, shared with `resolve`.
+- CSP baseline: `default-src 'self'; script-src 'self'; connect-src 'self' blob: http://pack.localhost <tauri ipc>; img-src 'self' blob: data: http://pack.localhost; style-src 'self'`. `blob:` in `connect-src` is required for textures embedded in GLB.
+- FBX loads as one-sided Phong; force `DoubleSide`, or KayKit capes disappear. OBJ: the viewer reads `mtllib` itself.
+- Clips pair with characters by rig signature: a hash of the sorted, normalized joint names (three.js strips dots from node names, so normalize one way).
 
 ## 7. CLI and MCP
 
@@ -239,6 +248,8 @@ The agent workflow is search → look → pick → resolve or import, the same l
 | `import_assets` (opt-in) | Copy into an allowed project folder and update `assets.toml` and `assets.lock` | Written paths, skipped items |
 | `tag_assets` (opt-in) | Add or remove overlay tags | Updated tags |
 
+Search engine (decided by spike S5): Iconarium's in-memory catalog, loaded from SQLite per process, plus a literal prefilter for globs. At 250,000 files: cold open 408 ms, 151 MB, p95 ≤ 42 ms in every query class (path globs 22 ms with the prefilter). SQLite FTS5 was faster on plain words but failed the substring, `re:` and Unicode classes, so there is no FTS table. Search returns logical assets by default; path globs and `re:` match against the paths of every representation of an asset; the CLI has `--files` for file-level results.
+
 Carried over from Iconarium: read-only by default, write tools hidden unless enabled and scoped to named folders, filenames and descriptions treated as untrusted data, stdout reserved for JSON-RPC, short-lived SQLite connections, stale-cursor errors rather than shifted pages.
 
 CLI commands mirror the tools and add the operations agents should not improvise: `scan`, `pack add`, `pack update`, `pack diff`, `classify`, `sync`, `sync --check`, `resolve`, `doctor`. A script in a game repo needs only `assetarium-cli sync`, which reads `assets.toml`, resolves through `roots.toml`, copies files and their companions, and verifies hashes against `assets.lock`.
@@ -247,7 +258,8 @@ CLI commands mirror the tools and add the operations agents should not improvise
 
 | Phase | Deliverable | Exit evidence |
 |---|---|---|
-| 0. Spikes | S1 identity replay, S2 headless 3D thumbnail, S3 three.js viewer in Tauri, S4 rule coverage, S5 scale | Each spike ends with a number and a decision, recorded in `docs/` |
+| 0. Spikes | S1 identity replay, S2 headless 3D thumbnail, S3 three.js viewer in Tauri, S4 rule coverage, S5 scale | Done 2026-11-17; numbers and decisions in `docs/status.md`. Still owed on Windows: S3 Tauri selftest, S5 `walk` |
+| 0b. Contracts | Core types, manifest and ledger, SQLite schema, search API, CLI and MCP schemas, pack paths, taxonomy v1 | `docs/implementation-plan.md` committed after a fresh-eyes review and Eric's approval |
 | 1. Core and CLI | Scan, hash, manifests, pack registry, logical grouping, ledger, SQLite, search; `scan`, `search`, `show`, `resolve`, `doctor` | Reproduces the OKF repo's 4,778 logical assets and 18,219 companion links on KayKit. `resolve` still works after the pack folder is moved to another drive |
 | 2. MCP and project import | Read tools, `resolve_asset_files`, `assets.toml`, `assets.lock`, `sync` | An agent in a Godot test project finds and imports ten assets; no absolute path and no asset binary is committed |
 | 3. Pack update | `pack update`, `pack diff`, carry-forward, tombstones, impact report | Replay v5 → v6.1 from manifests: at least 2,680 moved files keep their IDs and only new payloads are queued |
@@ -273,12 +285,14 @@ Phases 1 to 3 deliver your stated top priority without any UI work. Phase 6 can 
 | Risk | Mitigation |
 |---|---|
 | Logical grouping differs per publisher; LimeZu assets are tiles inside sheets, not files | Rule packs per publisher; region assets in the model from the start; OKF data as oracle for KayKit |
-| Headless 3D thumbnails | Spike S2; publisher `contents.png` as the pack-level fallback |
+| Headless 3D thumbnails | Retired by S2 for glTF. FBX-only items still need a placeholder or the app's viewer |
 | Assets with no glTF representation, such as FBX-only animation files. KayKit has 349 single-format items; how many are FBX-only is a Phase 1 count | Interactive preview through three.js; placeholder thumbnail until a renderer handles them |
 | Untrusted files crash or escape the sandbox | Carry over Iconarium's limits and lessons 1, 2 and 4: bound depth and size before parsing, reject `..` and absolute URIs in glTF, cap image and archive expansion |
 | License breach by committing commercial assets | `commit_to_repo` per pack; `sync` writes a `.gitignore`; `import_assets` refuses a destination inside a repo unless the pack allows it |
 | Model tags drift between runs | Fixed taxonomy version, cached results, audit sample, promotion to rules |
 | Windows path length; KayKit's changelog mentions it and the longest relative path is 142 characters | Long-path APIs in Rust; shorten on import, never in the source |
+| First scan on Windows is dominated by per-file open cost (Defender). S5 projection: about 80 s serial at 0.3 ms per open, about 16 s with 8 threads | Open files in parallel; rescans stay stat-only (about 1 s); measure with `s5-bench walk` on Windows |
+| Phase 0 never ran on Windows: role discovery, the Tauri protocol and NTFS behaviour are unverified | Eric runs agent-team.md §6, `spikes/s3-viewer/tauri-shell` selftest and `s5-bench walk` before Phase 6 depends on them |
 | Regeneration destroys minted IDs or hand edits | Ledger guard; generated and authored files kept apart |
 
 ## 10. Decisions (confirmed by Eric, 2026-11-17)
@@ -290,3 +304,7 @@ Phases 1 to 3 deliver your stated top priority without any UI work. Phase 6 can 
 | 3 | Classifier provider | Claude Haiku through the Batch API. Local Ollama is not in scope for now |
 | 4 | First consuming engine for `sync` and import conventions | Godot 4 |
 | 5 | Retire `asset-index` after migrating `curated/` and `annotations/`, and keep `okf-kaykit-assets` as the knowledge layer and test oracle? | Yes to both |
+| 6 | Phase 0 amendments to §3, §4, §5, §6, §7 and §9 (spikes S1 to S5, results in `docs/status.md`) | Approved 2026-11-17 |
+| 7 | MCP search: logical assets or files by default? | Logical assets; `--files` in the CLI (lead's reading of the approval, 2026-11-17) |
+| 8 | SHA-256 alongside BLAKE3 in manifests? | Per pack, opt-in through `pack.yaml`; on for KayKit (lead's reading of the approval) |
+| 9 | Fresh-eyes review of the contracts before Eric's review? | Yes |

@@ -1,19 +1,24 @@
 ---
 type: status
 updated: 2026-11-17
-current_phase: "0 — Spikes done; contracts step awaiting approval"
+current_phase: "0b — Contracts"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
   - "Eric: run spikes/s3-viewer/tauri-shell on Windows (README steps)"
-  - "Eric: approve or reject the plan amendments from S1 (§3), S2 and S3 (§6), S4 (§5), S5 (§4, §7)"
-  - "Eric: approve the contracts step (proposal in the session summary)"
+  - "Contracts: architect draft, fresh-eyes review, lead freeze, Eric approval"
   - "Eric, on Windows: s5-bench walk on the KayKit folder; S3 tauri-shell selftest"
 ---
 
 # Status Log
 
 Newest session first.
+
+## Session: 2026-11-17 (afternoon): Phase 0 amendments approved; contracts step
+
+Eric approved the Phase 0 proposals. Applied to `docs/plan.md`: §3 (claimed-once matching, sub-pack identity), §4 (per-pack SHA-256), §5 (Kenney tier 1, rule precedence, provisional role labels, per-pack tier-3 budget), §6 (CPU thumbnail renderer, `pack` protocol, CSP, FBX DoubleSide, rig signature), §7 (in-memory search with glob prefilter, NFC, asset-level default), §8 (Phase 0 done; contracts step 0b), §9 (Windows scan cost, unverified Windows items), §10 (decisions 6 to 9).
+
+**Choices made under ambiguity:** "I agree with your proposals" also answered the three open questions, and I took my recommended option for each: MCP search returns logical assets by default (`--files` in the CLI); SHA-256 is opt-in per pack (on for KayKit); the contracts get a fresh-eyes review before Eric reviews them. All three are recorded as decisions 7 to 9 and are easy to reverse before Phase 1.
 
 ## Spike S5: scan and search at 250,000 files (2026-11-17)
 
