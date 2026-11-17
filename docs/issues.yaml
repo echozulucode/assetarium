@@ -73,14 +73,17 @@ issues:
   - id: 6
     date: 2026-11-17
     title: "Ledger first mint re-derives companion attribution that grouping already knew"
-    status: open
+    status: resolved
     description: |
       WP-13's GroupedAsset lists companions per asset; WP-14's first_mint reassigns them to formats by
       re-walking file_refs, sibling folders and rule folders, and puts unclaimed companions under every
       format. Two implementations of one rule can drift (e.g. in Phase 4 when FBX refs are parsed).
-    attempts: []
-    resolution: "Planned: group.rs emits companions per representation; first_mint copies them (lead follow-up WP-13b)"
-    lesson: ""
+    attempts:
+      - date: 2026-11-17
+        action: "WP-13b: GroupedAsset.companions keyed by format; first_mint copies it; fallback removed"
+        outcome: "just ci green; oracle mini fixture matches; real-data oracle rerun at QA-1"
+    resolution: "One implementation of the §5.1 step 4 rule, in group.rs"
+    lesson: "When a later WP has to re-derive an earlier WP's decision, fix the earlier output instead."
 
   - id: 7
     date: 2026-11-17
