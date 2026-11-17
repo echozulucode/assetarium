@@ -1,0 +1,2 @@
+{"buffers":[{"uri":"/etc/passwd"},{"uri":"C:\\Windows\\win.ini"},{"uri":"http://evil.example/x.bin"},{"uri":"../../outside.bin"},{"uri":"%2e%2e/%2e%2e/outside.bin"},{"uri":"..%5c..%5cx.bin"},{"uri":"missing.bin"},{"uri":"bad%ff.bin"}],
+ "images":[{"uri":"CON.png"}]}

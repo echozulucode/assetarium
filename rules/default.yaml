@@ -1,9 +1,11 @@
 # Default rule pack (implementation-plan §5.1-§5.2). Generic grouping; publisher packs extend it.
-# Schema frozen by WP-13 (`$rules: 1`); this file is the WP-00 placeholder.
+# Schema frozen (`$rules: 1`). Built-in format folders (fbx, fbx (unity), gltf, obj) need no entry.
 $rules: 1
-name: default
+publisher: default
 grouping:
-  format_dirs: ["fbx", "fbx (unity)", "fbx(unity)", "gltf", "obj"]
+  format_dirs: []
+  extensions: { model: [], image: [] }
   companions: []
   standalone_overrides: []
-  family: null
+  family: { strip_suffix_tokens: [], colour_folders: [] }
+classification: {}
