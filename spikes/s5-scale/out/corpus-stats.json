@@ -1,0 +1,39 @@
+{
+  "bytes_total": 2833456356,
+  "files_total": 250000,
+  "per_collection": {
+    "kaykit-complete-v5": {
+      "bytes": 1323110676,
+      "files": 27809,
+      "units": 4778
+    },
+    "kenney-all-in-one-3.5.0": {
+      "bytes": 998364672,
+      "files": 87138,
+      "units": 46840
+    },
+    "modern-exteriors-win": {
+      "bytes": 116239467,
+      "files": 22999,
+      "units": 3911
+    },
+    "modern-interiors-v41.4": {
+      "bytes": 162808635,
+      "files": 52970,
+      "units": 52965
+    },
+    "moderninteriors-win-41.4": {
+      "bytes": 163405005,
+      "files": 52969,
+      "units": 52964
+    },
+    "zz-synthetic": {
+      "bytes": 69527901,
+      "files": 6115,
+      "units": 6114
+    }
+  },
+  "real_files": 243885,
+  "synthetic_files": 6115,
+  "units_total": 167572
+}

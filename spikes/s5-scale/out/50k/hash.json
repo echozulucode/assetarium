@@ -1,0 +1,19 @@
+{
+  "bytes": 571508562,
+  "files": 50000,
+  "note": "in-RAM BLAKE3 of a reused random buffer of each record's real size; small files are cache-warm; no disk, no open, no Defender",
+  "t1_best_s": 0.11,
+  "t1_gb_per_s": 5.29,
+  "t1_s_runs": [
+    0.11,
+    0.11,
+    0.12
+  ],
+  "t2_best_s": 0.06,
+  "t2_gb_per_s": 9.23,
+  "t2_s_runs": [
+    0.07,
+    0.07,
+    0.06
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "bytes": 2833456356,
+  "files": 250000,
+  "jwalk2_files": 250000,
+  "jwalk2_files_per_s": 452284.0,
+  "jwalk2_ms_runs": [
+    614.5,
+    616.6,
+    552.8
+  ],
+  "manifest_mb": 38.7,
+  "manifest_write_ms": 87.8,
+  "readdir_files_per_s": 510571.0,
+  "readdir_ms_runs": [
+    523.2,
+    496.9,
+    489.6
+  ],
+  "rescan_1pct_detected": {
+    "added": 0,
+    "changed": 2500,
+    "removed": 0
+  },
+  "rescan_1pct_expected": 2500,
+  "rescan_1pct_ms_runs": [
+    700.5,
+    672.2,
+    663.7
+  ],
+  "rescan_nochange_detected": {
+    "added": 0,
+    "changed": 0,
+    "removed": 0
+  },
+  "rescan_nochange_ms_runs": [
+    744.2,
+    699.3,
+    670.8
+  ],
+  "sort_ms": 65.5,
+  "sqlite_db_mb": 59.3,
+  "sqlite_insert_ms": 774.8,
+  "sqlite_insert_rows_per_s": 322654.0
+}

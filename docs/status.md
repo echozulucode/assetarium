@@ -1,18 +1,38 @@
 ---
 type: status
 updated: 2026-11-17
-current_phase: "0 — Spikes"
+current_phase: "0 — Spikes done; contracts step awaiting approval"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
-  - "Spike S5, serial"
   - "Eric: run spikes/s3-viewer/tauri-shell on Windows (README steps)"
-  - "Eric: approve or reject the plan amendments from S1 (§3), S2 and S3 (§6), S4 (§5)"
+  - "Eric: approve or reject the plan amendments from S1 (§3), S2 and S3 (§6), S4 (§5), S5 (§4, §7)"
+  - "Eric: approve the contracts step (proposal in the session summary)"
+  - "Eric, on Windows: s5-bench walk on the KayKit folder; S3 tauri-shell selftest"
 ---
 
 # Status Log
 
 Newest session first.
+
+## Spike S5: scan and search at 250,000 files (2026-11-17)
+
+Measured in the cloud container on local disk with a warm cache (the page cache cannot be dropped there). Corpus: the 243,885 real paths and sizes from `asset-index` (each collection matches its count) plus 6,115 synthetic, 250,000 in all; 167,572 logical units. The path list stays out of git.
+
+**Number:**
+- **Scan:** walk + stat of a 250k-file tree takes 0.49 s. A rescan detects exactly 0 changes, or exactly 2,500 for a 1% change, in 0.67 s. Manifest 38.7 MB in 88 ms. SQLite insert 0.78 s (59 MB).
+- **Hashing:** BLAKE3 on the real size distribution, in RAM, at 5.4 GB/s on 1 thread.
+- **Search, in-memory catalog (A):** Iconarium's `query.rs`/`ranking.rs` ported. Cold open (new process to first page) 408 ms; 151 MB RSS; built in 0.3 s. p95 is 7 to 12 ms for word, phrase, exclusion and Unicode queries, 21 ms for name globs, 40 ms for `re:` and 66 ms for path globs.
+- **Search, A plus glob prefilter (`a2`):** path globs fall to 22 ms p95, with identical results.
+- **Search, SQLite FTS5 (B):** fast on plain words (under 1 ms) but slow on everything A treats as substring: `re:`, Unicode and short terms all exceed 250 ms p95. The word tokenizer (B1) also misses substring hits that A finds, for example `ump` finds 940 in A and 0 in B1.
+
+**Decision:** in-memory catalog primary (WP rule 1), with the glob literal prefilter; no FTS5 table. SQLite stays the store and the rebuildable index, as in Iconarium. The query must be NFC-normalized; an NFD query finds nothing in any engine.
+
+**Projection for Windows** (assumed, not measured): the first scan is dominated by the cost of opening each file. At 0.3 ms per open (Defender-like), it takes about 80 s serial and about 16 s with 8 threads; at 1 ms, 4 minutes serial. So the scanner opens files in parallel, and rescans stay stat-only (about 1 s).
+
+**Lead rerun:** query digests for A and a2, 45 queries, files level: 90 of 90 identical to the engineer's run.
+
+**Not run:** Windows/NTFS walk (`s5-bench walk <root>` is ready for Eric), true cold cache, real disk reads, the 500k variant, multithreaded search.
 
 ## Spike S4: rule coverage (2026-11-17)
 

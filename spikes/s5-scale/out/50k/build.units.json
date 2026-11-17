@@ -1,0 +1,19 @@
+{
+  "a_build_total_ms": 38.3,
+  "a_db_mb": 4.8,
+  "a_load_ms": 34.4,
+  "a_order_ms": 3.8,
+  "b1_build_total_ms_incl_base_insert": 359.7,
+  "b1_db_mb": 12.0,
+  "b1_fts_ms": 272.7,
+  "b1_index_ms": 16.2,
+  "b2_build_total_ms_incl_base_insert": 430.7,
+  "b2_db_mb": 19.2,
+  "b2_fts_ms": 336.4,
+  "b2_index_ms": 23.5,
+  "base_db_mb": 4.8,
+  "base_insert_ms": 63.5,
+  "level": "units",
+  "rows": 33514,
+  "sqlite_version": "3.53.2"
+}

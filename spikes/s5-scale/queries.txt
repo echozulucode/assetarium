@@ -1,0 +1,47 @@
+# WP-S5 query set: class<TAB>query<TAB>facets (files)<TAB>facets (units, optional; defaults to files)
+# facets: comma list of pack=..,category=..,kind=..   \uXXXX escapes are decoded
+word	pump
+word	sword
+word	castle
+word	barrel
+word	chest
+two-word	kitchen table
+two-word	hospital bed
+two-word	sword shield
+two-word	tree pine
+phrase	"modern-interiors"
+phrase	"food kit"
+phrase	"rig_large"
+exclusion	door -wood
+exclusion	tile -shadow
+exclusion	tree -png -mtl
+exclusion	castle -fbx -obj
+name-glob	*pump*
+name-glob	door_*
+name-glob	*_01*
+name-glob	tree_?*
+path-glob	*/models/**/*door*
+path-glob	*/assets/*/*sword*
+path-glob	kenney*/3d*/food*/**
+path-glob	**/animated*/*
+re	re:pump|jump
+re	re:^kaykit.*sword
+re	re:door_?\d+
+re	re:(chest|barrel)_
+short-prefix	pu
+short-prefix	ch
+short-prefix	ump
+unicode	1×1
+unicode	ù
+unicode	u\u0300
+no-hit	zzzzqx
+no-hit	sword shield zebra
+facet-only		kind=glb	kind=model
+facet-only		category=model_3d	category=prop
+facet-only		pack=KayKit Adventurers 2.0
+facet-only		kind=ogg	kind=audio
+facet-only		category=audio	kind=icon
+query-facet	door	kind=glb	kind=model
+query-facet	tile	category=image_pixel	kind=tile
+query-facet	sword	pack=KayKit Adventurers 2.0
+query-facet	tree	category=model_3d	category=vegetation

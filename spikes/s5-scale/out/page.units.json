@@ -1,0 +1,41 @@
+[
+  {
+    "concat_equals_full": true,
+    "concat_len": 20960,
+    "duplicates": 0,
+    "engine": "a",
+    "fresh_first_page_ok_after_update": true,
+    "old_cursor_after_update_is_StaleCursor": true,
+    "pages": 420,
+    "query": "tile",
+    "rows_updated": 1675,
+    "same_connection_stale": null,
+    "total": 20960
+  },
+  {
+    "concat_equals_full": true,
+    "concat_len": 20821,
+    "duplicates": 0,
+    "engine": "b1",
+    "fresh_first_page_ok_after_update": true,
+    "old_cursor_after_update_is_StaleCursor": true,
+    "pages": 417,
+    "query": "tile",
+    "rows_updated": 1675,
+    "same_connection_stale": true,
+    "total": 20821
+  },
+  {
+    "concat_equals_full": true,
+    "concat_len": 20960,
+    "duplicates": 0,
+    "engine": "b2",
+    "fresh_first_page_ok_after_update": true,
+    "old_cursor_after_update_is_StaleCursor": true,
+    "pages": 420,
+    "query": "tile",
+    "rows_updated": 1675,
+    "same_connection_stale": true,
+    "total": 20960
+  }
+]

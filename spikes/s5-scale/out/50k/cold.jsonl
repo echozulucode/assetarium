@@ -1,0 +1,2 @@
+{"engine": "a", "level": "files", "runs": 5, "wall_ms_median": 78.8, "wall_ms_max": 81.3, "open_ms_median": 63.5, "order_ms_median": 7.3, "first_page_ms_median": 2.2, "total_ms_median": 75.3, "rss_peak_mb_max": 34.9, "child_maxrss_mb": 35.0, "hits": 30, "total": 30}
+{"engine": "b1", "level": "files", "runs": 5, "wall_ms_median": 3.3, "wall_ms_max": 3.5, "open_ms_median": 0.6, "order_ms_median": 0.0, "first_page_ms_median": 0.4, "total_ms_median": 1.1, "rss_peak_mb_max": 6.5, "child_maxrss_mb": 13.5, "hits": 30, "total": 30}
