@@ -16,7 +16,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use asset_core::clock::{Clock, FixedClock, SystemClock};
@@ -335,6 +335,15 @@ fn refuse_incomplete_grouping(
     if report.read_errors == 0 {
         return Ok(());
     }
+    // The paths grouping counted (core, bounded), plus the I/O reasons this caller saw.
+    let mut listed: Vec<String> = Vec::new();
+    for p in &report.read_error_paths {
+        match read_failed.iter().find(|r| r.starts_with(p.as_str())) {
+            Some(r) => listed.push(r.clone()),
+            None => listed.push(p.clone()),
+        }
+    }
+    let read_failed = &listed;
     Err(CatalogError::Denied(format!(
         "{} reference-bearing file(s) could not be read, so the grouping would be incomplete and \
          no release is committed: {}{}; fix the folder and run `pack add` again",
@@ -470,18 +479,29 @@ pub fn pack_add_with(
     let groups = group::group_with_refs(&files, &subpacks, &rules, &mut |f: &GroupFile| {
         let resolved = paths::resolve(&roots, &req.pack, &f.path)
             .map_err(|e| io::Error::other(e.to_string()))?;
-        let mut buf = Vec::new();
-        if let Err(e) = fs::File::open(&resolved.path)
-            .and_then(|f| f.take(refs::MAX_BYTES as u64 + 1).read_to_end(&mut buf))
-        {
-            read_failed.push(format!("{} ({e})", f.path));
-            return Err(e);
-        }
-        if buf.len() <= refs::MAX_BYTES {
-            if let Some(ContentHash::B3(h)) = f.hash {
-                if BlobHash::of(&buf) != h {
+        // A large GLB reads only its JSON chunk; the full file is hashed by streaming (never
+        // held in memory) to catch a change between the scan and this read.
+        let buf = match refs::read_for_extract(&resolved.path, &f.path) {
+            Ok(b) => b,
+            Err(e) => {
+                read_failed.push(format!("{} ({e})", f.path));
+                return Err(e);
+            }
+        };
+        if let Some(ContentHash::B3(h)) = f.hash {
+            match hash_file(&resolved.path) {
+                Ok(Some(got)) if got == h => {}
+                Ok(Some(_)) => {
                     changed_during.push(f.path.to_string());
                     return Err(io::Error::other("changed while the pack was being added"));
+                }
+                Ok(None) => {
+                    read_failed.push(format!("{} (disappeared)", f.path));
+                    return Err(io::Error::from(io::ErrorKind::NotFound));
+                }
+                Err(e) => {
+                    read_failed.push(format!("{} ({e})", f.path));
+                    return Err(io::Error::other(e.to_string()));
                 }
             }
         }
@@ -594,8 +614,14 @@ pub fn pack_add_with(
              run `pack locate {pack} DIR`"
         ));
     }
-    match sync::sync(&catalog, &cfg.index) {
+    let sync_roots = Roots::load(&cfg.roots).ok();
+    let opts = sync::SyncOptions {
+        roots: sync_roots,
+        ..Default::default()
+    };
+    match sync::sync_with(&catalog, &cfg.index, &opts) {
         Ok(rep) => {
+            warnings.extend(rep.warnings.iter().map(|w| format!("index: {w}")));
             if let Some((slug, msg)) = rep.errors.iter().find(|(s, _)| s == pack.as_str()) {
                 warnings.push(format!(
                     "index_not_updated: pack {slug} is committed but the index could not read it ({msg}); \
@@ -707,7 +733,12 @@ pub fn pack_locate(
     }
     let shown = paths::display_path(&root);
     paths::set_root(&cfg.roots, pack, Path::new(&shown)).map_err(map_core)?;
-    let rep = sync::sync(&catalog, &cfg.index).map_err(map_data)?;
+    let opts = sync::SyncOptions {
+        roots: Roots::load(&cfg.roots).ok(),
+        ..Default::default()
+    };
+    let rep = sync::sync_with(&catalog, &cfg.index, &opts).map_err(map_data)?;
+    crate::reader::log_index_report(&[], &rep.warnings);
     if let Some((slug, msg)) = rep.errors.first() {
         return Err(CatalogError::Core(CoreError::Other(format!(
             "index could not read pack {slug}: {msg}"
