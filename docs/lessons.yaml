@@ -9,3 +9,21 @@ lessons:
       runs both serially and in parallel, set isolation on the call. Passing it on the call also keeps
       a named subagent from turning into an agent-teams teammate.
     applied: true
+
+  - id: 2
+    date: 2026-11-17
+    source: "spike-S1"
+    category: tooling
+    lesson: |
+      In this environment a background job started with nohup inside a device_bash call is killed
+      when the call returns. Long jobs must be resumable and run in foreground chunks under 180 s.
+    applied: true
+
+  - id: 3
+    date: 2026-11-17
+    source: "spike-S1"
+    category: architecture
+    lesson: |
+      "Same blob means same asset" is ambiguous once a publisher ships byte copies in two places.
+      Claim each old file once, match exact keys first, and assert no ID lands on two paths.
+    applied: false

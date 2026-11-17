@@ -5,12 +5,29 @@ current_phase: "0 — Spikes"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
-  - "Phase 0 spikes S1 to S5, serial"
+  - "Spikes S2 to S5, serial"
+  - "Eric: approve or reject the two plan §3 amendments from S1"
 ---
 
 # Status Log
 
 Newest session first.
+
+## Spike S1: identity replay v5 → v6.1 (2026-11-17)
+
+**Number:** with the refined matching rule, 28,210 of 28,210 v6.1 files get exactly one ID and no v5 file whose bytes still exist is tombstoned. 25,102 unchanged, 2,679 moved (2,678 same key, 1 by blob only), 6 changed, 423 minted, 14 tombstoned. 38 of 38 checks pass; the lead reran `reconcile.py` and got a byte-identical report. Live SHA-256 equals OKF's v6.1 index for all 28,210 paths; the 10 extra live files are `.url` shortcuts.
+
+**Decision:** adopt hash-first matching, with two amendments to plan §3 (proposed, not yet applied):
+1. Rule 2 must claim each old file once. Read literally ("same blob for any representation → same asset"), it gives 8 Mystery Monthly 6 rig animations, byte copies of Adventurers files that still exist, the old files' IDs: 8 IDs end up on two paths. Refined: a blob match counts only while the old path is unclaimed; exact same-key matches are claimed first.
+2. Sub-packs (the top folders inside a pack) need identity too, and it cannot come from the folder name. Inherit the slug of the previous folder whose blob set overlaps by Jaccard ≥ 0.9, else mint a new one. Measured separation: lowest inherited 0.975 (Dungeon Remastered → Dungeon Pack), highest new 0.022 (MM6). The slug text is a historical label from first import.
+
+**Also measured:**
+- Hashing is not the cost. In RAM, BLAKE3 ran at 3,623 MB/s and SHA-256 at 1,904 MB/s (Dungeon Pack, 76 MB). Through this VM's folder mount the whole pass took about 6 minutes for 1.42 GB: reads summed to 16.6 s, and the rest is roughly 12 ms per file of walk, open and stat overhead. The engineer's report line "86 MB/s" counts read time only. S5 must measure native Windows rather than this mount.
+- Crude logical rollup (format folder and extension stripped): 5,698 groups, 5,510 carried. It does not reproduce OKF's 4,778; grouping is Phase 1 work.
+
+**Not run:** cold-cache read; clean reinstall from `requirements.txt`.
+
+**Process notes:** `nohup … &` started from `device_bash` was killed when the call ended (lesson 2); the engineer resumed the hasher in foreground chunks. Phase 0 has no `qa-verifier`; the lead reran the check.
 
 ## Session: 2026-11-17: role check and tracking set-up
 
