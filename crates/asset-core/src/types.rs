@@ -21,8 +21,54 @@ pub enum ContentHash {
     Sha256(Sha256Hash),
 }
 
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+fn invalid(what: &str, s: &str) -> CoreError {
+    // Bound the echoed input: it is untrusted and may be huge.
+    let shown: String = s.chars().take(64).collect();
+    CoreError::Invalid(format!("invalid {what}: {shown:?}"))
+}
+
+fn is_lc_alnum(c: char) -> bool {
+    c.is_ascii_lowercase() || c.is_ascii_digit()
+}
+
+/// `^[a-z0-9][<tail>]{0,max_tail}$` where `tail` is `[a-z0-9]` plus `extra`.
+fn lc_ident(s: &str, extra: &[char], max_tail: usize) -> bool {
+    let mut it = s.chars();
+    match it.next() {
+        Some(c) if is_lc_alnum(c) => {}
+        _ => return false,
+    }
+    let mut n = 0usize;
+    for c in it {
+        n += 1;
+        if n > max_tail || !(is_lc_alnum(c) || extra.contains(&c)) {
+            return false;
+        }
+    }
+    true
+}
+
+macro_rules! impl_serde_via_str {
+    ($name:ident) => {
+        impl Serialize for $name {
+            fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.collect_str(self)
+            }
+        }
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let s = String::deserialize(d)?;
+                s.parse().map_err(D::Error::custom)
+            }
+        }
+    };
+}
+
 macro_rules! string_newtype {
-    ($(#[$m:meta])* $name:ident) => {
+    ($(#[$m:meta])* $name:ident, $what:literal, $norm:expr, $valid:expr) => {
         $(#[$m])*
         #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub struct $name(String);
@@ -34,25 +80,207 @@ macro_rules! string_newtype {
         }
         impl FromStr for $name {
             type Err = CoreError;
-            fn from_str(s: &str) -> Result<Self, Self::Err> { todo!("WP-11: validate {}", s) }
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                let norm: fn(&str) -> String = $norm;
+                let valid: fn(&str) -> bool = $valid;
+                let v = norm(s);
+                if valid(&v) { Ok(Self(v)) } else { Err(invalid($what, s)) }
+            }
         }
+        impl AsRef<str> for $name {
+            fn as_ref(&self) -> &str { &self.0 }
+        }
+        impl_serde_via_str!($name);
     };
 }
 
+fn keep(s: &str) -> String {
+    s.to_owned()
+}
+
 string_newtype!(/// `^[a-z0-9][a-z0-9-]{1,47}$`, assigned by the user at `pack add`.
-    PackId);
+    PackId, "pack id", keep, |s| lc_ident(s, &['-'], 47) && s.len() >= 2);
 string_newtype!(/// `^[a-z0-9][a-z0-9-]{0,63}$` or `_root`; minted at first import (§5.4).
-    SubpackId);
+    SubpackId, "sub-pack id", keep, |s| s == "_root" || lc_ident(s, &['-'], 63));
 string_newtype!(/// Lowercased; `^[0-9a-z][0-9a-z.+_-]{0,31}$`; never parsed as semver.
-    ReleaseVersion);
+    ReleaseVersion, "release version", |s| s.to_ascii_lowercase(), |s| lc_ident(s, &['.', '+', '_', '-'], 31));
 string_newtype!(/// `ast_` + 8 lowercase Crockford base32 characters.
-    AssetId);
+    AssetId, "asset id", keep, |s| s.strip_prefix("ast_").is_some_and(|r| r.len() == 8 && r.bytes().all(crate::id::is_crockford)));
 string_newtype!(/// `<pack>/<alias>/<name>`.
-    Handle);
-string_newtype!(/// Representation key: fbx | fbx-unity | gltf | glb | obj | png | wav | ... (§5.1).
-    FormatId);
+    Handle, "handle", keep, handle_valid);
+// Not fixed by §3 beyond examples (fbx, fbx-unity, glb, ...): lowercase, <= 32 chars.
+string_newtype!(/// Representation key: fbx | fbx-unity | gltf | glb | obj | png | wav | ... (§5.1)
+    FormatId, "format id", keep, |s| lc_ident(s, &['-', '_', '+', '.'], 31));
+// Not fixed by §3 beyond "taxonomy kind" (§12.1 uses lowercase words): `^[a-z][a-z0-9_-]{0,31}$`.
 string_newtype!(/// Taxonomy kind, validated against taxonomy.yaml (§12).
-    KindId);
+    KindId, "kind id", keep, |s| s.starts_with(|c: char| c.is_ascii_lowercase()) && lc_ident(s, &['-', '_'], 31));
+
+/// `^[a-z0-9-]+/[a-z0-9-]+/[a-z0-9_.-]{1,96}$`
+fn handle_valid(s: &str) -> bool {
+    let mut it = s.split('/');
+    let (Some(p), Some(a), Some(n), None) = (it.next(), it.next(), it.next(), it.next()) else {
+        return false;
+    };
+    let part = |x: &str| !x.is_empty() && x.chars().all(|c| is_lc_alnum(c) || c == '-');
+    part(p)
+        && part(a)
+        && (1..=96).contains(&n.len())
+        && n.chars()
+            .all(|c| is_lc_alnum(c) || matches!(c, '_' | '.' | '-'))
+}
+
+impl Handle {
+    /// Build `<pack>/<alias>/<name>`, validating the whole string.
+    pub fn new(pack: &PackId, alias: &str, name: &str) -> Result<Self, CoreError> {
+        format!("{pack}/{alias}/{name}").parse()
+    }
+    pub fn pack(&self) -> &str {
+        self.0.split('/').next().unwrap_or("")
+    }
+    pub fn alias(&self) -> &str {
+        self.0.split('/').nth(1).unwrap_or("")
+    }
+    pub fn name(&self) -> &str {
+        self.0.split('/').nth(2).unwrap_or("")
+    }
+}
+
+impl AssetId {
+    /// Caller guarantees the form (used by the minter, which only emits valid IDs).
+    pub(crate) fn from_valid(s: String) -> Self {
+        debug_assert!(s.parse::<AssetId>().is_ok());
+        Self(s)
+    }
+    /// The last 4 characters, used for the empty-name handle fallback.
+    pub fn suffix4(&self) -> &str {
+        &self.0[self.0.len() - 4..]
+    }
+}
+
+fn hex_decode32(s: &str) -> Option<[u8; 32]> {
+    let b = s.as_bytes();
+    if b.len() != 64 {
+        return None;
+    }
+    let nib = |c: u8| match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        _ => None,
+    };
+    let mut out = [0u8; 32];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = nib(b[2 * i])? << 4 | nib(b[2 * i + 1])?;
+    }
+    Some(out)
+}
+
+fn hex_encode(b: &[u8; 32]) -> String {
+    const D: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(64);
+    for &x in b {
+        s.push(D[(x >> 4) as usize] as char);
+        s.push(D[(x & 15) as usize] as char);
+    }
+    s
+}
+
+impl BlobHash {
+    pub fn of(bytes: &[u8]) -> Self {
+        Self(*blake3::hash(bytes).as_bytes())
+    }
+    pub fn from_hasher(h: blake3::Hasher) -> Self {
+        Self(*h.finalize().as_bytes())
+    }
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+    /// 64 lowercase hex, no prefix.
+    pub fn to_hex(&self) -> String {
+        hex_encode(&self.0)
+    }
+    pub fn from_hex(s: &str) -> Result<Self, CoreError> {
+        hex_decode32(s)
+            .map(Self)
+            .ok_or_else(|| invalid("blake3 hex", s))
+    }
+}
+impl fmt::Display for BlobHash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "b3:{}", self.to_hex())
+    }
+}
+impl FromStr for BlobHash {
+    type Err = CoreError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        s.strip_prefix("b3:")
+            .and_then(hex_decode32)
+            .map(Self)
+            .ok_or_else(|| invalid("blob hash", s))
+    }
+}
+impl_serde_via_str!(BlobHash);
+
+impl Sha256Hash {
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+    /// Manifest form: 64 lowercase hex, no prefix.
+    pub fn to_hex(&self) -> String {
+        hex_encode(&self.0)
+    }
+    /// Manifest form parser: 64 lowercase hex, no prefix.
+    pub fn from_hex(s: &str) -> Result<Self, CoreError> {
+        hex_decode32(s)
+            .map(Self)
+            .ok_or_else(|| invalid("sha256 hex", s))
+    }
+    /// Ledger form: `sha256:` + hex.
+    pub fn to_ledger(&self) -> String {
+        format!("sha256:{}", self.to_hex())
+    }
+    pub fn from_ledger(s: &str) -> Result<Self, CoreError> {
+        s.strip_prefix("sha256:")
+            .and_then(hex_decode32)
+            .map(Self)
+            .ok_or_else(|| invalid("sha256 hash", s))
+    }
+}
+/// `Display`, `FromStr` and serde use the ledger form (`sha256:` + hex); use
+/// [`Sha256Hash::to_hex`] / [`Sha256Hash::from_hex`] for manifests.
+impl fmt::Display for Sha256Hash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "sha256:{}", self.to_hex())
+    }
+}
+impl FromStr for Sha256Hash {
+    type Err = CoreError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::from_ledger(s)
+    }
+}
+impl_serde_via_str!(Sha256Hash);
+
+impl fmt::Display for ContentHash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ContentHash::B3(h) => h.fmt(f),
+            ContentHash::Sha256(h) => h.fmt(f),
+        }
+    }
+}
+impl FromStr for ContentHash {
+    type Err = CoreError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if s.starts_with("b3:") {
+            s.parse().map(ContentHash::B3)
+        } else if s.starts_with("sha256:") {
+            s.parse().map(ContentHash::Sha256)
+        } else {
+            Err(invalid("content hash", s))
+        }
+    }
+}
+impl_serde_via_str!(ContentHash);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileRef {
