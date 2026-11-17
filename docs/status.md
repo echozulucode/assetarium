@@ -5,13 +5,30 @@ current_phase: "0 — Spikes"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
-  - "Spikes S3 to S5, serial"
-  - "Eric: approve or reject the plan amendments from S1 (§3) and S2 (§6)"
+  - "Spikes S4 and S5, serial"
+  - "Eric: run spikes/s3-viewer/tauri-shell on Windows (README steps)"
+  - "Eric: approve or reject the plan amendments from S1 (§3), S2 and S3 (§6)"
 ---
 
 # Status Log
 
 Newest session first.
+
+## Spike S3: three.js viewer through a Tauri custom protocol (2026-11-17)
+
+Measured as an emulation in the cloud container: headless Chrome 153 with software WebGL (SwiftShader), three 0.187.0. A small Rust server serves the viewer at `http://tauri.localhost` and the protocol handler at `http://pack.localhost`, the origins Tauri 2 uses on Windows. **Not run in Tauri or WebView2:** `tauri-shell/` is written but uncompiled, because the container lacks the GTK/WebKit libraries and I installed nothing.
+
+**Number:** every row passed in emulation. Five cases loaded (Knight `.glb` and `.fbx`, crate `.gltf`+`.bin` and `.obj`+`.mtl`, Kenney animated `.glb`), with warm load at 13 to 59 ms median. 184 protocol requests, 0 errors, 0 Range requests. The Knight plays `Walking_A` from a separate animation file in both glTF and FBX: 0 unbound tracks, upper-arm bone moved 0.87 between t = 0 and 0.5 s, mixer advanced 2.0 s in 2 s. A 200 px mouse drag changed azimuth by 1.96 rad in all five cases. 50 load/dispose cycles: geometry back to 0, textures steady at 1, no growth. Security: 22 raw-path probes plus unit tests (`..` in every encoding, absolute, UNC, `::$DATA`, NUL, symlink file and directory escapes); none returned 200.
+
+**Decision:** plan §6 holds, provisionally until Eric's Windows run. Adopt for Phase 6:
+- **URL contract:** scheme `pack`, path-shaped URLs `http://pack.localhost/{pack_id}/{relative path}`, so the browser resolves `.bin`, textures and `.mtl` with no loader hooks. This differs from Iconarium's ID-shaped URLs, which were only used for `<img>`. The handler decodes once, rejects bad segments, canonicalizes, requires the pack root as prefix, allows GET/HEAD only, and sends `Access-Control-Allow-Origin` with `Vary: Origin`.
+- **CSP baseline:** the architect's draft broke twice. GLTFLoader reads embedded GLB textures through `blob:` URLs, so `connect-src` needs `blob:`; and an inline import map needs a hash, which bundling with Vite removes. Working value: `default-src 'self'; script-src 'self'; connect-src 'self' blob: http://pack.localhost; img-src 'self' blob: data: http://pack.localhost; style-src 'self'`, plus Tauri's IPC origin, which was not tested.
+- **Rendering defaults:** glTF first. FBX loads as one-sided Phong, so the Knight's one-sided cape disappears (I checked the screenshot). Force `DoubleSide` on FBX materials. OBJ: the viewer parses `mtllib` itself.
+- **Clip pairing:** rig signature = hash of the sorted joint names; KayKit rigs and animation files match 23 = 23. Normalise names one way: three.js strips dots (`upperarm.l` becomes `upperarml`).
+
+**Open, not blocking:** one texture remains after dispose and is never freed; source not identified. Playwright reports 76 aborted pack fetches that the server logged as complete 200s, and the content hashes match; cause unknown. Check both in WebView2 devtools.
+
+**For Eric on Windows:** `spikes/s3-viewer/README.md`: `cargo tauri dev` with `?selftest=1`, one manual drag, an NTFS junction inside a test pack (expect 403), and note the real page origin and frame rate.
 
 ## Spike S2: headless 3D thumbnails (2026-11-17)
 

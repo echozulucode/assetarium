@@ -1,0 +1,11 @@
+[package]
+name = "emu-server"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "WP-S3 spike: emulates tauri.localhost (viewer) and pack.localhost (pack-proto) over tiny_http"
+
+[dependencies]
+http = "=1.5.0"
+tiny_http = "=0.12.0"
+pack-proto = { path = "../pack-proto" }

@@ -1,0 +1,9 @@
+[package]
+name = "pack-proto"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "WP-S3 spike: pack:// protocol handler (path-shaped URLs, canonicalize + prefix check)"
+
+[dependencies]
+http = "=1.5.0"

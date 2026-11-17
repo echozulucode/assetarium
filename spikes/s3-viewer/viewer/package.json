@@ -1,0 +1,12 @@
+{
+  "name": "s3-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WP-S3 spike: three.js viewer served through the pack custom protocol",
+  "type": "module",
+  "scripts": { "vendor": "node vendor.mjs" },
+  "dependencies": {
+    "playwright-core": "1.63.0",
+    "three": "0.187.0"
+  }
+}

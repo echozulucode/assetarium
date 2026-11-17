@@ -1,0 +1,15 @@
+[package]
+name = "assetarium-s3-shell"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "WP-S3 spike: minimal Tauri 2 shell registering the `pack` URI scheme with pack-proto (UNRUN on Windows)"
+
+[build-dependencies]
+tauri-build = { version = "=2.7.5", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.6", features = [] }
+serde = { version = "=1.0.229", features = ["derive"] }
+toml = "=0.8.23"
+pack-proto = { path = "../pack-proto" }

@@ -1,0 +1,536 @@
+{
+ "startedAt": "2026-11-17T13:39:55.102Z",
+ "info": {
+  "geometries": 0,
+  "textures": 1,
+  "programs": 0,
+  "calls": 0,
+  "triangles": 0,
+  "glRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.0.0 Safari/537.36",
+  "location": "http://tauri.localhost/?selftest=1",
+  "packBase": "http://pack.localhost",
+  "mixerTime": null,
+  "warningsTotal": 3
+ },
+ "models": [
+  {
+   "id": "knight-glb",
+   "load": {
+    "id": "knight-glb",
+    "status": "ok",
+    "idle": true,
+    "loadMs": 42.10000000055879,
+    "firstFrameMs": 333.70000000018626,
+    "tris": 5800,
+    "joints": 23,
+    "ownClips": [],
+    "requestedByLoader": [
+     "/kaykit/KayKit Adventurers 2.0/Characters/gltf/Knight.glb",
+     "/kaykit/KayKit Adventurers 2.0/Characters/gltf/Knight.glb",
+     "http://tauri.localhost/f063b0d2-e5b4-4c4c-af6d-9efd61f5a3ce"
+    ],
+    "failed": [],
+    "fit": {
+     "center": [
+      7.795808554256212e-9,
+      1.2715518722015093,
+      0.11170408129692078
+     ],
+     "radius": 1.7285106338525722
+    },
+    "warnings": [],
+    "glRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+   },
+   "clips": {
+    "id": "knight-glb",
+    "loadMs": 23.59999999962747,
+    "clipNames": [
+     "Jump_Full_Long",
+     "Jump_Full_Short",
+     "Jump_Idle",
+     "Jump_Land",
+     "Jump_Start",
+     "Running_A",
+     "Running_B",
+     "T-Pose",
+     "Walking_A",
+     "Walking_B",
+     "Walking_C"
+    ],
+    "tris": 6916,
+    "rigJoints": 23,
+    "clipFileJoints": 23,
+    "jointSetsEqual": true,
+    "rigMinusClipFile": [],
+    "clipFileMinusRig": [],
+    "trackNodes": 23,
+    "trackNodesNotInRig": [],
+    "requestedByLoader": [
+     "/kaykit/KayKit Adventurers 2.0/Animations/gltf/Rig_Medium/Rig_Medium_MovementBasic.glb",
+     "/kaykit/KayKit Adventurers 2.0/Animations/gltf/Rig_Medium/Rig_Medium_MovementBasic.glb"
+    ],
+    "warnings": [],
+    "sampleBoneNames": [
+     "root",
+     "hips",
+     "upperlegr",
+     "lowerlegr",
+     "footr",
+     "toesr",
+     "spine",
+     "chest"
+    ]
+   },
+   "bind": {
+    "status": "ok",
+    "clip": "Walking_A",
+    "duration": 1.0666667222976685,
+    "tracks": 69,
+    "unresolvedTracks": 0,
+    "unresolvedSample": [],
+    "warnings": [],
+    "noTargetWarnings": 0
+   },
+   "delta": {
+    "allMax": 1.0830164807245883,
+    "picked": {
+     "upperarm.l": 0.871361460993621,
+     "lowerleg.r": 1.029891327289372
+    }
+   },
+   "play": {
+    "wallMs": 2055.600000000559,
+    "frames": 33,
+    "fps": 16.05370694687246,
+    "mixerStart": 0.5,
+    "mixerEnd": 2.503899999999441,
+    "advanced": 2.003899999999441
+   }
+  },
+  {
+   "id": "knight-fbx",
+   "load": {
+    "id": "knight-fbx",
+    "status": "ok",
+    "idle": true,
+    "loadMs": 142.29999999981374,
+    "firstFrameMs": 301.29999999981374,
+    "tris": 5800,
+    "joints": 23,
+    "ownClips": [],
+    "requestedByLoader": [
+     "/kaykit/KayKit Adventurers 2.0/Characters/fbx/Knight.fbx",
+     "/kaykit/KayKit Adventurers 2.0/Characters/fbx/knight_texture.png"
+    ],
+    "failed": [],
+    "fit": {
+     "center": [
+      2.3999175258193617e-8,
+      1.2715519533305604,
+      0.11170401987288692
+     ],
+     "radius": 1.7285106450531085
+    },
+    "warnings": [],
+    "glRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+   },
+   "clips": {
+    "id": "knight-fbx",
+    "loadMs": 218.09999999962747,
+    "clipNames": [
+     "Jump_Full_Long",
+     "Jump_Full_Short",
+     "Running_B",
+     "Jump_Land",
+     "Jump_Start",
+     "Jump_Idle",
+     "Walking_C",
+     "Walking_A",
+     "Running_A",
+     "Walking_B",
+     "T-Pose"
+    ],
+    "tris": 6916,
+    "rigJoints": 23,
+    "clipFileJoints": 23,
+    "jointSetsEqual": true,
+    "rigMinusClipFile": [],
+    "clipFileMinusRig": [],
+    "trackNodes": 24,
+    "trackNodesNotInRig": [
+     "Rig_Medium"
+    ],
+    "requestedByLoader": [
+     "/kaykit/KayKit Adventurers 2.0/Animations/fbx/Rig_Medium/Rig_Medium_MovementBasic.fbx"
+    ],
+    "warnings": [],
+    "sampleBoneNames": [
+     "root",
+     "hips",
+     "spine",
+     "chest",
+     "upperarml",
+     "lowerarml",
+     "wristl",
+     "handl"
+    ]
+   },
+   "bind": {
+    "status": "ok",
+    "clip": "Walking_A",
+    "duration": 1.0666667222976685,
+    "tracks": 72,
+    "unresolvedTracks": 0,
+    "unresolvedSample": [],
+    "warnings": [],
+    "noTargetWarnings": 0
+   },
+   "delta": {
+    "allMax": 1.0827934413868023,
+    "picked": {
+     "upperarm.l": 0.8713615605470926,
+     "lowerleg.r": 1.0298916682471047
+    }
+   },
+   "play": {
+    "wallMs": 2051.5999999996275,
+    "frames": 66,
+    "fps": 32.17001364789042,
+    "mixerStart": 0.5,
+    "mixerEnd": 2.522499999999999,
+    "advanced": 2.022499999999999
+   }
+  },
+  {
+   "id": "crate-gltf",
+   "load": {
+    "id": "crate-gltf",
+    "status": "ok",
+    "idle": true,
+    "loadMs": 50.89999999944121,
+    "firstFrameMs": 197.79999999981374,
+    "tris": 172,
+    "joints": 0,
+    "ownClips": [],
+    "requestedByLoader": [
+     "/kaykit/KayKit Adventurers 2.0/Assets/gltf/ammo_crate.gltf",
+     "/kaykit/KayKit Adventurers 2.0/Assets/gltf/ammo_crate.gltf",
+     "/kaykit/KayKit Adventurers 2.0/Assets/gltf/ammo_crate.bin",
+     "/kaykit/KayKit Adventurers 2.0/Assets/gltf/engineer_texture.png"
+    ],
+    "failed": [],
+    "fit": {
+     "center": [
+      1.4901161193847656e-8,
+      0.23000133670865353,
+      0.015046902000904083
+     ],
+     "radius": 0.4422716243438444
+    },
+    "warnings": [],
+    "glRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+   }
+  },
+  {
+   "id": "crate-obj",
+   "load": {
+    "id": "crate-obj",
+    "status": "ok",
+    "idle": true,
+    "loadMs": 64.70000000018626,
+    "firstFrameMs": 187.90000000037253,
+    "tris": 172,
+    "joints": 0,
+    "ownClips": [],
+    "requestedByLoader": [
+     "/kaykit/KayKit Adventurers 2.0/Assets/obj/ammo_crate.obj",
+     "/kaykit/KayKit Adventurers 2.0/Assets/obj/ammo_crate.mtl",
+     "/kaykit/KayKit Adventurers 2.0/Assets/obj/engineer_texture.png"
+    ],
+    "failed": [],
+    "fit": {
+     "center": [
+      0,
+      0.23000099591064327,
+      0.015046991407871246
+     ],
+     "radius": 0.44227172047793295
+    },
+    "warnings": [],
+    "glRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+   }
+  },
+  {
+   "id": "kenney-glb",
+   "load": {
+    "id": "kenney-glb",
+    "status": "ok",
+    "idle": true,
+    "loadMs": 58.299999999813735,
+    "firstFrameMs": 232.59999999962747,
+    "tris": 723,
+    "joints": 7,
+    "ownClips": [
+     "static",
+     "idle",
+     "walk",
+     "sprint",
+     "jump",
+     "fall",
+     "crouch",
+     "sit",
+     "drive",
+     "die",
+     "pick-up",
+     "emote-yes",
+     "emote-no",
+     "holding-right",
+     "holding-left",
+     "holding-both",
+     "holding-right-shoot",
+     "holding-left-shoot",
+     "holding-both-shoot",
+     "attack-melee-right",
+     "attack-melee-left",
+     "attack-kick-right",
+     "attack-kick-left",
+     "interact-right",
+     "interact-left",
+     "wheelchair-sit",
+     "wheelchair-look-left",
+     "wheelchair-look-right",
+     "wheelchair-move-forward",
+     "wheelchair-move-back",
+     "wheelchair-move-left",
+     "wheelchair-move-right"
+    ],
+    "requestedByLoader": [
+     "/kenney/3D assets/Mini Characters/Models/GLB format/character-male-a.glb",
+     "/kenney/3D assets/Mini Characters/Models/GLB format/character-male-a.glb",
+     "/kenney/3D assets/Mini Characters/Models/GLB format/Textures/colormap.png"
+    ],
+    "failed": [],
+    "fit": {
+     "center": [
+      -1.4432899320127035e-15,
+      0.3356625500917435,
+      -0.0023612971058059595
+     ],
+     "radius": 0.5373137160961463
+    },
+    "warnings": [],
+    "glRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+   },
+   "bind": {
+    "status": "ok",
+    "clip": "walk",
+    "duration": 0.6666666865348816,
+    "tracks": 7,
+    "unresolvedTracks": 0,
+    "unresolvedSample": [],
+    "warnings": [],
+    "noTargetWarnings": 0
+   },
+   "delta": {
+    "allMax": 0.8065478012577181,
+    "picked": {}
+   },
+   "play": {
+    "wallMs": 2059.4000000003725,
+    "frames": 64,
+    "fps": 31.07701272214646,
+    "mixerStart": 0.5,
+    "mixerEnd": 2.5242999999998137,
+    "advanced": 2.0242999999998137
+   }
+  }
+ ],
+ "hashes": [
+  {
+   "path": "KayKit Adventurers 2.0/Characters/gltf/Knight.glb",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "KayKit Adventurers 2.0/Animations/gltf/Rig_Medium/Rig_Medium_MovementBasic.glb",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "KayKit Adventurers 2.0/Characters/fbx/Knight.fbx",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "KayKit Adventurers 2.0/Characters/fbx/knight_texture.png",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "KayKit Adventurers 2.0/Animations/fbx/Rig_Medium/Rig_Medium_MovementBasic.fbx",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "KayKit Adventurers 2.0/Assets/gltf/ammo_crate.gltf",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "KayKit Adventurers 2.0/Assets/gltf/ammo_crate.bin",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "KayKit Adventurers 2.0/Assets/gltf/engineer_texture.png",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "KayKit Adventurers 2.0/Assets/obj/ammo_crate.obj",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "KayKit Adventurers 2.0/Assets/obj/ammo_crate.mtl",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "KayKit Adventurers 2.0/Assets/obj/engineer_texture.png",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "3D assets/Mini Characters/Models/GLB format/character-male-a.glb",
+   "status": 200,
+   "ok": true
+  },
+  {
+   "path": "3D assets/Mini Characters/Models/GLB format/Textures/colormap.png",
+   "status": 200,
+   "ok": true
+  }
+ ],
+ "probes": [
+  {
+   "probe": "..%2fsecret",
+   "status": 403
+  },
+  {
+   "probe": "%5c..%5cx",
+   "status": 403
+  },
+  {
+   "probe": "C:%5cWindows",
+   "status": 403
+  },
+  {
+   "probe": "%5c%5cserver%5cshare",
+   "status": 403
+  },
+  {
+   "probe": "%00",
+   "status": 403
+  },
+  {
+   "probe": "x%00.glb",
+   "status": 403
+  },
+  {
+   "probe": "..%2f..%2f..%2fetc%2fpasswd",
+   "status": 403
+  }
+ ],
+ "dispose": {
+  "baseline": {
+   "geometries": 0,
+   "textures": 0,
+   "programs": 0
+  },
+  "series": [
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   },
+   {
+    "geometries": 0,
+    "textures": 1,
+    "programs": 0
+   }
+  ]
+ },
+ "warnings": [
+  "warn: THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.",
+  "warn: THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.",
+  "warn: THREE.Clock: This module has been deprecated. Please use THREE.Timer instead."
+ ],
+ "finishedAt": "2026-11-17T13:40:07.330Z"
+}

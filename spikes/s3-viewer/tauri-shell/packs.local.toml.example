@@ -1,0 +1,6 @@
+# Copy to packs.local.toml (git-ignored) and run `cargo tauri dev` from this folder.
+# Absolute paths live only here, never in a committed file.
+# origin = "http://tauri.localhost"   # optional; default is right for Tauri 2 on Windows
+[packs]
+kaykit = "<ASSET_ROOT>/The Complete KayKit Collection v6.1"
+kenney = "<ASSET_ROOT>/Kenney Game Assets All-in-1 3.5.0"

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "assetarium-s3",
+  "version": "0.1.0",
+  "identifier": "dev.assetarium.s3spike",
+  "build": { "frontendDist": "../viewer" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "label": "main", "title": "assetarium s3 viewer", "width": 700, "height": 740 }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'sha256-LISC2v1R94i6G5TO2ZfX7kL9O6LzktVbLzzZapzId28='; connect-src 'self' blob: http://pack.localhost https://pack.localhost pack: ipc: http://ipc.localhost; img-src 'self' blob: data: http://pack.localhost https://pack.localhost pack:; style-src 'self'"
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }
+}
