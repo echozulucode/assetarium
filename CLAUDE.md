@@ -2,7 +2,7 @@
 
 A catalog for game assets (3D models, 2D art, audio): index, browse, search, preview, and hand assets to game projects through a CLI and an MCP server. Read `docs/plan.md` before proposing work and `docs/agent-team.md` before delegating.
 
-Status: plan and decisions confirmed 2026-11-17; Phase 0 not started. There is no code yet, so there are no build commands yet. When the workspace exists, `just ci` is the gate and this file gets the real commands.
+Status: Phase 0 spikes done 2026-11-17 (results in `docs/status.md`); contracts v1 frozen in `docs/implementation-plan.md`, awaiting Eric's approval. Build against the contracts; a change to a contract section bumps `contract_version`. There is no product code yet, so there are no build commands yet. When the workspace exists, `just ci` is the gate and this file gets the real commands.
 
 ## Decided
 

@@ -10,6 +10,10 @@ docs:
     type: reference
     status: active
     note: "Roles in .claude/agents, models, who runs in which phase, first-run checks"
+  - file: docs/implementation-plan.md
+    type: plan
+    status: active
+    note: "Contracts v1 (frozen 2026-11-17): types, catalog files, reconcile, SQLite, search, CLI, MCP, project import, taxonomy, WP map"
   - file: docs/status.md
     type: status
     status: active

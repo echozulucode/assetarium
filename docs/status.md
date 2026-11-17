@@ -1,18 +1,39 @@
 ---
 type: status
 updated: 2026-11-17
-current_phase: "0b — Contracts"
+current_phase: "0b — Contracts frozen; awaiting Eric"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
   - "Eric: run spikes/s3-viewer/tauri-shell on Windows (README steps)"
-  - "Contracts: architect draft, fresh-eyes review, lead freeze, Eric approval"
+  - "Eric: approve contracts v1, pick the repository license, confirm plan §9 wording; then WP-00 scaffold"
   - "Eric, on Windows: s5-bench walk on the KayKit folder; S3 tauri-shell selftest"
 ---
 
 # Status Log
 
 Newest session first.
+
+## Contracts v1 frozen (2026-11-17)
+
+`docs/implementation-plan.md`, 796 lines, `contract_version: 1`. Drafted by `asset-architect` (Opus 5.5). Reviewed by `fresh-eyes-reviewer` (Opus 5.5, no build context), which found 9 High, 14 Medium and 10 Low problems. I accepted all of them, the architect revised, and §15 maps each finding to its fix. I spot-checked the High fixes in the frozen text.
+
+The High findings, all fixed:
+- A sub-pack re-exported with new bytes would lose every ID; fixed with a structure signal plus a blocking tombstone gate.
+- Handles could be reissued and retarget a project; handles are now reserved forever.
+- An ambiguous matching order could reintroduce the S1 byte-copy bug; it is now four full passes, with a fixture.
+- Catalog writes were not crash- or concurrency-safe; fixed with the ledger as commit point and a catalog lock.
+- `--apply` did not write what was reviewed; it now writes the staged ledger bytes exactly.
+- `sync --check` could not pass in CI.
+- gitignore metacharacters in real pack folder names (`fantasy_ [version 2.0]`) would let commercial files be committed.
+- Index rebuild races and stale cursors; fixed with `BEGIN IMMEDIATE`, a signature check and a cursor epoch.
+- `_root` handles were invalid.
+
+**Plan text aligned:**
+- §8 Phase 3 exit uses the exact S1 numbers. This was my decision, recorded as open question 1 in the contracts.
+- §9's `import_assets` rule is reworded to match D9: a destination in a repo is allowed when the managed gitignore block is written. The literal old wording would have blocked D9's main case. Eric to confirm (contracts open question 18).
+
+**Needs Eric before WP-00:** approve the contracts; the repository license (open question 16); confirm the §9 wording.
 
 ## Session: 2026-11-17 (afternoon): Phase 0 amendments approved; contracts step
 
@@ -41,7 +62,7 @@ Measured in the cloud container on local disk with a warm cache (the page cache 
 
 ## Spike S4: rule coverage (2026-11-17)
 
-Rules only, no model or API calls. Units: KayKit = OKF logical assets (4,778); Kenney = kit items (45,883, from the `asset-index` inventory, count-checked against 5 packs with 0% difference); LimeZu = `modernexteriors-win` singles (3,490) plus 421 sheets reported separately. Draft taxonomy: 10 kinds, 32 categories (`spikes/s4-rules/taxonomy.draft.yaml`).
+Rules only, no model or API calls. Units: KayKit = OKF logical assets (4,778); Kenney = kit items (45,883, from the `asset-index` inventory, count-checked against 5 packs with 0% difference); LimeZu = `modernexteriors-win` singles (3,490) plus 421 sheets reported separately. Draft taxonomy: 10 kinds, 33 categories (the WP text says 32, a miscount; its list has 33) (`spikes/s4-rules/taxonomy.draft.yaml`).
 
 **Number** (after one rule-promotion round; precision on a held-out sample of 50 per pack, marked by me by name):
 

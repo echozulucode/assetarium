@@ -259,10 +259,10 @@ CLI commands mirror the tools and add the operations agents should not improvise
 | Phase | Deliverable | Exit evidence |
 |---|---|---|
 | 0. Spikes | S1 identity replay, S2 headless 3D thumbnail, S3 three.js viewer in Tauri, S4 rule coverage, S5 scale | Done 2026-11-17; numbers and decisions in `docs/status.md`. Still owed on Windows: S3 Tauri selftest, S5 `walk` |
-| 0b. Contracts | Core types, manifest and ledger, SQLite schema, search API, CLI and MCP schemas, pack paths, taxonomy v1 | `docs/implementation-plan.md` committed after a fresh-eyes review and Eric's approval |
+| 0b. Contracts | Core types, manifest and ledger, SQLite schema, search API, CLI and MCP schemas, pack paths, taxonomy v1 | `docs/implementation-plan.md` contract v1 frozen 2026-11-17 after a fresh-eyes review (33 findings, all applied); Eric's approval pending |
 | 1. Core and CLI | Scan, hash, manifests, pack registry, logical grouping, ledger, SQLite, search; `scan`, `search`, `show`, `resolve`, `doctor` | Reproduces the OKF repo's 4,778 logical assets and 18,219 companion links on KayKit. `resolve` still works after the pack folder is moved to another drive |
 | 2. MCP and project import | Read tools, `resolve_asset_files`, `assets.toml`, `assets.lock`, `sync` | An agent in a Godot test project finds and imports ten assets; no absolute path and no asset binary is committed |
-| 3. Pack update | `pack update`, `pack diff`, carry-forward, tombstones, impact report | Replay v5 → v6.1 from manifests: at least 2,680 moved files keep their IDs and only new payloads are queued |
+| 3. Pack update | `pack update`, `pack diff`, carry-forward, tombstones, impact report | Replay v5 → v6.1 from manifests reproduces S1 exactly (implementation-plan §5.6: unchanged 25,102, moved 2,679, changed 6, new 423, removed 14; 0 old IDs on two paths) and only new or changed payloads are queued |
 | 4. Analyzers and previews | glTF, OBJ, PNG, sheet, audio and font metadata; thumbnails; contact sheets; `preview_assets` | 48-cell sheet in under 2 s warm; pathological dataset passes without a crash |
 | 5. Classification | Taxonomy, rule packs for KayKit, Kenney and LimeZu, `classify`, audit queue, kits migrated from `asset-index/curated` | Rule coverage and model residual measured per pack; audit accuracy recorded |
 | 6. Desktop app | Gallery, facets, 3D viewer with rotation, audio player, sheet slicer, drag-out | Iconarium-level scroll and search performance at 250,000 files |
@@ -288,7 +288,7 @@ Phases 1 to 3 deliver your stated top priority without any UI work. Phase 6 can 
 | Headless 3D thumbnails | Retired by S2 for glTF. FBX-only items still need a placeholder or the app's viewer |
 | Assets with no glTF representation, such as FBX-only animation files. KayKit has 349 single-format items; how many are FBX-only is a Phase 1 count | Interactive preview through three.js; placeholder thumbnail until a renderer handles them |
 | Untrusted files crash or escape the sandbox | Carry over Iconarium's limits and lessons 1, 2 and 4: bound depth and size before parsing, reject `..` and absolute URIs in glTF, cap image and archive expansion |
-| License breach by committing commercial assets | `commit_to_repo` per pack; `sync` writes a `.gitignore`; `import_assets` refuses a destination inside a repo unless the pack allows it |
+| License breach by committing commercial assets | `commit_to_repo` per pack; `sync` writes a `.gitignore`; `import_assets` allows a destination inside a git repo only if the pack allows committing or the managed `.gitignore` block is written in the same step (implementation-plan §11; consistent with D9) |
 | Model tags drift between runs | Fixed taxonomy version, cached results, audit sample, promotion to rules |
 | Windows path length; KayKit's changelog mentions it and the longest relative path is 142 characters | Long-path APIs in Rust; shorten on import, never in the source |
 | First scan on Windows is dominated by per-file open cost (Defender). S5 projection: about 80 s serial at 0.3 ms per open, about 16 s with 8 threads | Open files in parallel; rescans stay stat-only (about 1 s); measure with `s5-bench walk` on Windows |
