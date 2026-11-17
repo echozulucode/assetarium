@@ -69,3 +69,26 @@ issues:
         outcome: "just ci runs on 1.97.0"
     resolution: "Environment-only override, documented in CLAUDE.md Commands"
     lesson: "Never edit a toolchain pin to fit a sandbox; override the environment."
+
+  - id: 6
+    date: 2026-11-17
+    title: "Ledger first mint re-derives companion attribution that grouping already knew"
+    status: open
+    description: |
+      WP-13's GroupedAsset lists companions per asset; WP-14's first_mint reassigns them to formats by
+      re-walking file_refs, sibling folders and rule folders, and puts unclaimed companions under every
+      format. Two implementations of one rule can drift (e.g. in Phase 4 when FBX refs are parsed).
+    attempts: []
+    resolution: "Planned: group.rs emits companions per representation; first_mint copies them (lead follow-up WP-13b)"
+    lesson: ""
+
+  - id: 7
+    date: 2026-11-17
+    title: "Ledger read errors reuse CoreError::Manifest; counts/chain errors use CoreError::Invalid"
+    status: open
+    description: |
+      Naming only: line-numbered ledger errors appear as "Manifest" errors, and there is no GuardError for a
+      header count or prev-chain mismatch.
+    attempts: []
+    resolution: "Rename to CoreError::CatalogFile and add GuardError::ChainBroken at the next contract revision"
+    lesson: ""
