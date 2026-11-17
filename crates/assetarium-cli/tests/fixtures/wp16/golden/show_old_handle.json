@@ -1,0 +1,53 @@
+{
+  "companions": {
+    "gltf": [
+      {
+        "path": "Dungeon/gltf/banner.bin",
+        "via": "ref"
+      },
+      {
+        "path": "Dungeon/gltf/banner_tex.png",
+        "via": "ref"
+      }
+    ],
+    "obj": [
+      {
+        "path": "Dungeon/obj/banner.mtl",
+        "via": "ref"
+      },
+      {
+        "path": "Dungeon/obj/banner_tex.png",
+        "via": "ref"
+      }
+    ]
+  },
+  "facets": {},
+  "firstSeen": "1.0.0",
+  "handle": "fixture/dungeon/banner-v2",
+  "id": "ast_xvceb1gh",
+  "kind": "model",
+  "kits": [],
+  "lastSeen": "1.0.0",
+  "license": "CC0-1.0",
+  "media": "model",
+  "name": "banner",
+  "pack": "fixture",
+  "redirectedFrom": "fixture/dungeon/banner",
+  "reps": [
+    {
+      "format": "gltf",
+      "hash": "b3:a2ed617832e284e73454dc4589790480551462b5ce89eec8174c34b95c68b8a4",
+      "path": "Dungeon/gltf/banner.gltf",
+      "size": 111
+    },
+    {
+      "format": "obj",
+      "hash": "b3:b9cbfe15b1f0ae61e9e5aee210edd8e6418e888fcc2842b67f3a87b188f55e5f",
+      "path": "Dungeon/obj/banner.obj",
+      "size": 50
+    }
+  ],
+  "status": "active",
+  "subpack": "dungeon",
+  "tags": []
+}

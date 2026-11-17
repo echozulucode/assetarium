@@ -1,0 +1,14 @@
+{
+  "packs": [
+    {
+      "assets": 4,
+      "available": true,
+      "commitToRepo": false,
+      "license": "CC0-1.0",
+      "pack": "fixture",
+      "publisher": "Test Publisher",
+      "release": "1.0.0",
+      "title": "Fixture Pack"
+    }
+  ]
+}

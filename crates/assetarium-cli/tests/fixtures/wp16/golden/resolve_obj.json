@@ -1,0 +1,31 @@
+{
+  "files": [
+    {
+      "abs": "<TMP>/src/fixture/Dungeon/obj/banner.obj",
+      "exists": true,
+      "rel": "Dungeon/obj/banner.obj",
+      "role": "representation",
+      "size": 50
+    },
+    {
+      "abs": "<TMP>/src/fixture/Dungeon/obj/banner.mtl",
+      "exists": true,
+      "rel": "Dungeon/obj/banner.mtl",
+      "role": "companion",
+      "size": 36
+    },
+    {
+      "abs": "<TMP>/src/fixture/Dungeon/obj/banner_tex.png",
+      "exists": true,
+      "rel": "Dungeon/obj/banner_tex.png",
+      "role": "companion",
+      "size": 17
+    }
+  ],
+  "format": "obj",
+  "handle": "fixture/dungeon/banner",
+  "id": "ast_xvceb1gh",
+  "pack": "fixture",
+  "release": "1.0.0",
+  "root": "<TMP>/src/fixture"
+}

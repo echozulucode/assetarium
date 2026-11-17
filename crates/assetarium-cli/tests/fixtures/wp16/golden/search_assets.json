@@ -1,0 +1,26 @@
+{
+  "hits": [
+    {
+      "formats": [
+        "gltf",
+        "obj"
+      ],
+      "handle": "fixture/dungeon/banner",
+      "id": "ast_xvceb1gh",
+      "kind": "model",
+      "match": {
+        "field": "filename",
+        "snippet": "banner"
+      },
+      "media": "model",
+      "name": "banner",
+      "pack": "fixture",
+      "status": "active",
+      "subpack": "dungeon",
+      "tags": []
+    }
+  ],
+  "returned": 1,
+  "total": 1,
+  "warnings": []
+}
