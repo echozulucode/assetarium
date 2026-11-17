@@ -105,3 +105,12 @@ pub enum CoreError {
     #[error("{0}")]
     Other(String),
 }
+
+impl CoreError {
+    pub fn invalid(msg: impl Into<String>) -> Self {
+        CoreError::Invalid(msg.into())
+    }
+    pub fn other(msg: impl Into<String>) -> Self {
+        CoreError::Other(msg.into())
+    }
+}
