@@ -1,5 +1,5 @@
 //! Helpers shared by the Phase 1 commands. Rules: stdout carries results only (JSON with `--json`), logs and errors go to stderr, results are small.
-//! Lead-owned (moved out of commands/doctor.rs at Phase 1 integration).
+//! Moved out of commands/doctor.rs at Phase 1 integration; surface-engineer-owned from WP-18s.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -31,7 +31,8 @@ pub fn flags(global: &Global) -> Flags {
     }
 }
 
-/// Exit code of an error (§9): 3 nothing found, 5 refused, 2 usage, otherwise 1.
+/// Exit code of an error (§9): 3 nothing found, 5 refused, 2 usage (the caller's own flags and
+/// arguments only; corrupt catalog data arrives as `CatalogError::Core` via `map_data`), otherwise 1.
 pub fn exit_code(e: &CatalogError) -> u8 {
     match e {
         CatalogError::NotFound(_) => exit::NOTHING_FOUND,
@@ -68,4 +69,28 @@ pub fn run(global: &Global, f: impl FnOnce(&Config) -> Result<u8, CatalogError>)
 pub fn fail(e: &CatalogError) -> ExitCode {
     eprintln!("error: {e}");
     ExitCode::from(exit_code(e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use asset_catalog::reader::{map_core, map_data};
+
+    /// L9: a malformed catalog or machine-local data file is an error (1); only the caller's own
+    /// flags and arguments are usage errors (2).
+    #[test]
+    fn corrupt_data_exits_1_and_bad_input_exits_2() {
+        let bad = || CoreError::Invalid("ledger header counts do not match".into());
+        assert_eq!(exit_code(&map_data(bad())), exit::ERROR);
+        assert_eq!(exit_code(&map_core(bad())), exit::USAGE);
+        // Everything else maps as before.
+        assert_eq!(
+            exit_code(&map_data(CoreError::Query("q".into()))),
+            exit::USAGE
+        );
+        assert_eq!(
+            exit_code(&map_data(CoreError::Other("x".into()))),
+            exit::ERROR
+        );
+    }
 }
