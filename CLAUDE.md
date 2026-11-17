@@ -2,7 +2,15 @@
 
 A catalog for game assets (3D models, 2D art, audio): index, browse, search, preview, and hand assets to game projects through a CLI and an MCP server. Read `docs/plan.md` before proposing work and `docs/agent-team.md` before delegating.
 
-Status: Phase 0 spikes done 2026-11-17 (results in `docs/status.md`); contracts v1 frozen in `docs/implementation-plan.md`, awaiting Eric's approval. Build against the contracts; a change to a contract section bumps `contract_version`. There is no product code yet, so there are no build commands yet. When the workspace exists, `just ci` is the gate and this file gets the real commands.
+Status: Phase 0 spikes done 2026-11-17 (results in `docs/status.md`); contracts v1 frozen in `docs/implementation-plan.md`, awaiting Eric's approval. Build against the contracts; a change to a contract section bumps `contract_version`. Contracts approved by Eric 2026-11-17; Phase 1 in progress.
+
+## Commands
+
+- `just ci`: the gate (`cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`). Run it before every hand-back and after every merge.
+- `just test-core`, `just cli <args>`, `just fmt`, `just install-cli`.
+- `just oracle-kaykit <KayKit v6.1 folder> <okf-kaykit-assets folder>`: Phase 1 acceptance against real files; not in `ci`.
+- Toolchain pinned to 1.97.0 in `rust-toolchain.toml`. Where rustup cannot download (offline sandboxes), set `RUSTUP_TOOLCHAIN=stable` if the installed stable is 1.97.0; never edit the pin to work around it.
+- Only the lead edits `Cargo.toml` files, `crates/*/src/lib.rs`, `crates/assetarium-cli/src/main.rs`, `commands/mod.rs` and the `mod.rs` files that declare submodules (implementation-plan §13). When the workspace exists, `just ci` is the gate and this file gets the real commands.
 
 ## Decided
 

@@ -1,0 +1,10 @@
+[package]
+name = "asset-analyze"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Per-format metadata and rig signatures (Phase 4)."
+
+[dependencies]
+asset-core = { path = "../asset-core" }

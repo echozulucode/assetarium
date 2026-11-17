@@ -1,0 +1,6 @@
+# Pinned so CI lints with exactly the compiler/clippy the code was verified against (Iconarium).
+# Bump deliberately: change the version here, run `just ci`, fix, commit.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

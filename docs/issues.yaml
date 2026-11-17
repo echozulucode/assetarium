@@ -44,3 +44,28 @@ issues:
         outcome: "No asset bytes in the repository folder; git status shows only spike sources and outputs"
     resolution: "Future work packages state that transfers go straight from the asset folder to the container"
     lesson: "Name the transfer route in the work package; 'no assets in the repo' must cover scratch copies too."
+
+  - id: 4
+    date: 2026-11-17
+    title: "Scaffold allows dead_code and unused_variables in asset-core and asset-catalog"
+    status: open
+    description: |
+      WP-00 stubs have todo!() bodies and unread fields, so lib.rs carries
+      #![allow(dead_code, unused_variables)]. Left in place, it would hide real problems.
+    attempts: []
+    resolution: "Lead removes the allow when Phase 1 merges and fixes what it reveals"
+    lesson: ""
+
+  - id: 5
+    date: 2026-11-17
+    title: "Pinned toolchain cannot be downloaded in the cloud container"
+    status: resolved
+    description: |
+      rust-toolchain.toml pins 1.97.0; rustup tries to fetch the channel and static.rust-lang.org is
+      blocked. The installed stable toolchain is 1.97.0.
+    attempts:
+      - date: 2026-11-17
+        action: "RUSTUP_TOOLCHAIN=stable in the container environment; the pin is unchanged"
+        outcome: "just ci runs on 1.97.0"
+    resolution: "Environment-only override, documented in CLAUDE.md Commands"
+    lesson: "Never edit a toolchain pin to fit a sandbox; override the environment."

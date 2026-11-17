@@ -1,18 +1,39 @@
 ---
 type: status
 updated: 2026-11-17
-current_phase: "0b — Contracts frozen; awaiting Eric"
+current_phase: "1 — Core and CLI (WP-00 done)"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
   - "Eric: run spikes/s3-viewer/tauri-shell on Windows (README steps)"
-  - "Eric: approve contracts v1, pick the repository license, confirm plan §9 wording; then WP-00 scaffold"
+  - "Phase 1 work packages WP-11 to WP-17, then QA-1 and FE-1"
+  - "Eric: pick the repository license (implementation-plan open question 16)"
   - "Eric, on Windows: s5-bench walk on the KayKit folder; S3 tauri-shell selftest"
 ---
 
 # Status Log
 
 Newest session first.
+
+## WP-00 scaffold (2026-11-17)
+
+Eric approved contracts v1 and the plan §9 wording.
+
+**Built:** a Cargo workspace with five crates (`asset-core`, `asset-analyze`, `asset-render`, `asset-catalog`, `assetarium-cli`).
+- `rust-toolchain.toml` pins 1.97.0 (copied from Iconarium); `justfile` per contracts §2.3.
+- Every module from the §13 list exists as a compiling stub.
+- Shared types (§3), errors, search request types (§7) and `paths` signatures (§8) are written out, so parallel workers code against the same signatures.
+- The CLI declares every command from §9. Each command file owns its own clap `Args`, so engineers never edit the lead-owned `main.rs`; an unimplemented command exits 1 and names its WP.
+- `just ci` is green in the container (rustc 1.97.0). On Windows, `just ci` has not been run yet.
+
+**Choices made under ambiguity:**
+- Repository license (open question 16) was not picked. The workspace sets `publish = false` and no license field, which changes nothing until Eric chooses.
+- The Phase 1 oracle is an `asset-core` example (`examples/oracle_kaykit.rs`, owned by WP-13), not a hidden CLI command.
+
+**How work moves between machines:**
+- This session builds in a cloud container: a clone of the repo, with engineers in `git worktree`s.
+- Commits come back to `C:\Projects\assetarium` as git bundles, under the locally excluded `.transfer/` folder, fast-forwarding `main`. Nothing is pushed.
+- Real-asset acceptance (the oracle) runs on Eric's machine through the VM shell, reading the asset folders read-only.
 
 ## Contracts v1 frozen (2026-11-17)
 

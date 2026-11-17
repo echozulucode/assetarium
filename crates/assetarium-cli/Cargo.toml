@@ -1,0 +1,20 @@
+[package]
+name = "assetarium-cli"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Assetarium command-line interface and MCP server."
+
+[[bin]]
+name = "assetarium-cli"
+path = "src/main.rs"
+
+[dependencies]
+asset-core = { path = "../asset-core" }
+asset-catalog = { path = "../asset-catalog" }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+

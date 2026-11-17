@@ -1,0 +1,21 @@
+[package]
+name = "asset-catalog"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Assetarium read side for tools: reader, DTOs, resolve, project import and sync, pack update staging."
+
+[dependencies]
+asset-core = { path = "../asset-core" }
+asset-analyze = { path = "../asset-analyze" }
+asset-render = { path = "../asset-render" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+
+[features]
+# JSON Schemas for DTOs (MCP output schemas, Phase 2)
+schema = []

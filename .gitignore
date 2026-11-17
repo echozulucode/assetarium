@@ -4,3 +4,6 @@ spikes/**/out/
 spikes/**/.venv/
 spikes/**/node_modules/
 spikes/**/target/
+
+# build output
+/target/

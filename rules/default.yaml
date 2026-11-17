@@ -1,0 +1,9 @@
+# Default rule pack (implementation-plan §5.1-§5.2). Generic grouping; publisher packs extend it.
+# Schema frozen by WP-13 (`$rules: 1`); this file is the WP-00 placeholder.
+$rules: 1
+name: default
+grouping:
+  format_dirs: ["fbx", "fbx (unity)", "fbx(unity)", "gltf", "obj"]
+  companions: []
+  standalone_overrides: []
+  family: null
