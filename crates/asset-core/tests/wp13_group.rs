@@ -68,10 +68,12 @@ fn formats(a: &GroupedAsset) -> Vec<String> {
     v
 }
 fn comps(a: &GroupedAsset) -> Vec<(String, CompanionVia)> {
-    a.companions
-        .iter()
-        .map(|c| (c.file.path.to_string(), c.via))
-        .collect()
+    // Distinct files across formats (first format's `via` wins), in path order.
+    let mut m = std::collections::BTreeMap::new();
+    for c in a.companions.values().flatten() {
+        m.entry(c.file.path.to_string()).or_insert(c.via);
+    }
+    m.into_iter().collect()
 }
 
 const GLTF: &str = r#"{"buffers":[{"uri":"crate.bin"}],"images":[{"uri":"tex.png"}]}"#;
@@ -122,7 +124,7 @@ fn four_format_folders_make_one_asset_with_companions() {
         via("Kit One/Assets/fbx (Unity)/tex.png"),
         Some(CompanionVia::Sibling)
     );
-    assert_eq!(a.companions.len(), 6);
+    assert_eq!(a.companion_files().len(), 6);
     assert_eq!(r.report.sibling_companions, 2);
     assert_eq!(r.report.sibling_files, 2);
     assert_eq!(r.report.model_assets, 1);
@@ -302,7 +304,7 @@ fn obj_mtllib_with_spaces_and_several_names() {
         (0, 1, 2)
     );
     let a = asset(&r, "p/m");
-    assert_eq!(a.companions.len(), 4); // 3 mtl + sp ace.png through the first mtl
+    assert_eq!(a.companion_files().len(), 4); // 3 mtl + sp ace.png through the first mtl
     assert!(r.assets.len() == 1 && r.orphan_companions.is_empty());
 }
 
@@ -436,4 +438,89 @@ fn embedded_packs_load() {
     assert_eq!(k.format_dir("fbx (Unity)").unwrap().as_str(), "fbx-unity");
     assert!(k.format_dir("textures").is_none());
     assert!(packs.resolve("nobody").unwrap().format_dir("OBJ").is_some());
+}
+
+// ---- WP-13b: companions per representation ------------------------------------------------------
+
+fn per_format(a: &GroupedAsset) -> Vec<(String, Vec<(String, CompanionVia)>)> {
+    a.companions
+        .iter()
+        .map(|(f, v)| {
+            (
+                f.to_string(),
+                v.iter().map(|c| (c.file.path.to_string(), c.via)).collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn one_texture_shared_by_two_formats_and_two_assets() {
+    let gl = r#"{"images":[{"uri":"../tex/shared.png"}]}"#;
+    let r = run(&fx(&[
+        ("P/gltf/a.gltf", gl),
+        ("P/obj/a.obj", "mtllib a.mtl\n"),
+        ("P/obj/a.mtl", "newmtl m\nmap_Kd ../tex/shared.png\n"),
+        ("P/gltf/b.gltf", gl),
+        ("P/tex/shared.png", "x"),
+    ]));
+    let tex = ("P/tex/shared.png".to_owned(), CompanionVia::Ref);
+    let a = asset(&r, "p/a");
+    assert_eq!(
+        per_format(a),
+        [
+            ("gltf".to_owned(), vec![tex.clone()]),
+            (
+                "obj".to_owned(),
+                vec![("P/obj/a.mtl".to_owned(), CompanionVia::Ref), tex.clone()]
+            ),
+        ]
+    );
+    // The same file is a companion of the second asset too, and is not an asset itself.
+    assert_eq!(
+        per_format(asset(&r, "p/b")),
+        [("gltf".to_owned(), vec![tex])]
+    );
+    assert_eq!(r.assets.len(), 2);
+    // Every companion key names a representation of its asset.
+    for a in &r.assets {
+        for f in a.companions.keys() {
+            assert!(a.representations.iter().any(|x| &x.format == f));
+        }
+    }
+}
+
+#[test]
+fn mini_release_attributes_companions_per_format() {
+    let r = run(&fx(&[
+        ("Kit One/Assets/fbx/Crate.fbx", "f"),
+        ("Kit One/Assets/fbx (Unity)/Crate.fbx", "f"),
+        ("Kit One/Assets/gltf/Crate.gltf", GLTF),
+        ("Kit One/Assets/gltf/crate.bin", "b"),
+        ("Kit One/Assets/gltf/tex.png", "p"),
+        ("Kit One/Assets/obj/Crate.obj", OBJ),
+        ("Kit One/Assets/obj/crate.mtl", MTL),
+        ("Kit One/Assets/obj/tex.png", "p"),
+    ]));
+    let a = asset(&r, "kit-one/assets/crate");
+    let ref_ = CompanionVia::Ref;
+    assert_eq!(
+        per_format(a),
+        [
+            (
+                "gltf".to_owned(),
+                vec![
+                    ("Kit One/Assets/gltf/crate.bin".to_owned(), ref_),
+                    ("Kit One/Assets/gltf/tex.png".to_owned(), ref_)
+                ]
+            ),
+            (
+                "obj".to_owned(),
+                vec![
+                    ("Kit One/Assets/obj/crate.mtl".to_owned(), ref_),
+                    ("Kit One/Assets/obj/tex.png".to_owned(), ref_)
+                ]
+            ),
+        ]
+    );
 }

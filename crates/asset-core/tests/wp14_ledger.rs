@@ -324,7 +324,9 @@ fn byte_identical_and_stable_under_shuffle() {
     shuffled.file_refs.reverse();
     for asset in &mut shuffled.assets {
         asset.representations.reverse();
-        asset.companions.reverse();
+        for list in asset.companions.values_mut() {
+            list.reverse();
+        }
     }
     assert_eq!(a, mint_with(&fx, 7, &shuffled).to_bytes());
     // A different seed gives different IDs.
