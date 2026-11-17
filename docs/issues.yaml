@@ -95,3 +95,14 @@ issues:
     attempts: []
     resolution: "Rename to CoreError::CatalogFile and add GuardError::ChainBroken at the next contract revision"
     lesson: ""
+
+  - id: 8
+    date: 2026-11-17
+    title: "group::subpack_lookup panics on an invalid sub-pack slug in a manifest header"
+    status: open
+    description: |
+      The catalog is hand-editable; a bad slug in a manifest header would panic instead of returning an
+      error, unless Manifest::read already validates slugs.
+    attempts: []
+    resolution: "Check in FE-1; return a CoreError or validate in Manifest::read"
+    lesson: ""
