@@ -44,7 +44,27 @@ pub struct GroupedAsset {
     /// Tier-0 kind: `animation` when a glTF representation has animations, else the media name.
     pub kind: KindId,
     pub representations: Vec<GroupRepr>,
-    pub companions: Vec<GroupCompanion>,
+    /// Companions per representation format (§5.1 step 4), each list in path order. Every key is
+    /// the format of one of `representations`; a file may sit under several formats (and several
+    /// assets). `via` is the reason for that representation: `ref` (directly or through an `.mtl`),
+    /// `sibling` (FBX only) or `rule` (the rule's `rep` glob matched).
+    pub companions: BTreeMap<FormatId, Vec<GroupCompanion>>,
+}
+
+impl GroupedAsset {
+    /// Number of (format, file) companion rows.
+    pub fn companion_rows(&self) -> usize {
+        self.companions.values().map(Vec::len).sum()
+    }
+
+    /// Distinct companion files of the asset, in path order.
+    pub fn companion_files(&self) -> Vec<&GroupFile> {
+        let mut seen: BTreeMap<&RelPath, &GroupFile> = BTreeMap::new();
+        for c in self.companions.values().flatten() {
+            seen.entry(&c.file.path).or_insert(&c.file);
+        }
+        seen.into_values().collect()
+    }
 }
 
 /// One `file_refs` row (§6). `ord` counts rows per source from 0.
@@ -259,7 +279,7 @@ pub fn group_with_refs(
         subpack: SubpackId,
         logical: String,
         reps: Vec<usize>,
-        companions: BTreeMap<RelPath, CompanionVia>,
+        companions: BTreeMap<FormatId, BTreeMap<RelPath, CompanionVia>>,
     }
     let mut drafts: BTreeMap<String, Draft> = BTreeMap::new();
     let mut seen: HashSet<(String, FormatId)> = HashSet::new();
@@ -338,6 +358,7 @@ pub fn group_with_refs(
     for d in drafts.values_mut() {
         for &ri in &d.reps {
             let rep = &sorted[ri].path;
+            let slot = d.companions.entry(rep_format[&ri].clone()).or_default();
             // refs, following .mtl one hop at a time
             let mut queue: Vec<&RelPath> = targets
                 .get(rep)
@@ -352,7 +373,7 @@ pub fn group_with_refs(
                 if media[ti] == Media::Model || t == rep {
                     continue;
                 }
-                d.companions.entry(t.clone()).or_insert(CompanionVia::Ref);
+                slot.entry(t.clone()).or_insert(CompanionVia::Ref);
                 if exts[ti].as_deref() == Some("mtl") {
                     if let Some(v) = targets.get(t) {
                         queue.extend(v.iter());
@@ -371,9 +392,7 @@ pub fn group_with_refs(
                     if media[ci] == Media::Model || !rule.matches_file(&c.path.as_str()[cut..]) {
                         continue;
                     }
-                    d.companions
-                        .entry(c.path.clone())
-                        .or_insert(CompanionVia::Rule);
+                    slot.entry(c.path.clone()).or_insert(CompanionVia::Rule);
                     rule_claimed.insert(ci);
                 }
             }
@@ -387,6 +406,7 @@ pub fn group_with_refs(
             }
             let dir = dir_of(&sorted[ri].path);
             let cut = if dir.is_empty() { 0 } else { dir.len() + 1 };
+            let slot = d.companions.entry(rep_format[&ri].clone()).or_default();
             for ci in range_under(dir) {
                 let c = &sorted[ci];
                 if media[ci] != Media::Image
@@ -396,9 +416,7 @@ pub fn group_with_refs(
                 {
                     continue;
                 }
-                d.companions
-                    .entry(c.path.clone())
-                    .or_insert(CompanionVia::Sibling);
+                slot.entry(c.path.clone()).or_insert(CompanionVia::Sibling);
                 sibling_files.insert(ci);
             }
         }
@@ -418,20 +436,31 @@ pub fn group_with_refs(
             })
             .collect();
         reps.sort_by(|a, b| a.file.path.cmp(&b.file.path));
-        let comps: Vec<GroupCompanion> = d
-            .companions
-            .iter()
-            .map(|(p, via)| GroupCompanion {
-                file: sorted[path_idx[p]].clone(),
-                via: *via,
-            })
-            .collect();
-        for c in &comps {
-            match c.via {
-                CompanionVia::Sibling => report.sibling_companions += 1,
-                CompanionVia::Rule => report.rule_companions += 1,
-                CompanionVia::Ref => {}
+        let mut comps: BTreeMap<FormatId, Vec<GroupCompanion>> = BTreeMap::new();
+        for (format, files) in &d.companions {
+            // Every companion is owned by construction: it was added under a representation.
+            assert!(
+                reps.iter().any(|r| &r.format == format),
+                "companions of {key} under format {format} with no such representation"
+            );
+            if files.is_empty() {
+                continue;
             }
+            let list: Vec<GroupCompanion> = files
+                .iter()
+                .map(|(p, via)| GroupCompanion {
+                    file: sorted[path_idx[p]].clone(),
+                    via: *via,
+                })
+                .collect();
+            for c in &list {
+                match c.via {
+                    CompanionVia::Sibling => report.sibling_companions += 1,
+                    CompanionVia::Rule => report.rule_companions += 1,
+                    CompanionVia::Ref => {}
+                }
+            }
+            comps.insert(format.clone(), list);
         }
         let anim = reps
             .iter()
@@ -446,7 +475,7 @@ pub fn group_with_refs(
             companions: comps,
         });
     }
-    for c in assets.iter().flat_map(|a| a.companions.iter()) {
+    for c in assets.iter().flat_map(|a| a.companions.values().flatten()) {
         if let Some(&i) = path_idx.get(&c.file.path) {
             companion_claimed.insert(&sorted[i].path);
         }
@@ -484,7 +513,7 @@ pub fn group_with_refs(
                 format,
                 file: (*f).clone(),
             }],
-            companions: Vec::new(),
+            companions: BTreeMap::new(),
         });
     }
     assets.sort_by(|a, b| a.key.cmp(&b.key));

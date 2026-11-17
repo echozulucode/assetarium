@@ -14,7 +14,7 @@
 //! the ledger. It refuses to overwrite a *committed* manifest (`seq` not above the ledger's) unless
 //! the bytes are identical: committed manifests are immutable.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -30,7 +30,6 @@ use crate::ledger::{
 use crate::lock::{atomic_write, compare_then_rename, hash_file, CatalogLock};
 use crate::manifest::{Manifest, ManifestHeader};
 use crate::pack::PackYaml;
-use crate::relpath::RelPath;
 use crate::slug;
 use crate::types::{
     AssetId, BlobHash, CompanionVia, ContentHash, FormatId, Handle, Media, ReleaseVersion,
@@ -383,80 +382,30 @@ fn logical_stem(a: &GroupedAsset) -> String {
     }
 }
 
-fn dir_of(p: &RelPath) -> &str {
-    p.as_str().rsplit_once('/').map_or("", |(d, _)| d)
-}
-
-/// Companions of one asset, attributed to the formats that use them. `GroupResult` keeps one
-/// companion list per asset, so the attribution is rebuilt: `ref` companions go to every
-/// representation whose references reach them (following `.mtl` hops, as grouping does), `sibling`
-/// companions to the FBX representations in the same folder, `rule` companions to representations
-/// whose folder contains them. A companion no representation claims goes under every format.
-fn attribute_companions(
+/// Companions of one asset per format, copied from grouping (§5.1 step 4): grouping already
+/// attributed each companion to the representation(s) that own it.
+fn ledger_companions(
     a: &GroupedAsset,
-    refs: &HashMap<&RelPath, Vec<&RelPath>>,
     manifest: &Manifest,
 ) -> Result<BTreeMap<String, Vec<LedgerCompanion>>, CoreError> {
-    let reach = |rep: &RelPath| -> BTreeSet<&RelPath> {
-        let mut seen = BTreeSet::new();
-        let mut queue: Vec<&RelPath> = refs.get(rep).cloned().unwrap_or_default();
-        while let Some(t) = queue.pop() {
-            if !seen.insert(t) {
-                continue;
-            }
-            if t.ext_lower().as_deref() == Some("mtl") {
-                queue.extend(refs.get(t).into_iter().flatten().copied());
-            }
-        }
-        seen
-    };
-    let reaches: Vec<BTreeSet<&RelPath>> = a
-        .representations
-        .iter()
-        .map(|r| reach(&r.file.path))
-        .collect();
     let mut out: BTreeMap<String, Vec<LedgerCompanion>> = BTreeMap::new();
-    let mut comps: Vec<_> = a.companions.iter().collect();
-    comps.sort_by(|x, y| x.file.path.cmp(&y.file.path));
-    for c in comps {
-        let cp = &c.file.path;
-        let mut owners: Vec<usize> = a
-            .representations
-            .iter()
-            .enumerate()
-            .filter(|(i, r)| match c.via {
-                CompanionVia::Ref => reaches[*i].contains(cp),
-                CompanionVia::Sibling => {
-                    r.file.path.ext_lower().as_deref() == Some("fbx")
-                        && dir_of(&r.file.path) == dir_of(cp)
+    for (format, comps) in &a.companions {
+        let mut list: Vec<LedgerCompanion> = Vec::with_capacity(comps.len());
+        for c in comps {
+            list.push(LedgerCompanion {
+                p: c.file.path.to_string(),
+                h: ledger_hash(&c.file, manifest)?,
+                via: match c.via {
+                    CompanionVia::Ref => "ref",
+                    CompanionVia::Sibling => "sibling",
+                    CompanionVia::Rule => "rule",
                 }
-                CompanionVia::Rule => {
-                    let d = dir_of(&r.file.path);
-                    d.is_empty() || cp.as_str().starts_with(&format!("{d}/"))
-                }
-            })
-            .map(|(i, _)| i)
-            .collect();
-        if owners.is_empty() {
-            owners = (0..a.representations.len()).collect();
+                .to_owned(),
+            });
         }
-        let via = match c.via {
-            CompanionVia::Ref => "ref",
-            CompanionVia::Sibling => "sibling",
-            CompanionVia::Rule => "rule",
-        };
-        let entry = LedgerCompanion {
-            p: cp.to_string(),
-            h: ledger_hash(&c.file, manifest)?,
-            via: via.to_owned(),
-        };
-        for i in owners {
-            let list = out
-                .entry(a.representations[i].format.to_string())
-                .or_default();
-            if !list.iter().any(|x| x.p == entry.p) {
-                list.push(entry.clone());
-            }
+        list.sort_by(|x, y| x.p.cmp(&y.p));
+        if !list.is_empty() {
+            out.insert(format.to_string(), list);
         }
     }
     Ok(out)
@@ -502,13 +451,6 @@ pub fn first_mint(input: FirstMintInput<'_>) -> Result<Ledger, CoreError> {
     }
     let seq = u32::try_from(mh.seq).map_err(|_| CoreError::invalid("seq does not fit a ledger"))?;
 
-    let mut refs: HashMap<&RelPath, Vec<&RelPath>> = HashMap::new();
-    for r in &groups.file_refs {
-        if let Some(t) = &r.target {
-            refs.entry(&r.source).or_default().push(t);
-        }
-    }
-
     let mut sorted: Vec<&GroupedAsset> = groups.assets.iter().collect();
     sorted.sort_by(|a, b| a.key.cmp(&b.key));
 
@@ -552,7 +494,7 @@ pub fn first_mint(input: FirstMintInput<'_>) -> Result<Ledger, CoreError> {
             name: logical_stem(a),
             media: crate::manifest::media_name(a.media).to_owned(),
             reps,
-            companions: attribute_companions(a, &refs, manifest)?,
+            companions: ledger_companions(a, manifest)?,
             first_seen: mh.version.clone(),
             last_seen: mh.version.clone(),
             changed_in: None,
