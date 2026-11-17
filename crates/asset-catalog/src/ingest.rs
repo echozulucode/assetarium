@@ -1,0 +1,1 @@
+//! `pack add` and `pack locate` orchestration (scan, manifest, group, refs cache, first mint, pack.yaml, commit, roots, index sync). Owner: WP-16. Contract: implementation-plan §4, §5.1, §5.5, §8, §9.

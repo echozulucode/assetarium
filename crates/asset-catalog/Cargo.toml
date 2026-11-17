@@ -15,6 +15,10 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true
+dirs = "6"
+
+[dev-dependencies]
+tempfile = "3"
 
 [features]
 # JSON Schemas for DTOs (MCP output schemas, Phase 2)

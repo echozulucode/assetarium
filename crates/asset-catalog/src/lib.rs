@@ -4,7 +4,9 @@
 #![allow(dead_code, unused_variables)]
 
 // WP-16
+pub mod config;
 pub mod dto;
+pub mod ingest;
 pub mod reader;
 pub mod resolve;
 // WP-22
