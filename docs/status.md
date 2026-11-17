@@ -5,13 +5,30 @@ current_phase: "0 — Spikes"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
-  - "Spikes S2 to S5, serial"
-  - "Eric: approve or reject the two plan §3 amendments from S1"
+  - "Spikes S3 to S5, serial"
+  - "Eric: approve or reject the plan amendments from S1 (§3) and S2 (§6)"
 ---
 
 # Status Log
 
 Newest session first.
+
+## Spike S2: headless 3D thumbnails (2026-11-17)
+
+Measured in the cloud container: CPU only, no GPU, 2 vCPU, single thread. 200 models: 100 KayKit (20 rigged `.glb`, 80 static `.gltf`) and 100 Kenney (15 animated, 5 Nature Kit `.gltf`, 80 `.glb`); 369 CC0 files copied into the container, none into the repo.
+
+**Number:** the pure-CPU Rust rasterizer (A′, 591 lines, `gltf` + `image` crates) renders a 256 px thumbnail in **19.3 ms p95 warm** (parse + render + PNG; median 1.8 + 7.3 + 0.3 ms). It matches three.js on every model: silhouette IoU min 0.982, median 0.9998; colour difference median 0.28/255. 0 panics on 200 models, 40 MB peak RSS. A 48-cell contact sheet projects to 0.54 s on one thread against Phase 4's 2 s target. three.js in headless Chrome (software WebGL) took 155 ms p95 warm and 662 ms p95 cold, including browser start.
+
+**Decision:** adopt A′, a CPU rasterizer in Rust, as the headless thumbnail renderer for CLI and MCP. Do not build on `wgpu`. three.js stays as the app's interactive viewer only. Cache format: lossy WebP q80 (5 ms, versus 35 ms for lossless WebP, which is the only phase that pushes p95 past 50 ms). The cache is rebuildable per blob, so this is easy to change.
+
+**Lead review of the sheets** (I viewed 03, 05 and 09; the engineer viewed 01, 02, 06 and 07; 04, 08 and 10 were not viewed by anyone): the two renderers are close to pixel-identical. Defects, with my verdict:
+- 17 models fail the framing check in both renderers. The WP fitted the camera to bounding-box corners. The engineer's repair, fitting to projected vertices, fixes 16 of 17. The flagged cells I saw (044, 057, 083, 090, 091) look acceptable; the check's 60% and ±10% thresholds are too strict for asymmetric silhouettes. Phase 4 uses vertex fit.
+- Id 86 (and 26), KayKit `Hill_Cliff_Tall_A` inner-corner pieces, show only slivers in both renderers. My reading: one-sided faces seen from behind at the fixed 45° yaw. Proposed Phase 4 rule: if coverage is under 3%, re-render from the opposite yaw.
+- Ids 138 and 157: texture colour differs from three.js by about 19/255. The engineer's hypothesis is missing mipmaps in A′; not verified.
+
+**Cannot be concluded here:** GPU or WebView2 speed (the software-WebGL times are an upper bound), native Windows I/O, high-poly and hostile models, and FBX-only items.
+
+**Process note:** the engineer first tried to put a tar of the sample assets inside the repository folder for transfer; the permission check refused it, and it staged the files individually instead. Nothing from the asset folders reached the repo. Issue 3.
 
 ## Spike S1: identity replay v5 → v6.1 (2026-11-17)
 

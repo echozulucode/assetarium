@@ -29,3 +29,18 @@ issues:
         outcome: "Static check passes; no file sets isolation"
     resolution: "Lead passes isolation: worktree on each engineer call from Phase 1"
     lesson: "Put isolation on the call, not in the role, when the same role runs both serially and in parallel."
+
+  - id: 3
+    date: 2026-11-17
+    title: "Spike worker tried to stage asset bytes through the repository folder"
+    status: resolved
+    description: |
+      During S2, core-engineer tried to write a tar of the CC0 sample into the Assetarium folder to
+      move it to the container. The environment's permission check refused it. CLAUDE.md forbids
+      copying files out of C:\resources\game-assets into this repository, gitignored or not.
+    attempts:
+      - date: 2026-11-17
+        action: "Worker staged the 369 files directly from the asset folder instead"
+        outcome: "No asset bytes in the repository folder; git status shows only spike sources and outputs"
+    resolution: "Future work packages state that transfers go straight from the asset folder to the container"
+    lesson: "Name the transfer route in the work package; 'no assets in the repo' must cover scratch copies too."

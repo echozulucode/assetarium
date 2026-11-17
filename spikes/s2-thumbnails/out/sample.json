@@ -1,0 +1,4488 @@
+{
+ "bad_uris": [],
+ "distinct_files": 369,
+ "hash": "sha256(NFC(lower(rel path from game-assets root)))",
+ "models": [
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Characters/gltf/Druid.glb"
+   ],
+   "group": "adv",
+   "id": 0,
+   "images": 1,
+   "meshes": 7,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Characters/gltf/Druid.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Character Animations 1.1/Mannequin Character/characters/Mannequin_Medium.glb"
+   ],
+   "group": "anim",
+   "id": 1,
+   "images": 1,
+   "meshes": 6,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Character Animations 1.1/Mannequin Character/characters/Mannequin_Medium.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/6 - December 2023 - Action Figure/character/gltf/ActionFigure.glb"
+   ],
+   "group": "mm4",
+   "id": 2,
+   "images": 2,
+   "meshes": 8,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/6 - December 2023 - Action Figure/character/gltf/ActionFigure.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/characters/Helper_A.glb"
+   ],
+   "group": "mm5",
+   "id": 3,
+   "images": 1,
+   "meshes": 7,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/characters/Helper_A.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/2 - August 2025 - Orc Brute/characters/OrcBrute.glb"
+   ],
+   "group": "mm6",
+   "id": 4,
+   "images": 1,
+   "meshes": 8,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/2 - August 2025 - Orc Brute/characters/OrcBrute.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Character/Dummy.glb"
+   ],
+   "group": "proto",
+   "id": 5,
+   "images": 1,
+   "meshes": 8,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Character/Dummy.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/characters/gltf/Skeleton_Warrior.glb"
+   ],
+   "group": "skel",
+   "id": 6,
+   "images": 1,
+   "meshes": 10,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/characters/gltf/Skeleton_Warrior.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Characters/gltf/Engineer.glb"
+   ],
+   "group": "adv",
+   "id": 7,
+   "images": 1,
+   "meshes": 8,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Characters/gltf/Engineer.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Character Animations 1.1/Mannequin Character/characters/Mannequin_Large.glb"
+   ],
+   "group": "anim",
+   "id": 8,
+   "images": 1,
+   "meshes": 6,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Character Animations 1.1/Mannequin Character/characters/Mannequin_Large.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/3 - September 2023 - Monster Costume/character/gltf/Monster.glb"
+   ],
+   "group": "mm4",
+   "id": 9,
+   "images": 1,
+   "meshes": 6,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/3 - September 2023 - Monster Costume/character/gltf/Monster.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/7 - January 2025 - FrostGolem/characters/FrostGolem.glb"
+   ],
+   "group": "mm5",
+   "id": 10,
+   "images": 1,
+   "meshes": 6,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/7 - January 2025 - FrostGolem/characters/FrostGolem.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/5 - November 2025 - Plant Warrior/characters/PlantWarrior.glb"
+   ],
+   "group": "mm6",
+   "id": 11,
+   "images": 1,
+   "meshes": 7,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/5 - November 2025 - Plant Warrior/characters/PlantWarrior.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/characters/gltf/Necromancer.glb"
+   ],
+   "group": "skel",
+   "id": 12,
+   "images": 1,
+   "meshes": 7,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/characters/gltf/Necromancer.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Characters/gltf/Mage.glb"
+   ],
+   "group": "adv",
+   "id": 13,
+   "images": 1,
+   "meshes": 8,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Characters/gltf/Mage.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/9 - March 2024 - Survivalist/character/Survivalist.glb"
+   ],
+   "group": "mm4",
+   "id": 14,
+   "images": 1,
+   "meshes": 6,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/9 - March 2024 - Survivalist/character/Survivalist.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/4 - October 2024 - Vampire/characters/Vampire.glb"
+   ],
+   "group": "mm5",
+   "id": 15,
+   "images": 1,
+   "meshes": 8,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/4 - October 2024 - Vampire/characters/Vampire.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/1 - July 2025 - Lorekeeper/characters/Lorekeeper.glb"
+   ],
+   "group": "mm6",
+   "id": 16,
+   "images": 1,
+   "meshes": 8,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/1 - July 2025 - Lorekeeper/characters/Lorekeeper.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/characters/gltf/Skeleton_Mage.glb"
+   ],
+   "group": "skel",
+   "id": 17,
+   "images": 1,
+   "meshes": 9,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/characters/gltf/Skeleton_Mage.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Characters/gltf/Barbarian.glb"
+   ],
+   "group": "adv",
+   "id": 18,
+   "images": 1,
+   "meshes": 7,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Characters/gltf/Barbarian.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/12 - June 2024 - Robot/characters/Robot_One.glb"
+   ],
+   "group": "mm4",
+   "id": 19,
+   "images": 1,
+   "meshes": 6,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/12 - June 2024 - Robot/characters/Robot_One.glb",
+   "skins": 1,
+   "stratum": "kaykit-rigged",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/shield_badge.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/shield_badge.bin",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/knight_texture.png"
+   ],
+   "group": "KayKit Adventurers 2.0",
+   "id": 20,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/shield_badge.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/shield_badge.bin",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/knight_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/pipe.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/pipe.bin",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/block_bits_texture.png"
+   ],
+   "group": "KayKit Block Bits 1.0",
+   "id": 21,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/pipe.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/pipe.bin",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/block_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/D6_A_yellow.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/D6_A_yellow.bin",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/boardgame_bits_texture.png"
+   ],
+   "group": "KayKit Board Game Bits 1.0",
+   "id": 22,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/D6_A_yellow.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/D6_A_yellow.bin",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/boardgame_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/building_D.gltf",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/building_D.bin",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/citybits_texture.png"
+   ],
+   "group": "KayKit City Builder Bits 1.0",
+   "id": 23,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/building_D.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/building_D.bin",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/citybits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/shelf_small.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/shelf_small.bin",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/dungeon_texture.png"
+   ],
+   "group": "KayKit Dungeon Pack 1.1",
+   "id": 24,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/shelf_small.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/shelf_small.bin",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/dungeon_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/arrow_A.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/arrow_A.bin",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/weapons_bits_texture.png"
+   ],
+   "group": "KayKit Fantasy Weapons Bits 1.0",
+   "id": 25,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/arrow_A.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/arrow_A.bin",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/weapons_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_Tall_A_OuterCorner_Color1.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_Tall_A_OuterCorner_Color1.bin",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/forest_texture.png"
+   ],
+   "group": "KayKit Forest Nature Pack 1.0",
+   "id": 26,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_Tall_A_OuterCorner_Color1.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_Tall_A_OuterCorner_Color1.bin",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/forest_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/desk_large.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/desk_large.bin",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/furniturebits_texture.png"
+   ],
+   "group": "KayKit Furniture Bits 1.0",
+   "id": 27,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/desk_large.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/desk_large.bin",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/furniturebits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/candy_purple_A.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/candy_purple_A.bin",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/halloweenbits_texture.png"
+   ],
+   "group": "KayKit Halloween Bits 1.0",
+   "id": 28,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/candy_purple_A.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/candy_purple_A.bin",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/halloweenbits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_F_blue.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_F_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/holiday_bits_texture.png"
+   ],
+   "group": "KayKit Holiday Bits 1.0",
+   "id": 29,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_F_blue.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_F_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/holiday_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_townhall_blue.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_townhall_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/hexagons_medieval.png"
+   ],
+   "group": "KayKit Medieval Hexagon Pack 1.0.1",
+   "id": 30,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_townhall_blue.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_townhall_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/hexagons_medieval.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/6 - December 2023 - Action Figure/assets/gltf/Grenade.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/6 - December 2023 - Action Figure/assets/gltf/Grenade.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/6 - December 2023 - Action Figure/assets/gltf/actionfigure_texture.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 4 (1.1)",
+   "id": 31,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/6 - December 2023 - Action Figure/assets/gltf/Grenade.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/6 - December 2023 - Action Figure/assets/gltf/Grenade.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/6 - December 2023 - Action Figure/assets/gltf/actionfigure_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/Cauldron.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/Cauldron.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/witch_texture_A.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 5 (1.1)",
+   "id": 32,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/Cauldron.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/Cauldron.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/witch_texture_A.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_specular",
+    "KHR_materials_ior"
+   ],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/6 - December 2025 - Toy Soldier/assets/gltf/ToySoldier_Rifle.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/6 - December 2025 - Toy Soldier/assets/gltf/ToySoldier_Rifle.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/6 - December 2025 - Toy Soldier/assets/gltf/toy_soldier_texture.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 6 (1.1)",
+   "id": 33,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/6 - December 2025 - Toy Soldier/assets/gltf/ToySoldier_Rifle.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/6 - December 2025 - Toy Soldier/assets/gltf/ToySoldier_Rifle.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/6 - December 2025 - Toy Soldier/assets/gltf/toy_soldier_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platform_slope_4x2x2_blue.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platform_slope_4x2x2_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platformer_texture.png"
+   ],
+   "group": "KayKit Platformer Pack 1.0",
+   "id": 34,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platform_slope_4x2x2_blue.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platform_slope_4x2x2_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platformer_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Pallet_Large.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Pallet_Large.bin",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/prototypebits_texture.png"
+   ],
+   "group": "KayKit Prototype Bits 1.1",
+   "id": 35,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Pallet_Large.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Pallet_Large.bin",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/prototypebits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/wrench_A.gltf",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/wrench_A.bin",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/tools_bits_texture.png"
+   ],
+   "group": "KayKit RPG Tools Bits 1.0",
+   "id": 36,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/wrench_A.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/wrench_A.bin",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/tools_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/crate_cheese.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/crate_cheese.bin",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/restaurantbits_extra.png"
+   ],
+   "group": "KayKit Restaurant Bits 1.0",
+   "id": 37,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/crate_cheese.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/crate_cheese.bin",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/restaurantbits_extra.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Mace_Large.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Mace_Large.bin",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/skeleton_texture_A.png"
+   ],
+   "group": "KayKit Skeletons 1.1",
+   "id": 38,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Mace_Large.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Mace_Large.bin",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/skeleton_texture_A.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/cargodepot_B.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/cargodepot_B.bin",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/spacebits_texture.png"
+   ],
+   "group": "KayKit Space Base Bits 1.0",
+   "id": 39,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/cargodepot_B.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/cargodepot_B.bin",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/spacebits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/shield_round_barbarian_Large.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/shield_round_barbarian_Large.bin",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/barbarian_texture.png"
+   ],
+   "group": "KayKit Adventurers 2.0",
+   "id": 40,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/shield_round_barbarian_Large.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/shield_round_barbarian_Large.bin",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/barbarian_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/battery.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/battery.bin",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/block_bits_texture.png"
+   ],
+   "group": "KayKit Block Bits 1.0",
+   "id": 41,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/battery.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/battery.bin",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/block_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/card_clubs_four.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/card_clubs_four.bin",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/clubs_four.png",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/cardback_A.png"
+   ],
+   "group": "KayKit Board Game Bits 1.0",
+   "id": 42,
+   "images": 2,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/card_clubs_four.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/card_clubs_four.bin",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/clubs_four.png",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/cardback_A.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/car_hatchback.gltf",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/car_hatchback.bin",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/citybits_texture.png"
+   ],
+   "group": "KayKit City Builder Bits 1.0",
+   "id": 43,
+   "images": 1,
+   "meshes": 5,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/car_hatchback.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/car_hatchback.bin",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/citybits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/floor_foundation_diagonal_corner.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/floor_foundation_diagonal_corner.bin",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/dungeon_texture.png"
+   ],
+   "group": "KayKit Dungeon Pack 1.1",
+   "id": 44,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/floor_foundation_diagonal_corner.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/floor_foundation_diagonal_corner.bin",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/dungeon_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/bow_C.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/bow_C.bin",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/weapons_bits_texture.png"
+   ],
+   "group": "KayKit Fantasy Weapons Bits 1.0",
+   "id": 45,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/bow_C.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/bow_C.bin",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/weapons_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_I_InnerCorner_Color1.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_I_InnerCorner_Color1.bin",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/forest_texture.png"
+   ],
+   "group": "KayKit Forest Nature Pack 1.0",
+   "id": 46,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_I_InnerCorner_Color1.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_I_InnerCorner_Color1.bin",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/forest_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/cabinet_medium.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/cabinet_medium.bin",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/furniturebits_texture.png"
+   ],
+   "group": "KayKit Furniture Bits 1.0",
+   "id": 47,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/cabinet_medium.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/cabinet_medium.bin",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/furniturebits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/fence_pillar.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/fence_pillar.bin",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/halloweenbits_texture.png"
+   ],
+   "group": "KayKit Halloween Bits 1.0",
+   "id": 48,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/fence_pillar.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/fence_pillar.bin",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/halloweenbits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_sphere_B_yellow.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_sphere_B_yellow.bin",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/holiday_bits_texture.png"
+   ],
+   "group": "KayKit Holiday Bits 1.0",
+   "id": 49,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_sphere_B_yellow.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_sphere_B_yellow.bin",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/holiday_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/decoration/nature/mountain_C_grass_trees.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/decoration/nature/mountain_C_grass_trees.bin",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/decoration/nature/hexagons_medieval.png"
+   ],
+   "group": "KayKit Medieval Hexagon Pack 1.0.1",
+   "id": 50,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/decoration/nature/mountain_C_grass_trees.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/decoration/nature/mountain_C_grass_trees.bin",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/decoration/nature/hexagons_medieval.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/10 - April 2024 - Paladin/assets/gltf/paladin_shield.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/10 - April 2024 - Paladin/assets/gltf/paladin_shield.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/10 - April 2024 - Paladin/assets/gltf/paladin_texture_A.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 4 (1.1)",
+   "id": 51,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/10 - April 2024 - Paladin/assets/gltf/paladin_shield.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/10 - April 2024 - Paladin/assets/gltf/paladin_shield.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/10 - April 2024 - Paladin/assets/gltf/paladin_texture_A.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/Glue_B.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/Glue_B.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/helpers_texture.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 5 (1.1)",
+   "id": 52,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/Glue_B.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/Glue_B.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/helpers_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/4 - October 2025 - Monstrosity/assets/gltf/Monstrosity_Pitchfork.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/4 - October 2025 - Monstrosity/assets/gltf/Monstrosity_Pitchfork.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/4 - October 2025 - Monstrosity/assets/gltf/monstrosity_texture_A.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 6 (1.1)",
+   "id": 53,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/4 - October 2025 - Monstrosity/assets/gltf/Monstrosity_Pitchfork.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/4 - October 2025 - Monstrosity/assets/gltf/Monstrosity_Pitchfork.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/4 - October 2025 - Monstrosity/assets/gltf/monstrosity_texture_A.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/neutral/floor_wood_2x2.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/neutral/floor_wood_2x2.bin",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/neutral/platformer_texture.png"
+   ],
+   "group": "KayKit Platformer Pack 1.0",
+   "id": 54,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/neutral/floor_wood_2x2.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/neutral/floor_wood_2x2.bin",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/neutral/platformer_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/target_small.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/target_small.bin",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/prototypebits_texture.png"
+   ],
+   "group": "KayKit Prototype Bits 1.1",
+   "id": 55,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/target_small.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/target_small.bin",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/prototypebits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/key_C.gltf",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/key_C.bin",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/tools_bits_texture.png"
+   ],
+   "group": "KayKit RPG Tools Bits 1.0",
+   "id": 56,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/key_C.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/key_C.bin",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/tools_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/icecream_bowl_icecream_vanilla.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/icecream_bowl_icecream_vanilla.bin",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/restaurantbits_extra.png"
+   ],
+   "group": "KayKit Restaurant Bits 1.0",
+   "id": 57,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/icecream_bowl_icecream_vanilla.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/icecream_bowl_icecream_vanilla.bin",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/restaurantbits_extra.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Shield_Small_A.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Shield_Small_A.bin",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/skeleton_texture_A.png"
+   ],
+   "group": "KayKit Skeletons 1.1",
+   "id": 58,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Shield_Small_A.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Shield_Small_A.bin",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/skeleton_texture_A.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/terrain_slope_inner_corner.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/terrain_slope_inner_corner.bin",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/spacebits_texture.png"
+   ],
+   "group": "KayKit Space Base Bits 1.0",
+   "id": 59,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/terrain_slope_inner_corner.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/terrain_slope_inner_corner.bin",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/spacebits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/ammo_crate_withLid.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/ammo_crate_withLid.bin",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/engineer_texture.png"
+   ],
+   "group": "KayKit Adventurers 2.0",
+   "id": 60,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/ammo_crate_withLid.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/ammo_crate_withLid.bin",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/engineer_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/chest.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/chest.bin",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/block_bits_texture.png"
+   ],
+   "group": "KayKit Block Bits 1.0",
+   "id": 61,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/chest.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/chest.bin",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/block_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/tile_skeleton_mage.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/tile_skeleton_mage.bin",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/boardgame_bits_texture.png",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/Skeleton_Mage.png"
+   ],
+   "group": "KayKit Board Game Bits 1.0",
+   "id": 62,
+   "images": 2,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/tile_skeleton_mage.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/tile_skeleton_mage.bin",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/boardgame_bits_texture.png",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/Skeleton_Mage.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/park_wall_outerCorner.gltf",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/park_wall_outerCorner.bin",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/citybits_texture.png"
+   ],
+   "group": "KayKit City Builder Bits 1.0",
+   "id": 63,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/park_wall_outerCorner.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/park_wall_outerCorner.bin",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/citybits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/banner_yellow.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/banner_yellow.bin",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/dungeon_texture.png"
+   ],
+   "group": "KayKit Dungeon Pack 1.1",
+   "id": 64,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/banner_yellow.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/banner_yellow.bin",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/dungeon_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/axe_D.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/axe_D.bin",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/weapons_bits_texture.png"
+   ],
+   "group": "KayKit Fantasy Weapons Bits 1.0",
+   "id": 65,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/axe_D.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/axe_D.bin",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/weapons_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Bush_2_F_Color1.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Bush_2_F_Color1.bin",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/forest_texture.png"
+   ],
+   "group": "KayKit Forest Nature Pack 1.0",
+   "id": 66,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Bush_2_F_Color1.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Bush_2_F_Color1.bin",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/forest_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/couch.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/couch.bin",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/furniturebits_texture.png"
+   ],
+   "group": "KayKit Furniture Bits 1.0",
+   "id": 67,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/couch.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/couch.bin",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/furniturebits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/fence.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/fence.bin",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/halloweenbits_texture.png"
+   ],
+   "group": "KayKit Halloween Bits 1.0",
+   "id": 68,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/fence.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/fence.bin",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/halloweenbits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_sphere_B_green.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_sphere_B_green.bin",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/holiday_bits_texture.png"
+   ],
+   "group": "KayKit Holiday Bits 1.0",
+   "id": 69,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_sphere_B_green.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_sphere_B_green.bin",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/holiday_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_barracks_blue.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_barracks_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/hexagons_medieval.png"
+   ],
+   "group": "KayKit Medieval Hexagon Pack 1.0.1",
+   "id": 70,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_barracks_blue.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_barracks_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/hexagons_medieval.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/3 - September 2023 - Monster Costume/character/gltf/building_C_broken.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/3 - September 2023 - Monster Costume/character/gltf/building_C_broken.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/3 - September 2023 - Monster Costume/character/gltf/citybits_texture.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 4 (1.1)",
+   "id": 71,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/3 - September 2023 - Monster Costume/character/gltf/building_C_broken.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/3 - September 2023 - Monster Costume/character/gltf/building_C_broken.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/3 - September 2023 - Monster Costume/character/gltf/citybits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/Potionstation_decorated.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/Potionstation_decorated.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/witch_texture_A.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 5 (1.1)",
+   "id": 72,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/Potionstation_decorated.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/Potionstation_decorated.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/5 - November 2024 - Witch/assets/gltf/witch_texture_A.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_emissive_strength"
+   ],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/7 - January 2026 - 4GTN/assets/gltf/4GTN_Katana.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/7 - January 2026 - 4GTN/assets/gltf/4GTN_Katana.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/7 - January 2026 - 4GTN/assets/gltf/4GTN_texture.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 6 (1.1)",
+   "id": 73,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/7 - January 2026 - 4GTN/assets/gltf/4GTN_Katana.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/7 - January 2026 - 4GTN/assets/gltf/4GTN_Katana.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/7 - January 2026 - 4GTN/assets/gltf/4GTN_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platform_6x2x1_blue.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platform_6x2x1_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platformer_texture.png"
+   ],
+   "group": "KayKit Platformer Pack 1.0",
+   "id": 74,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platform_6x2x1_blue.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platform_6x2x1_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platformer_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Wall_Half.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Wall_Half.bin",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/prototypebits_texture.png"
+   ],
+   "group": "KayKit Prototype Bits 1.1",
+   "id": 75,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Wall_Half.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Wall_Half.bin",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/prototypebits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/fishing_hook_B.gltf",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/fishing_hook_B.bin",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/tools_bits_texture.png"
+   ],
+   "group": "KayKit RPG Tools Bits 1.0",
+   "id": 76,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/fishing_hook_B.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/fishing_hook_B.bin",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/tools_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/wall_window_closed_curtains_red.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/wall_window_closed_curtains_red.bin",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/restaurantbits_extra.png"
+   ],
+   "group": "KayKit Restaurant Bits 1.0",
+   "id": 77,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/wall_window_closed_curtains_red.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/wall_window_closed_curtains_red.bin",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/restaurantbits_extra.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Blade.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Blade.bin",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/skeleton_texture_A.png"
+   ],
+   "group": "KayKit Skeletons 1.1",
+   "id": 78,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Blade.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Blade.bin",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/skeleton_texture_A.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/containers_D.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/containers_D.bin",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/spacebits_texture.png"
+   ],
+   "group": "KayKit Space Base Bits 1.0",
+   "id": 79,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/containers_D.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/containers_D.bin",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/spacebits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/wand.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/wand.bin",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/mage_texture.png"
+   ],
+   "group": "KayKit Adventurers 2.0",
+   "id": 80,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/wand.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/wand.bin",
+    "The Complete KayKit Collection v6.1/KayKit Adventurers 2.0/Assets/gltf/mage_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/metalframe.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/metalframe.bin",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/block_bits_texture.png"
+   ],
+   "group": "KayKit Block Bits 1.0",
+   "id": 81,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/metalframe.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/metalframe.bin",
+    "The Complete KayKit Collection v6.1/KayKit Block Bits 1.0/Assets/gltf/block_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/D6_C_red.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/D6_C_red.bin",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/dice_red.png"
+   ],
+   "group": "KayKit Board Game Bits 1.0",
+   "id": 82,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/D6_C_red.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/D6_C_red.bin",
+    "The Complete KayKit Collection v6.1/KayKit Board Game Bits 1.0/Assets/gltf/dice_red.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/park_wall_entry.gltf",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/park_wall_entry.bin",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/citybits_texture.png"
+   ],
+   "group": "KayKit City Builder Bits 1.0",
+   "id": 83,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/park_wall_entry.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/park_wall_entry.bin",
+    "The Complete KayKit Collection v6.1/KayKit City Builder Bits 1.0/Assets/gltf/citybits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/banner_triple_blue.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/banner_triple_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/dungeon_texture.png"
+   ],
+   "group": "KayKit Dungeon Pack 1.1",
+   "id": 84,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/banner_triple_blue.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/banner_triple_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Dungeon Pack 1.1/Assets/gltf/dungeon_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/sword_E.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/sword_E.bin",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/weapons_bits_texture.png"
+   ],
+   "group": "KayKit Fantasy Weapons Bits 1.0",
+   "id": 85,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/sword_E.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/sword_E.bin",
+    "The Complete KayKit Collection v6.1/KayKit Fantasy Weapons Bits 1.0/Assets/gltf/weapons_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_Tall_A_InnerCorner_Color1.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_Tall_A_InnerCorner_Color1.bin",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/forest_texture.png"
+   ],
+   "group": "KayKit Forest Nature Pack 1.0",
+   "id": 86,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_Tall_A_InnerCorner_Color1.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/Hill_Cliff_Tall_A_InnerCorner_Color1.bin",
+    "The Complete KayKit Collection v6.1/KayKit Forest Nature Pack 1.0/Assets/gltf/Color1/forest_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/mousepad_B.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/mousepad_B.bin",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/furniturebits_texture.png"
+   ],
+   "group": "KayKit Furniture Bits 1.0",
+   "id": 87,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/mousepad_B.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/mousepad_B.bin",
+    "The Complete KayKit Collection v6.1/KayKit Furniture Bits 1.0/Assets/gltf/furniturebits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/plaque.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/plaque.bin",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/halloweenbits_texture.png"
+   ],
+   "group": "KayKit Halloween Bits 1.0",
+   "id": 88,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/plaque.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/plaque.bin",
+    "The Complete KayKit Collection v6.1/KayKit Halloween Bits 1.0/Assets/gltf/halloweenbits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_B_green.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_B_green.bin",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/holiday_bits_texture.png"
+   ],
+   "group": "KayKit Holiday Bits 1.0",
+   "id": 89,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_B_green.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/present_B_green.bin",
+    "The Complete KayKit Collection v6.1/KayKit Holiday Bits 1.0/Assets/gltf/holiday_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_shipyard_blue.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_shipyard_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/hexagons_medieval.png"
+   ],
+   "group": "KayKit Medieval Hexagon Pack 1.0.1",
+   "id": 90,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_shipyard_blue.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/building_shipyard_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Medieval Hexagon Pack 1.0.1/Assets/gltf/buildings/blue/hexagons_medieval.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/11 - May 2024 - Clown/assets/gltf/balloon_dog_blue.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/11 - May 2024 - Clown/assets/gltf/balloon_dog_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/11 - May 2024 - Clown/assets/gltf/clown_texture.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 4 (1.1)",
+   "id": 91,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/11 - May 2024 - Clown/assets/gltf/balloon_dog_blue.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/11 - May 2024 - Clown/assets/gltf/balloon_dog_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 4 (1.1)/11 - May 2024 - Clown/assets/gltf/clown_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/Hammer.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/Hammer.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/helpers_texture.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 5 (1.1)",
+   "id": 92,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/Hammer.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/Hammer.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 5 (1.1)/6 - December 2024 - Helpers/assets/gltf/helpers_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/12 - June 2026 - Farmers/assets/gltf/wheelbarrow_empty.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/12 - June 2026 - Farmers/assets/gltf/wheelbarrow_empty.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/12 - June 2026 - Farmers/assets/gltf/farmer_texture_A.png"
+   ],
+   "group": "KayKit Mystery Monthly Series 6 (1.1)",
+   "id": 93,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/12 - June 2026 - Farmers/assets/gltf/wheelbarrow_empty.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/12 - June 2026 - Farmers/assets/gltf/wheelbarrow_empty.bin",
+    "The Complete KayKit Collection v6.1/KayKit Mystery Monthly Series 6 (1.1)/12 - June 2026 - Farmers/assets/gltf/farmer_texture_A.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/floor_net_2x2x1_blue.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/floor_net_2x2x1_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platformer_texture.png"
+   ],
+   "group": "KayKit Platformer Pack 1.0",
+   "id": 94,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/floor_net_2x2x1_blue.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/floor_net_2x2x1_blue.bin",
+    "The Complete KayKit Collection v6.1/KayKit Platformer Pack 1.0/Assets/gltf/blue/platformer_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Workbench.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Workbench.bin",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/prototypebits_texture.png"
+   ],
+   "group": "KayKit Prototype Bits 1.1",
+   "id": 95,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Workbench.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/Workbench.bin",
+    "The Complete KayKit Collection v6.1/KayKit Prototype Bits 1.1/Assets/gltf/prototypebits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/pencil_A_long.gltf",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/pencil_A_long.bin",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/tools_bits_texture.png"
+   ],
+   "group": "KayKit RPG Tools Bits 1.0",
+   "id": 96,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/pencil_A_long.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/pencil_A_long.bin",
+    "The Complete KayKit Collection v6.1/KayKit RPG Tools Bits 1.0/Assets/gltf/tools_bits_texture.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/kitchencabinet_half_styleB.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/kitchencabinet_half_styleB.bin",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/restaurantbits_extra.png"
+   ],
+   "group": "KayKit Restaurant Bits 1.0",
+   "id": 97,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/kitchencabinet_half_styleB.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/kitchencabinet_half_styleB.bin",
+    "The Complete KayKit Collection v6.1/KayKit Restaurant Bits 1.0/Assets/gltf/restaurantbits_extra.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Staff.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Staff.bin",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/skeleton_texture_A.png"
+   ],
+   "group": "KayKit Skeletons 1.1",
+   "id": 98,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Staff.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/Skeleton_Staff.bin",
+    "The Complete KayKit Collection v6.1/KayKit Skeletons 1.1/assets/gltf/skeleton_texture_A.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/cargo_B.gltf",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/cargo_B.bin",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/spacebits_texture.png"
+   ],
+   "group": "KayKit Space Base Bits 1.0",
+   "id": 99,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kaykit",
+   "path": "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/cargo_B.gltf",
+   "skins": 0,
+   "stratum": "kaykit-static",
+   "textured": true,
+   "uris": [
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/cargo_B.bin",
+    "The Complete KayKit Collection v6.1/KayKit Space Base Bits 1.0/Assets/gltf/spacebits_texture.png"
+   ]
+  },
+  {
+   "animations": 27,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit",
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/character-f.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/Textures/texture-f.png"
+   ],
+   "group": "Blocky Characters",
+   "id": 100,
+   "images": 1,
+   "meshes": 6,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/character-f.glb",
+   "skins": 0,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/Textures/texture-f.png"
+   ]
+  },
+  {
+   "animations": 8,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/animal-penguin.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Cube Pets",
+   "id": 101,
+   "images": 1,
+   "meshes": 5,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/animal-penguin.glb",
+   "skins": 0,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 25,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arena/Models/GLB format/character-soldier.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arena/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Arena",
+   "id": 102,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arena/Models/GLB format/character-soldier.glb",
+   "skins": 2,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arena/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 32,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/character-male-a.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Characters",
+   "id": 103,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/character-male-a.glb",
+   "skins": 2,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 3,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/trap.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Dungeon",
+   "id": 104,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/trap.glb",
+   "skins": 0,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 27,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit",
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/character-r.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/Textures/texture-r.png"
+   ],
+   "group": "Blocky Characters",
+   "id": 105,
+   "images": 1,
+   "meshes": 6,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/character-r.glb",
+   "skins": 0,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/Textures/texture-r.png"
+   ]
+  },
+  {
+   "animations": 8,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/animal-hog.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Cube Pets",
+   "id": 106,
+   "images": 1,
+   "meshes": 5,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/animal-hog.glb",
+   "skins": 0,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 32,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/character-male-d.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Characters",
+   "id": 107,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/character-male-d.glb",
+   "skins": 2,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 3,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/gate.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Dungeon",
+   "id": 108,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/gate.glb",
+   "skins": 0,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 27,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/character-i.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/Textures/texture-i.png"
+   ],
+   "group": "Blocky Characters",
+   "id": 109,
+   "images": 1,
+   "meshes": 6,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/character-i.glb",
+   "skins": 0,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/Textures/texture-i.png"
+   ]
+  },
+  {
+   "animations": 8,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/animal-caterpillar.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Cube Pets",
+   "id": 110,
+   "images": 1,
+   "meshes": 5,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/animal-caterpillar.glb",
+   "skins": 0,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 32,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/character-male-c.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Characters",
+   "id": 111,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/character-male-c.glb",
+   "skins": 2,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Characters/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 32,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/character-human.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Dungeon",
+   "id": 112,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/character-human.glb",
+   "skins": 2,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Dungeon/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 27,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit",
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/character-o.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/Textures/texture-o.png"
+   ],
+   "group": "Blocky Characters",
+   "id": 113,
+   "images": 1,
+   "meshes": 6,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/character-o.glb",
+   "skins": 0,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blocky Characters/Models/GLB format/Textures/texture-o.png"
+   ]
+  },
+  {
+   "animations": 8,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/animal-polar.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Cube Pets",
+   "id": 114,
+   "images": 1,
+   "meshes": 5,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/animal-polar.glb",
+   "skins": 0,
+   "stratum": "kenney-animated",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Cube Pets/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/cactus_short.gltf",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/cactus_short.bin"
+   ],
+   "group": "Nature Kit (Classic)",
+   "id": 115,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/cactus_short.gltf",
+   "skins": 0,
+   "stratum": "kenney-nature-classic",
+   "textured": false,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/cactus_short.bin"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/rock_small4.gltf",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/rock_small4.bin"
+   ],
+   "group": "Nature Kit (Classic)",
+   "id": 116,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/rock_small4.gltf",
+   "skins": 0,
+   "stratum": "kenney-nature-classic",
+   "textured": false,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/rock_small4.bin"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/stone_small5.gltf",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/stone_small5.bin"
+   ],
+   "group": "Nature Kit (Classic)",
+   "id": 117,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/stone_small5.gltf",
+   "skins": 0,
+   "stratum": "kenney-nature-classic",
+   "textured": false,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/stone_small5.bin"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/ground_dirtRiverEntrance.gltf",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/ground_dirtRiverEntrance.bin"
+   ],
+   "group": "Nature Kit (Classic)",
+   "id": 118,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/ground_dirtRiverEntrance.gltf",
+   "skins": 0,
+   "stratum": "kenney-nature-classic",
+   "textured": false,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/ground_dirtRiverEntrance.bin"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/stone_small7.gltf",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/stone_small7.bin"
+   ],
+   "group": "Nature Kit (Classic)",
+   "id": 119,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/stone_small7.gltf",
+   "skins": 0,
+   "stratum": "kenney-nature-classic",
+   "textured": false,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit (Classic)/Models/glTF format/stone_small7.bin"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blaster Kit/Models/GLB format/scope-small.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blaster Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Blaster Kit",
+   "id": 120,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Blaster Kit/Models/GLB format/scope-small.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blaster Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Brick Kit/Models/GLB format/square-hq-plate-2x4.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Brick Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Brick Kit",
+   "id": 121,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Brick Kit/Models/GLB format/square-hq-plate-2x4.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Brick Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Building Kit/Models/GLB format/gutter-vertical-short.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Building Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Building Kit",
+   "id": 122,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Building Kit/Models/GLB format/gutter-vertical-short.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Building Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Car Kit/Models/GLB format/debris-spoiler-b.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Car Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Car Kit",
+   "id": 123,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Car Kit/Models/GLB format/debris-spoiler-b.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Car Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Castle Kit/Models/GLB format/wall-narrow-corner.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Castle Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Castle Kit",
+   "id": 124,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Castle Kit/Models/GLB format/wall-narrow-corner.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Castle Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Commercial/Models/GLB format/low-detail-building-d.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Commercial/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "City Kit - Commercial",
+   "id": 125,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Commercial/Models/GLB format/low-detail-building-d.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Commercial/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Industrial/Models/GLB format/chimney-medium.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Industrial/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "City Kit - Industrial",
+   "id": 126,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Industrial/Models/GLB format/chimney-medium.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Industrial/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Roads/Models/GLB format/road-slant-high.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Roads/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "City Kit - Roads",
+   "id": 127,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Roads/Models/GLB format/road-slant-high.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Roads/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Suburban/Models/GLB format/building-type-f.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Suburban/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "City Kit - Suburban",
+   "id": 128,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Suburban/Models/GLB format/building-type-f.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Suburban/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Coaster Kit/Models/GLB format/coaster-hanging-straight-hill-complete-half.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Coaster Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Coaster Kit",
+   "id": 129,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Coaster Kit/Models/GLB format/coaster-hanging-straight-hill-complete-half.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Coaster Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Factory Kit/Models/GLB format/screen-panel-wide.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Factory Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Factory Kit",
+   "id": 130,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Factory Kit/Models/GLB format/screen-panel-wide.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Factory Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Fantasy Town Kit/Models/GLB format/rock-large.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Fantasy Town Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Fantasy Town Kit",
+   "id": 131,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Fantasy Town Kit/Models/GLB format/rock-large.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Fantasy Town Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Food Kit/Models/GLB format/soda-can-crushed.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Food Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Food Kit",
+   "id": 132,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Food Kit/Models/GLB format/soda-can-crushed.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Food Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Furniture Kit/Models/GLTF format/loungeDesignSofa.glb"
+   ],
+   "group": "Furniture Kit",
+   "id": 133,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Furniture Kit/Models/GLTF format/loungeDesignSofa.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Graveyard Kit/Models/GLB format/shovel.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Graveyard Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Graveyard Kit",
+   "id": 134,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Graveyard Kit/Models/GLB format/shovel.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Graveyard Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Hexagon Kit/Models/GLB format/building-mine.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Hexagon Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Hexagon Kit",
+   "id": 135,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Hexagon Kit/Models/GLB format/building-mine.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Hexagon Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Holiday Kit/Models/GLB format/present-a-rectangle.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Holiday Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Holiday Kit",
+   "id": 136,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Holiday Kit/Models/GLB format/present-a-rectangle.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Holiday Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Marble Kit/Models/GLB format/slant-solid-long-a.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Marble Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Marble Kit",
+   "id": 137,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Marble Kit/Models/GLB format/slant-solid-long-a.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Marble Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arcade/Models/GLB format/air-hockey.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arcade/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Arcade",
+   "id": 138,
+   "images": 1,
+   "meshes": 4,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arcade/Models/GLB format/air-hockey.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arcade/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Market/Models/GLB format/freezer.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Market/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Market",
+   "id": 139,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Market/Models/GLB format/freezer.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Market/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Skate/Models/GLB format/rail-slope.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Skate/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Skate",
+   "id": 140,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Skate/Models/GLB format/rail-slope.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Skate/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Minigolf Kit/Models/GLB format/spline-default-straight-skew-right-side.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Minigolf Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Minigolf Kit",
+   "id": 141,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Minigolf Kit/Models/GLB format/spline-default-straight-skew-right-side.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Minigolf Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Buildings/Models/GLB format/window-brown-round-top.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Buildings/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Modular Buildings",
+   "id": 142,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Buildings/Models/GLB format/window-brown-round-top.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Buildings/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Dungeon Kit/Models/GLB format/template-floor-layer-hole.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Dungeon Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Modular Dungeon Kit",
+   "id": 143,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Dungeon Kit/Models/GLB format/template-floor-layer-hole.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Dungeon Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Space Kit/Models/GLB format/room-large-variation.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Space Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Modular Space Kit",
+   "id": 144,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Space Kit/Models/GLB format/room-large-variation.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Space Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit/Models/GLTF format/cliff_waterfall_stone.glb"
+   ],
+   "group": "Nature Kit",
+   "id": 145,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit/Models/GLTF format/cliff_waterfall_stone.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Pirate Kit/Models/GLB format/palm-detailed-bend.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Pirate Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Pirate Kit",
+   "id": 146,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Pirate Kit/Models/GLB format/palm-detailed-bend.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Pirate Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Platformer Kit/Models/GLB format/rocks.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Platformer Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Platformer Kit",
+   "id": 147,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Platformer Kit/Models/GLB format/rocks.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Platformer Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Prototype Kit/Models/GLB format/shape-hexagon-half.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Prototype Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Prototype Kit",
+   "id": 148,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Prototype Kit/Models/GLB format/shape-hexagon-half.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Prototype Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Racing Kit/Models/GLTF format/grandStand.glb"
+   ],
+   "group": "Racing Kit",
+   "id": 149,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Racing Kit/Models/GLTF format/grandStand.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit",
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Fantasy Kit/Models/GLB format/wall-gate-half.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Fantasy Kit/Models/GLB format/Textures/cobblestone.png",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Fantasy Kit/Models/GLB format/Textures/cobblestoneAlternative.png"
+   ],
+   "group": "Retro Fantasy Kit",
+   "id": 150,
+   "images": 2,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Fantasy Kit/Models/GLB format/wall-gate-half.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Fantasy Kit/Models/GLB format/Textures/cobblestone.png",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Fantasy Kit/Models/GLB format/Textures/cobblestoneAlternative.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit",
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/wall-a-detail.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/Textures/concrete.png",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/Textures/wall_lines.png"
+   ],
+   "group": "Retro Urban Kit",
+   "id": 151,
+   "images": 2,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/wall-a-detail.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/Textures/concrete.png",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/Textures/wall_lines.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Road Pack/Models/GLTF format/tile004.glb"
+   ],
+   "group": "Road Pack",
+   "id": 152,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Road Pack/Models/GLTF format/tile004.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Kit/Models/GLTF format/corridor_end.glb"
+   ],
+   "group": "Space Kit",
+   "id": 153,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Kit/Models/GLTF format/corridor_end.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Station Kit/Models/GLB format/chair-armrest.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Station Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Space Station Kit",
+   "id": 154,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Station Kit/Models/GLB format/chair-armrest.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Station Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Survival Kit/Models/GLB format/workbench-anvil.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Survival Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Survival Kit",
+   "id": 155,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Survival Kit/Models/GLB format/workbench-anvil.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Survival Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense (Classic)/Models/GLTF format/tile_099.glb"
+   ],
+   "group": "Tower Defense (Classic)",
+   "id": 156,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense (Classic)/Models/GLTF format/tile_099.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense Kit/Models/GLB format/tile-river-corner.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Tower Defense Kit",
+   "id": 157,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense Kit/Models/GLB format/tile-river-corner.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Toy Car Kit/Models/GLB format/smoke.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Toy Car Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Toy Car Kit",
+   "id": 158,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Toy Car Kit/Models/GLB format/smoke.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Toy Car Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Train Kit/Models/GLB format/railroad-damaged-corner-large.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Train Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Train Kit",
+   "id": 159,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Train Kit/Models/GLB format/railroad-damaged-corner-large.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Train Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Watercraft Pack/Models/GLB format/boat-sail-a.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Watercraft Pack/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Watercraft Pack",
+   "id": 160,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Watercraft Pack/Models/GLB format/boat-sail-a.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Watercraft Pack/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Weapon Pack/Models/GLTF format/knifeRound_sharp.glb"
+   ],
+   "group": "Weapon Pack",
+   "id": 161,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Weapon Pack/Models/GLTF format/knifeRound_sharp.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blaster Kit/Models/GLB format/blaster-m.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blaster Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Blaster Kit",
+   "id": 162,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Blaster Kit/Models/GLB format/blaster-m.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Blaster Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Brick Kit/Models/GLB format/bevel-hq-plate-1x1-round.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Brick Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Brick Kit",
+   "id": 163,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Brick Kit/Models/GLB format/bevel-hq-plate-1x1-round.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Brick Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Building Kit/Models/GLB format/barricade-window-a.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Building Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Building Kit",
+   "id": 164,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Building Kit/Models/GLB format/barricade-window-a.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Building Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Car Kit/Models/GLB format/debris-drivetrain.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Car Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Car Kit",
+   "id": 165,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Car Kit/Models/GLB format/debris-drivetrain.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Car Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Castle Kit/Models/GLB format/flag-wide.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Castle Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Castle Kit",
+   "id": 166,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Castle Kit/Models/GLB format/flag-wide.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Castle Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Commercial/Models/GLB format/building-g.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Commercial/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "City Kit - Commercial",
+   "id": 167,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Commercial/Models/GLB format/building-g.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Commercial/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Industrial/Models/GLB format/building-d.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Industrial/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "City Kit - Industrial",
+   "id": 168,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Industrial/Models/GLB format/building-d.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Industrial/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Roads/Models/GLB format/bridge-pillar.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Roads/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "City Kit - Roads",
+   "id": 169,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Roads/Models/GLB format/bridge-pillar.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Roads/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Suburban/Models/GLB format/building-type-s.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Suburban/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "City Kit - Suburban",
+   "id": 170,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Suburban/Models/GLB format/building-type-s.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/City Kit - Suburban/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Coaster Kit/Models/GLB format/coaster-steel-straight-hill-beginning.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Coaster Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Coaster Kit",
+   "id": 171,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Coaster Kit/Models/GLB format/coaster-steel-straight-hill-beginning.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Coaster Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Factory Kit/Models/GLB format/conveyor-bars.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Factory Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Factory Kit",
+   "id": 172,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Factory Kit/Models/GLB format/conveyor-bars.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Factory Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Fantasy Town Kit/Models/GLB format/wall-wood-arch-top.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Fantasy Town Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Fantasy Town Kit",
+   "id": 173,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Fantasy Town Kit/Models/GLB format/wall-wood-arch-top.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Fantasy Town Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Food Kit/Models/GLB format/tomato-slice.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Food Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Food Kit",
+   "id": 174,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Food Kit/Models/GLB format/tomato-slice.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Food Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Furniture Kit/Models/GLTF format/bookcaseClosed.glb"
+   ],
+   "group": "Furniture Kit",
+   "id": 175,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Furniture Kit/Models/GLTF format/bookcaseClosed.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Graveyard Kit/Models/GLB format/road.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Graveyard Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Graveyard Kit",
+   "id": 176,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Graveyard Kit/Models/GLB format/road.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Graveyard Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Hexagon Kit/Models/GLB format/path-start.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Hexagon Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Hexagon Kit",
+   "id": 177,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Hexagon Kit/Models/GLB format/path-start.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Hexagon Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Holiday Kit/Models/GLB format/cabin-window-large.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Holiday Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Holiday Kit",
+   "id": 178,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Holiday Kit/Models/GLB format/cabin-window-large.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Holiday Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Marble Kit/Models/GLB format/fan-two.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Marble Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Marble Kit",
+   "id": 179,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Marble Kit/Models/GLB format/fan-two.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Marble Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arcade/Models/GLB format/prizes.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arcade/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Arcade",
+   "id": 180,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arcade/Models/GLB format/prizes.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Arcade/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Market/Models/GLB format/display-fruit.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Market/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Market",
+   "id": 181,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Market/Models/GLB format/display-fruit.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Market/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Skate/Models/GLB format/pallet.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Skate/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Mini Skate",
+   "id": 182,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Skate/Models/GLB format/pallet.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Mini Skate/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Minigolf Kit/Models/GLB format/ramp-large-side.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Minigolf Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Minigolf Kit",
+   "id": 183,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Minigolf Kit/Models/GLB format/ramp-large-side.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Minigolf Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Buildings/Models/GLB format/building-door-window-narrow.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Buildings/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Modular Buildings",
+   "id": 184,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Buildings/Models/GLB format/building-door-window-narrow.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Buildings/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Dungeon Kit/Models/GLB format/corridor-wide.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Dungeon Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Modular Dungeon Kit",
+   "id": 185,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Dungeon Kit/Models/GLB format/corridor-wide.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Dungeon Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Space Kit/Models/GLB format/template-wall-corner.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Space Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Modular Space Kit",
+   "id": 186,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Space Kit/Models/GLB format/template-wall-corner.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Modular Space Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit/Models/GLTF format/tree_pineTallA_detailed.glb"
+   ],
+   "group": "Nature Kit",
+   "id": 187,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit/Models/GLTF format/tree_pineTallA_detailed.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Pirate Kit/Models/GLB format/tower-roof.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Pirate Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Pirate Kit",
+   "id": 188,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Pirate Kit/Models/GLB format/tower-roof.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Pirate Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Platformer Kit/Models/GLB format/block-grass-overhang-large-slope.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Platformer Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Platformer Kit",
+   "id": 189,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Platformer Kit/Models/GLB format/block-grass-overhang-large-slope.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Platformer Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Prototype Kit/Models/GLB format/shape-hollow-hexagon-half.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Prototype Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Prototype Kit",
+   "id": 190,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Prototype Kit/Models/GLB format/shape-hollow-hexagon-half.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Prototype Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Racing Kit/Models/GLTF format/billboard.glb"
+   ],
+   "group": "Racing Kit",
+   "id": 191,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Racing Kit/Models/GLTF format/billboard.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit",
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Fantasy Kit/Models/GLB format/detail-barrel.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Fantasy Kit/Models/GLB format/Textures/barrel.png"
+   ],
+   "group": "Retro Fantasy Kit",
+   "id": 192,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Fantasy Kit/Models/GLB format/detail-barrel.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Fantasy Kit/Models/GLB format/Textures/barrel.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit",
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/window-small-type-a.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/Textures/windows.png",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/Textures/metal.png"
+   ],
+   "group": "Retro Urban Kit",
+   "id": 193,
+   "images": 2,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/window-small-type-a.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/Textures/windows.png",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Retro Urban Kit/Models/GLB format/Textures/metal.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Road Pack/Models/GLTF format/tile247.glb"
+   ],
+   "group": "Road Pack",
+   "id": 194,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Road Pack/Models/GLTF format/tile247.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Kit/Models/GLTF format/rock_largeA.glb"
+   ],
+   "group": "Space Kit",
+   "id": 195,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Kit/Models/GLTF format/rock_largeA.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Station Kit/Models/GLB format/computer-system.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Station Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Space Station Kit",
+   "id": 196,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Station Kit/Models/GLB format/computer-system.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Space Station Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Survival Kit/Models/GLB format/fence-doorway.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Survival Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Survival Kit",
+   "id": 197,
+   "images": 1,
+   "meshes": 2,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Survival Kit/Models/GLB format/fence-doorway.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Survival Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_materials_unlit"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense (Classic)/Models/GLTF format/tile_022.glb"
+   ],
+   "group": "Tower Defense (Classic)",
+   "id": 198,
+   "images": 0,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense (Classic)/Models/GLTF format/tile_022.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": false,
+   "uris": []
+  },
+  {
+   "animations": 0,
+   "bad_uris": [],
+   "extensionsUsed": [
+    "KHR_texture_transform"
+   ],
+   "files": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense Kit/Models/GLB format/tile-river-transition.glb",
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense Kit/Models/GLB format/Textures/colormap.png"
+   ],
+   "group": "Tower Defense Kit",
+   "id": 199,
+   "images": 1,
+   "meshes": 1,
+   "pack": "kenney",
+   "path": "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense Kit/Models/GLB format/tile-river-transition.glb",
+   "skins": 0,
+   "stratum": "kenney-static",
+   "textured": true,
+   "uris": [
+    "Kenney Game Assets All-in-1 3.5.0/3D assets/Tower Defense Kit/Models/GLB format/Textures/colormap.png"
+   ]
+  }
+ ],
+ "strata": {
+  "kaykit-rigged": 20,
+  "kaykit-static": 80,
+  "kenney-animated": 15,
+  "kenney-nature-classic": 5,
+  "kenney-static": 80
+ },
+ "total": 200
+}

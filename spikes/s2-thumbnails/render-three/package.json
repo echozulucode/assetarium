@@ -1,0 +1,11 @@
+{
+  "name": "s2-render-three",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WP-S2 spike: B-emu, three.js GLTFLoader in headless Chrome on SwiftShader",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.63.0",
+    "three": "0.187.0"
+  }
+}

@@ -1,0 +1,140 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>s2 B-emu</title>
+<script type="importmap">
+{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const SS = 2, OUT = 256, N = OUT * SS;
+const canvas = document.createElement('canvas');
+canvas.width = N; canvas.height = N;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, preserveDrawingBuffer: true, powerPreference: 'low-power' });
+renderer.setPixelRatio(1);
+renderer.setSize(N, N, false);
+renderer.setClearColor(0x000000, 0);
+const gl = renderer.getContext();
+const info = { renderer: gl.getParameter(gl.RENDERER), version: gl.getParameter(gl.VERSION), three: THREE.REVISION };
+const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+if (dbg) info.unmasked = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
+const px = new Uint8Array(N * N * 4);
+const lambertCache = new Map();
+
+function toLambert(m) {
+  if (m.isMeshBasicMaterial) return m;           // KHR_materials_unlit
+  let r = lambertCache.get(m);
+  if (!r) {
+    r = new THREE.MeshLambertMaterial({ color: m.color, map: m.map, vertexColors: m.vertexColors, side: m.side,
+      transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, flatShading: m.flatShading });
+    lambertCache.set(m, r);
+  }
+  return r;
+}
+
+function fitCamera(box) { // fallback only; normally the camera comes from A'
+  const c = box.getCenter(new THREE.Vector3());
+  const yaw = Math.PI / 4, pitch = Math.PI / 6;
+  const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+  const fwd = dir.clone().negate();
+  const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+  const up = new THREE.Vector3().crossVectors(right, fwd);
+  const th = Math.tan(THREE.MathUtils.degToRad(15));
+  let need = 0;
+  for (let i = 0; i < 8; i++) {
+    const p = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(c);
+    need = Math.max(need, -p.dot(fwd) + 1.08 * Math.max(Math.abs(p.dot(right)), Math.abs(p.dot(up))) / th);
+  }
+  const rad = 0.5 * box.getSize(new THREE.Vector3()).length();
+  const eye = c.clone().addScaledVector(dir, need);
+  return { eye: eye.toArray(), target: c.toArray(), fov_deg: 30, near: Math.max(need - rad * 1.2, need * 0.01, 1e-4), far: need + rad * 1.2 };
+}
+
+async function blobTo(b) { const ab = await b.arrayBuffer(); const u = new Uint8Array(ab); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+
+window.getInfo = () => info;
+
+// args: { path, files:[rel...], cam|null, iters, discard, wantPng }
+window.runModel = async (a) => {
+  // prefetch all files into RAM (not timed)
+  const blobs = new Map();
+  for (const f of a.files) {
+    const url = new URL('/files/' + f.split('/').map(encodeURIComponent).join('/'), location.href).href;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('fetch ' + f + ' ' + r.status);
+    blobs.set(url, await r.blob());
+  }
+  const mainUrl = new URL('/files/' + a.path.split('/').map(encodeURIComponent).join('/'), location.href).href;
+  const mainBuf = await blobs.get(mainUrl).arrayBuffer();
+  const base = mainUrl.substring(0, mainUrl.lastIndexOf('/') + 1);
+  const objUrls = new Map();
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier((u) => {
+    if (blobs.has(u)) { if (!objUrls.has(u)) objUrls.set(u, URL.createObjectURL(blobs.get(u))); return objUrls.get(u); }
+    return u;
+  });
+  const out = { times: [], status: 'ok' };
+  let last = null;
+  for (let it = 0; it < a.discard + a.iters; it++) {
+    const loader = new GLTFLoader(manager);
+    const t0 = performance.now();
+    let gltf;
+    try { gltf = await loader.parseAsync(mainBuf.slice(0), base); } catch (e) { return { status: 'placeholder', reason: 'parse: ' + (e.message || e) }; }
+    const t1 = performance.now();
+    const scene = new THREE.Scene();
+    const root = gltf.scene || gltf.scenes[0];
+    let tris = 0, meshes = 0;
+    root.traverse((o) => {
+      if (o.isMesh) {
+        meshes++;
+        o.material = Array.isArray(o.material) ? o.material.map(toLambert) : toLambert(o.material);
+        const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+        o.frustumCulled = false;
+      }
+    });
+    if (!meshes) return { status: 'placeholder', reason: 'no meshes' };
+    scene.add(root);
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root, true);
+    if (!isFinite(box.min.x) || !isFinite(box.max.x)) return { status: 'placeholder', reason: 'non-finite bounds' };
+    const cam = a.cam || fitCamera(box);
+    const camera = new THREE.PerspectiveCamera(cam.fov_deg, 1, cam.near, cam.far);
+    camera.position.fromArray(cam.eye); camera.up.set(0, 1, 0); camera.lookAt(new THREE.Vector3().fromArray(cam.target));
+    camera.updateMatrixWorld(true);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.35 * Math.PI));
+    const dl = new THREE.DirectionalLight(0xffffff, 0.65 * Math.PI);
+    dl.position.set(-0.4, 0.8, 0.45); scene.add(dl); scene.add(dl.target);
+    renderer.clear();
+    renderer.render(scene, camera);
+    gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    // 2x2 alpha-weighted downsample, flip Y
+    const o8 = new Uint8ClampedArray(OUT * OUT * 4);
+    for (let y = 0; y < OUT; y++) for (let x = 0; x < OUT; x++) {
+      let r = 0, g = 0, b = 0, al = 0;
+      for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
+        const i = (((N - 1 - (y * SS + sy)) * N) + x * SS + sx) * 4; const w = px[i + 3];
+        r += px[i] * w; g += px[i + 1] * w; b += px[i + 2] * w; al += w;
+      }
+      const o = (y * OUT + x) * 4;
+      if (al > 0) { o8[o] = r / al; o8[o + 1] = g / al; o8[o + 2] = b / al; o8[o + 3] = al / (SS * SS); }
+    }
+    const t2 = performance.now();
+    const oc = new OffscreenCanvas(OUT, OUT); const cx = oc.getContext('2d');
+    cx.putImageData(new ImageData(o8, OUT, OUT), 0, 0);
+    const bp = await oc.convertToBlob({ type: 'image/png' }); const t3 = performance.now();
+    const bl = await oc.convertToBlob({ type: 'image/webp', quality: 1.0 }); const t4 = performance.now();
+    const bq = await oc.convertToBlob({ type: 'image/webp', quality: 0.8 }); const t5 = performance.now();
+    if (it >= a.discard) out.times.push({ parse: t1 - t0, render: t2 - t1, png: t3 - t2, wll: t4 - t3, wq: t5 - t4 });
+    out.tris = tris; out.png_b = bp.size; out.wll_b = bl.size; out.wq_b = bq.size;
+    out.aabb_min = box.min.toArray(); out.aabb_max = box.max.toArray(); out.cam = cam;
+    if (it === a.discard + a.iters - 1 && a.wantPng) out.png = await blobTo(bp);
+    // dispose (not timed)
+    root.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); }); } });
+    lambertCache.clear();
+  }
+  for (const u of objUrls.values()) URL.revokeObjectURL(u);
+  return out;
+};
+window.__ready = true;
+</script>
