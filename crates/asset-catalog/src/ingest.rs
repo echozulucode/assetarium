@@ -24,7 +24,7 @@ use asset_core::group::{self, GroupFile};
 use asset_core::id::IdMinter;
 use asset_core::index::{build, schema, sync};
 use asset_core::ledger::write::{
-    commit_release, committed_release, first_mint, manifest_path, FirstMintInput,
+    commit_release, committed_release, first_mint, manifest_path, pending_manifests, FirstMintInput,
 };
 use asset_core::lock::{atomic_write, hash_file, CatalogLock};
 use asset_core::manifest::Manifest;
@@ -38,7 +38,7 @@ use asset_core::{CoreError, RelPath};
 
 use crate::config::Config;
 use crate::dto::{PackAddResult, PackLocateResult};
-use crate::reader::map_core;
+use crate::reader::{map_core, map_data};
 use crate::CatalogError;
 
 pub const ENV_TEST_SEED: &str = "ASSETARIUM_TEST_SEED";
@@ -51,6 +51,10 @@ pub const LOCATE_SAMPLE: usize = 64;
 const WARN_CAP: usize = 10;
 
 const CATALOG_GITIGNORE: &str = ".assetarium.lock\n*.bak\n.*.tmp\n";
+
+/// Written next to the catalog `.gitignore` when absent (L2): ledgers and manifests are
+/// byte-exact NDJSON that git must never convert; authored YAML is LF everywhere.
+const CATALOG_GITATTRIBUTES: &str = "*.ndjson -text\n*.yaml text eol=lf\n";
 
 /// Flags of `pack add <pack> --from DIR --version V ...` (§9).
 #[derive(Clone, Debug)]
@@ -159,23 +163,35 @@ fn refuse_catalog_in_roots(
     Ok(())
 }
 
-fn has_manifest_or_ledger(pack_dir: &Path) -> Result<bool, CatalogError> {
+/// What the catalog already holds for a pack, for `pack add`.
+enum PackState {
+    /// Nothing: a first add.
+    Fresh,
+    /// A ledger exists: the release is committed (the ledger header is the commit point, §4.4).
+    Committed,
+    /// Manifests but no ledger: an interrupted first add. Each entry is (version, seq, path).
+    Pending(Vec<(ReleaseVersion, u64, PathBuf)>),
+}
+
+fn pack_state(pack_dir: &Path) -> Result<PackState, CatalogError> {
     if pack_dir.join(build::LEDGER_NAME).exists() {
-        return Ok(true);
+        return Ok(PackState::Committed);
     }
-    match fs::read_dir(pack_dir.join("releases")) {
-        Ok(rd) => {
-            for e in rd {
-                let name = e?.file_name();
-                if name.to_string_lossy().ends_with(build::MANIFEST_SUFFIX) {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e.into()),
-    }
+    let pending = pending_manifests(pack_dir, None).map_err(map_data)?;
+    Ok(if pending.is_empty() {
+        PackState::Fresh
+    } else {
+        PackState::Pending(pending)
+    })
+}
+
+/// Compare a pending manifest with the one the folder produces now, ignoring `created` (M1).
+fn same_manifest_ignoring_created(pending: &Manifest, now: &Manifest) -> bool {
+    let mut a = pending.clone();
+    a.header.created = String::new();
+    let mut b = now.clone();
+    b.header.created = String::new();
+    a == b
 }
 
 /// Apply the flags to the pack's `PackYaml`. A flag that contradicts an authored value is a usage
@@ -296,11 +312,11 @@ fn scan_warnings(scan: &ScanResult, groups: &group::GroupResult) -> Vec<String> 
 fn issued_in_catalog(catalog: &Path) -> Result<(BTreeSet<String>, BTreeSet<String>), CatalogError> {
     let mut ids = BTreeSet::new();
     let mut handles = BTreeSet::new();
-    for slug in build::list_pack_slugs(catalog).map_err(map_core)? {
+    for slug in build::list_pack_slugs(catalog).map_err(map_data)? {
         let path = build::packs_dir(catalog)
             .join(&slug)
             .join(build::LEDGER_NAME);
-        if let Some(l) = asset_core::ledger::Ledger::read_snapshot_opt(&path).map_err(map_core)? {
+        if let Some(l) = asset_core::ledger::Ledger::read_snapshot_opt(&path).map_err(map_data)? {
             for e in l.ledger.entries {
                 ids.insert(e.id.to_string());
                 handles.insert(e.handle.to_string());
@@ -309,6 +325,32 @@ fn issued_in_catalog(catalog: &Path) -> Result<(BTreeSet<String>, BTreeSet<Strin
         }
     }
     Ok((ids, handles))
+}
+
+/// M2: refuse to commit when grouping could not read a reference-bearing file (exit 5).
+fn refuse_incomplete_grouping(
+    report: &group::GroupReport,
+    read_failed: &[String],
+) -> Result<(), CatalogError> {
+    if report.read_errors == 0 {
+        return Ok(());
+    }
+    Err(CatalogError::Denied(format!(
+        "{} reference-bearing file(s) could not be read, so the grouping would be incomplete and \
+         no release is committed: {}{}; fix the folder and run `pack add` again",
+        report.read_errors,
+        read_failed
+            .iter()
+            .take(WARN_CAP)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("; "),
+        if read_failed.len() > WARN_CAP {
+            "; ..."
+        } else {
+            ""
+        }
+    )))
 }
 
 /// First ingest of a pack (§9 `pack add`, folder form).
@@ -348,13 +390,18 @@ pub fn pack_add_with(
 
     let lock = CatalogLock::acquire_default(&catalog).map_err(map_core)?;
     let pack_dir = build::packs_dir(&catalog).join(req.pack.as_str());
-    if has_manifest_or_ledger(&pack_dir)? {
-        return Err(CatalogError::Denied(format!(
-            "pack {} already has a manifest or ledger in the catalog; use `pack update` for a new release \
-             (an interrupted first add leaves a pending manifest: remove packs/{}/releases to retry)",
-            req.pack, req.pack
-        )));
-    }
+    let pending = match pack_state(&pack_dir)? {
+        PackState::Fresh => Vec::new(),
+        PackState::Committed => {
+            return Err(CatalogError::Denied(format!(
+                "pack {pack} is already added to this catalog. To point this machine at its folder use \
+                 `pack locate {pack} DIR`; to refresh the index or check for drift use `scan {pack}`; \
+                 for a new release use `pack update`",
+                pack = req.pack
+            )));
+        }
+        PackState::Pending(p) => p,
+    };
 
     // pack.yaml: honour an authored one, else build it from the flags.
     let yaml_path = PackYaml::path_in(&catalog, &req.pack);
@@ -419,13 +466,17 @@ pub fn pack_add_with(
     let roots = Roots::from_map([(req.pack.clone(), from.clone())]);
     let mut cached: Vec<(BlobHash, RefsResult)> = Vec::new();
     let mut changed_during: Vec<String> = Vec::new();
+    let mut read_failed: Vec<String> = Vec::new();
     let groups = group::group_with_refs(&files, &subpacks, &rules, &mut |f: &GroupFile| {
         let resolved = paths::resolve(&roots, &req.pack, &f.path)
             .map_err(|e| io::Error::other(e.to_string()))?;
         let mut buf = Vec::new();
-        fs::File::open(&resolved.path)?
-            .take(refs::MAX_BYTES as u64 + 1)
-            .read_to_end(&mut buf)?;
+        if let Err(e) = fs::File::open(&resolved.path)
+            .and_then(|f| f.take(refs::MAX_BYTES as u64 + 1).read_to_end(&mut buf))
+        {
+            read_failed.push(format!("{} ({e})", f.path));
+            return Err(e);
+        }
         if buf.len() <= refs::MAX_BYTES {
             if let Some(ContentHash::B3(h)) = f.hash {
                 if BlobHash::of(&buf) != h {
@@ -451,6 +502,41 @@ pub fn pack_add_with(
                 .join(", ")
         )));
     }
+    // M2: a transient read error drops a file's references and would change the grouping, so the
+    // release is not committed. Deterministic rejections (`refs_rejected`) stay warnings.
+    refuse_incomplete_grouping(&groups.report, &read_failed)?;
+    // Resume of an interrupted first add (issue 9): the pending manifest is kept only when the
+    // folder still produces the same release; its bytes (and `created`) are then reused.
+    let mut resume_bytes: Option<Vec<u8>> = None;
+    if !pending.is_empty() {
+        let mismatch = |why: String| {
+            CatalogError::Denied(format!(
+                "pack {pack} has a pending manifest from an interrupted `pack add` (no release is \
+                 committed) and {why}. Restore the folder as it was, or remove \
+                 packs/{pack}/releases from the catalog and add again",
+                pack = req.pack
+            ))
+        };
+        let [(v, seq, path)] = pending.as_slice() else {
+            return Err(mismatch(format!(
+                "there are {} pending manifests instead of one",
+                pending.len()
+            )));
+        };
+        if *seq != 1 || *v != req.version {
+            return Err(mismatch(format!(
+                "it is for release {v} (seq {seq}), not {} (seq 1)",
+                req.version
+            )));
+        }
+        let old = Manifest::read(path).map_err(map_data)?;
+        if !same_manifest_ignoring_created(&old, &manifest) {
+            return Err(mismatch(
+                "the folder no longer matches it (files were added, removed or changed)".to_owned(),
+            ));
+        }
+        resume_bytes = Some(fs::read(path)?);
+    }
     // The cache must hold the references before the index is built from the catalog.
     {
         let conn = schema::open_cache(&cfg.cache).map_err(map_core)?;
@@ -472,10 +558,17 @@ pub fn pack_add_with(
     })
     .map_err(map_core)?;
 
-    // Writes: .gitignore, pack.yaml, manifest + ledger (the commit point), root, index.
-    let gi = catalog.join(".gitignore");
-    if !gi.exists() {
-        atomic_write(&gi, CATALOG_GITIGNORE.as_bytes()).map_err(map_core)?;
+    // Writes: .gitignore, .gitattributes, pack.yaml, manifest + ledger (the commit point), root,
+    // index. Before the commit a failure is an error and a retry resumes; after it the pack is
+    // added, so later failures are warnings (H1).
+    for (name, body) in [
+        (".gitignore", CATALOG_GITIGNORE),
+        (".gitattributes", CATALOG_GITATTRIBUTES),
+    ] {
+        let f = catalog.join(name);
+        if !f.exists() {
+            atomic_write(&f, body.as_bytes()).map_err(map_core)?;
+        }
     }
     if !existed {
         py.create(&yaml_path).map_err(map_core)?;
@@ -486,20 +579,34 @@ pub fn pack_add_with(
         })
         .map_err(map_core)?;
     }
-    let bytes = manifest.to_bytes(clock).map_err(map_core)?;
+    let bytes = match resume_bytes {
+        Some(b) => b,
+        None => manifest.to_bytes(clock).map_err(map_core)?,
+    };
     commit_release(&pack_dir, &bytes, None, &ledger, &lock).map_err(map_core)?;
-    paths::set_root(
-        &cfg.roots,
-        &req.pack,
-        Path::new(&paths::display_path(&from)),
-    )
-    .map_err(map_core)?;
     drop(lock);
-    let rep = sync::sync(&catalog, &cfg.index).map_err(map_core)?;
-    if let Some((slug, msg)) = rep.errors.iter().find(|(s, _)| s == req.pack.as_str()) {
-        return Err(CatalogError::Core(CoreError::Other(format!(
-            "pack {slug} was written but the index could not read it: {msg}"
-        ))));
+
+    let mut warnings = scan_warnings(&scanned, &groups);
+    let pack = &req.pack;
+    if let Err(e) = paths::set_root(&cfg.roots, pack, Path::new(&paths::display_path(&from))) {
+        warnings.push(format!(
+            "root_not_recorded: pack {pack} is committed but this machine's root could not be written ({e}); \
+             run `pack locate {pack} DIR`"
+        ));
+    }
+    match sync::sync(&catalog, &cfg.index) {
+        Ok(rep) => {
+            if let Some((slug, msg)) = rep.errors.iter().find(|(s, _)| s == pack.as_str()) {
+                warnings.push(format!(
+                    "index_not_updated: pack {slug} is committed but the index could not read it ({msg}); \
+                     run `scan {pack}`"
+                ));
+            }
+        }
+        Err(e) => warnings.push(format!(
+            "index_not_updated: pack {pack} is committed but the index could not be synced ({e}); \
+             run `scan {pack}`"
+        )),
     }
 
     Ok(PackAddResult {
@@ -510,7 +617,7 @@ pub fn pack_add_with(
         ignored: scanned.ignored,
         unindexable: scanned.unindexable.len(),
         unreadable: 0,
-        warnings: scan_warnings(&scanned, &groups),
+        warnings,
     })
 }
 
@@ -542,16 +649,23 @@ pub fn pack_locate(
     let catalog = cfg.catalog()?.to_path_buf();
     let pack_dir = build::packs_dir(&catalog).join(pack.as_str());
     let (release, _seq) = committed_release(&pack_dir.join(build::LEDGER_NAME))
-        .map_err(map_core)?
+        .map_err(map_data)?
         .ok_or_else(|| {
             CatalogError::NotFound(format!(
                 "pack {pack} has no committed release in the catalog"
             ))
         })?;
-    let manifest = Manifest::read(&manifest_path(&pack_dir, &release)).map_err(map_core)?;
+    let manifest = Manifest::read(&manifest_path(&pack_dir, &release)).map_err(map_data)?;
     let root = canonical_dir(dir, "folder")?;
     cfg.ensure_dirs()?;
     refuse_catalog_in_roots(&catalog, Some(&root), &cfg.roots)?;
+    // Like `pack add`: a pack folder inside the catalog is refused (I5).
+    if root.starts_with(canonical_lenient(&catalog)?) {
+        return Err(CatalogError::Denied(format!(
+            "the folder {} is inside the catalog: a pack folder never lives there",
+            root.display()
+        )));
+    }
 
     let roots = Roots::from_map([(pack.clone(), root.clone())]);
     let sample = locate_sample(&manifest);
@@ -593,7 +707,7 @@ pub fn pack_locate(
     }
     let shown = paths::display_path(&root);
     paths::set_root(&cfg.roots, pack, Path::new(&shown)).map_err(map_core)?;
-    let rep = sync::sync(&catalog, &cfg.index).map_err(map_core)?;
+    let rep = sync::sync(&catalog, &cfg.index).map_err(map_data)?;
     if let Some((slug, msg)) = rep.errors.first() {
         return Err(CatalogError::Core(CoreError::Other(format!(
             "index could not read pack {slug}: {msg}"
@@ -604,4 +718,59 @@ pub fn pack_locate(
         root: shown,
         verified: sample.len(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use asset_core::group::group_with_refs;
+
+    /// M2: a `refs_of` that fails for one .gltf counts a read error, and that refuses the commit
+    /// (exit 5, `Denied`), while a deterministic rejection (a malformed .gltf) does not.
+    #[test]
+    fn read_error_refuses_but_rejected_refs_do_not() {
+        use asset_core::manifest::{Manifest, ManifestEntry};
+        let entries: Vec<ManifestEntry> = ["A/one.gltf", "A/two.gltf"]
+            .iter()
+            .map(|p| ManifestEntry {
+                path: p.parse().unwrap(),
+                size: 10,
+                blake3: Some(BlobHash::of(p.as_bytes())),
+                sha256: None,
+                kind: asset_core::manifest::kind_key(&p.parse().unwrap()),
+            })
+            .collect();
+        let manifest = {
+            let mut m = Manifest::parse(
+                "{\"$manifest\":1,\"pack\":\"tpack\",\"version\":\"1\",\"seq\":1,\"hashes\":[\"blake3\"],\"files\":0,\"bytes\":0,\"ignored\":0,\"source\":\"scan\",\"created\":\"\",\"subpacks\":{}}\n",
+                "t",
+            )
+            .unwrap();
+            m.entries = entries;
+            m
+        };
+        let files = group::group_files_from_manifest(&manifest);
+        let subpacks = group::subpack_lookup(&manifest);
+        let rules = RulePacks::embedded();
+        let rules = rules.resolve("default").unwrap();
+        let groups = group_with_refs(&files, &subpacks, &rules, &mut |f: &GroupFile| {
+            if f.path.as_str().ends_with("one.gltf") {
+                Err(io::Error::other("simulated transient read error"))
+            } else {
+                Ok(refs::extract(&f.path, b"{ not json"))
+            }
+        });
+        assert_eq!(groups.report.read_errors, 1);
+        assert!(
+            !groups.report.refs_rejected.is_empty(),
+            "malformed gltf is a rejection"
+        );
+        let err = refuse_incomplete_grouping(&groups.report, &["A/one.gltf (simulated)".into()])
+            .unwrap_err();
+        assert!(matches!(err, CatalogError::Denied(_)), "{err}");
+        assert!(err.to_string().contains("one.gltf"));
+        let mut only_rejected = groups.report.clone();
+        only_rejected.read_errors = 0;
+        refuse_incomplete_grouping(&only_rejected, &[]).unwrap();
+    }
 }

@@ -67,6 +67,16 @@ pub fn map_core(e: CoreError) -> CatalogError {
     }
 }
 
+/// [`map_core`] for errors raised while reading catalog or machine-local data files (ledgers,
+/// manifests, `pack.yaml`, `roots.toml`, the index): a malformed file is an error (exit 1), never
+/// a usage error (exit 2, which is for the caller's own flags and arguments).
+pub fn map_data(e: CoreError) -> CatalogError {
+    match e {
+        CoreError::Invalid(_) => CatalogError::Core(e),
+        other => map_core(other),
+    }
+}
+
 /// What one refresh did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RefreshReport {
@@ -99,9 +109,9 @@ impl CatalogReader {
     pub fn open_with_interval(cfg: &Config, interval: Duration) -> Result<Self, CatalogError> {
         let catalog = cfg.catalog()?.to_path_buf();
         cfg.ensure_dirs()?;
-        sync::sync(&catalog, &cfg.index).map_err(map_core)?;
-        let cell = CatalogCell::open(&cfg.index).map_err(map_core)?;
-        let roots = Roots::load(&cfg.roots).map_err(map_core)?;
+        sync::sync(&catalog, &cfg.index).map_err(map_data)?;
+        let cell = CatalogCell::open(&cfg.index).map_err(map_data)?;
+        let roots = Roots::load(&cfg.roots).map_err(map_data)?;
         Ok(Self {
             cfg: cfg.clone(),
             catalog,
@@ -144,9 +154,9 @@ impl CatalogReader {
 
     /// [`CatalogReader::refresh`] without the throttle.
     pub fn refresh_now(&self) -> Result<RefreshReport, CatalogError> {
-        let rep = sync::sync(&self.catalog, &self.cfg.index).map_err(map_core)?;
-        let snapshot_replaced = self.cell.refresh(&self.cfg.index).map_err(map_core)?;
-        let roots_reloaded = self.roots.lock().reload_if_changed().map_err(map_core)?;
+        let rep = sync::sync(&self.catalog, &self.cfg.index).map_err(map_data)?;
+        let snapshot_replaced = self.cell.refresh(&self.cfg.index).map_err(map_data)?;
+        let roots_reloaded = self.roots.lock().reload_if_changed().map_err(map_data)?;
         Ok(RefreshReport {
             ran: true,
             index_updated: rep.applied,
@@ -164,6 +174,11 @@ impl CatalogReader {
 
     /// Search the snapshot. A limit above 100 is clamped with a warning; a stale cursor is
     /// `StaleCursor`; a cursor of another search is `Invalid`.
+    ///
+    /// A cursor reused with a different `limit` is accepted by design: a cursor carries an
+    /// absolute offset into the ordered result set (plus the epoch/generation and a query
+    /// fingerprint that does not include the limit), so pages stay consistent and only their size
+    /// changes. QA-1 observation, deliberately left as is.
     pub fn search(&self, req: &SearchRequest) -> Result<SearchResponse, CatalogError> {
         let mut warnings = Vec::new();
         let mut req = req.clone();
@@ -189,7 +204,7 @@ impl CatalogReader {
 
     /// `list_packs`: every pack with its committed release and whether this machine has its folder.
     pub fn packs(&self) -> Result<Vec<PackDto>, CatalogError> {
-        let rows = db_packs(&self.cfg.index).map_err(map_core)?;
+        let rows = db_packs(&self.cfg.index).map_err(map_data)?;
         let roots = self.roots.lock();
         Ok(rows
             .into_iter()
@@ -243,7 +258,7 @@ impl CatalogReader {
             let path = build::packs_dir(&self.catalog)
                 .join(&rows.pack)
                 .join(LEDGER_NAME);
-            let ledger = Ledger::read(&path).map_err(map_core)?;
+            let ledger = Ledger::read(&path).map_err(map_data)?;
             if let Some(e) = ledger.entries.iter().find(|e| e.id.as_str() == rows.id) {
                 reps = e
                     .reps
@@ -317,7 +332,7 @@ impl CatalogReader {
             )));
         }
         db_asset(&self.cfg.index, key)
-            .map_err(map_core)?
+            .map_err(map_data)?
             .ok_or_else(|| CatalogError::NotFound(format!("no asset {key}")))
     }
 }
@@ -607,13 +622,13 @@ pub fn scan(cfg: &Config, req: &ScanRequest) -> Result<ScanReport, CatalogError>
     let catalog = cfg.catalog()?.to_path_buf();
     cfg.ensure_dirs()?;
     let (generation, rebuilt) = if req.rebuild {
-        let r = build::rebuild(&catalog, &cfg.index).map_err(map_core)?;
+        let r = build::rebuild(&catalog, &cfg.index).map_err(map_data)?;
         (r.generation, true)
     } else {
-        let r = sync::sync(&catalog, &cfg.index).map_err(map_core)?;
+        let r = sync::sync(&catalog, &cfg.index).map_err(map_data)?;
         (r.generation, false)
     };
-    let all = build::list_pack_slugs(&catalog).map_err(map_core)?;
+    let all = build::list_pack_slugs(&catalog).map_err(map_data)?;
     let selected: Vec<String> = if req.packs.is_empty() {
         all.clone()
     } else {
@@ -629,17 +644,17 @@ pub fn scan(cfg: &Config, req: &ScanRequest) -> Result<ScanReport, CatalogError>
         v.dedup();
         v
     };
-    let roots = Roots::load(&cfg.roots).map_err(map_core)?;
+    let roots = Roots::load(&cfg.roots).map_err(map_data)?;
     let mut packs = Vec::new();
     for slug in selected {
-        let pack: PackId = slug.parse().map_err(map_core)?;
+        let pack: PackId = slug.parse().map_err(map_data)?;
         let pack_dir = build::packs_dir(&catalog).join(&slug);
         let Some((release, _)) =
-            committed_release(&pack_dir.join(LEDGER_NAME)).map_err(map_core)?
+            committed_release(&pack_dir.join(LEDGER_NAME)).map_err(map_data)?
         else {
             continue; // no committed release: nothing to compare
         };
-        let manifest = Manifest::read(&manifest_path(&pack_dir, &release)).map_err(map_core)?;
+        let manifest = Manifest::read(&manifest_path(&pack_dir, &release)).map_err(map_data)?;
         let Ok(root) = roots.root(&pack) else {
             packs.push(ScanPack {
                 pack: slug,
@@ -650,10 +665,7 @@ pub fn scan(cfg: &Config, req: &ScanRequest) -> Result<ScanReport, CatalogError>
             });
             continue;
         };
-        let opts = PackYaml::load(&PackYaml::path_in(&catalog, &pack))
-            .map(|p| p.scan_options())
-            .unwrap_or_else(|_| ScanOptions::default());
-        let mut d = scanner::drift(root, &manifest, None, &opts).map_err(map_core)?;
+        let mut d = pack_drift(&catalog, &pack, root, &manifest).map_err(map_data)?;
         if req.verify {
             let missing: BTreeSet<&RelPath> = d.missing.iter().collect();
             let present: Vec<usize> = manifest
@@ -696,6 +708,20 @@ pub fn scan(cfg: &Config, req: &ScanRequest) -> Result<ScanReport, CatalogError>
     })
 }
 
+/// Stat-only drift of a pack folder against its committed manifest, with the pack's own ignore
+/// rules. Shared by `scan` and `doctor`.
+fn pack_drift(
+    catalog: &Path,
+    pack: &PackId,
+    root: &Path,
+    manifest: &Manifest,
+) -> Result<scanner::Drift, CoreError> {
+    let opts = PackYaml::load(&PackYaml::path_in(catalog, pack))
+        .map(|p| p.scan_options())
+        .unwrap_or_else(|_| ScanOptions::default());
+    scanner::drift(root, manifest, None, &opts)
+}
+
 impl ScanReport {
     /// Any pack with missing, changed or extra files.
     pub fn has_drift(&self) -> bool {
@@ -722,7 +748,8 @@ fn problem(problems: &mut Vec<Problem>, code: &str, detail: impl Into<String>) {
 /// `pack_yaml_missing`, `pack_yaml_invalid`, `ledger_missing`, `ledger_invalid`,
 /// `handle_invalid`, `manifest_invalid`, `manifest_mismatch`, `ledger_file_mismatch`,
 /// `pending_manifest`, `id_collision`, `handle_collision`, `no_root`, `root_missing`,
-/// `root_unknown_pack`, `root_shared`, `catalog_in_root`.
+/// `root_unknown_pack`, `root_shared`, `catalog_in_root`, `drift` (stat-only, packs whose root is
+/// available), `drift_unchecked`.
 /// Never writes to the catalog; it does sync the index (§6).
 pub fn doctor(cfg: &Config) -> Result<DoctorReport, CatalogError> {
     let mut problems = Vec::new();
@@ -775,7 +802,7 @@ pub fn doctor(cfg: &Config) -> Result<DoctorReport, CatalogError> {
         }
     }
 
-    let slugs = build::list_pack_slugs(&catalog).map_err(map_core)?;
+    let slugs = build::list_pack_slugs(&catalog).map_err(map_data)?;
     let mut ids: HashMap<String, String> = HashMap::new();
     let mut handles: HashMap<String, String> = HashMap::new();
     for slug in &slugs {
@@ -858,6 +885,31 @@ pub fn doctor(cfg: &Config) -> Result<DoctorReport, CatalogError> {
                             "manifest_mismatch",
                             format!("{slug}: manifest and ledger header name different releases"),
                         );
+                    }
+                    // Drift (stat only): the same check `scan` runs, for a root on this machine.
+                    if let Ok(root) = roots.root(&pack) {
+                        match pack_drift(&catalog, &pack, root, &m) {
+                            Ok(d) if d.is_clean() => {}
+                            Ok(d) => problem(
+                                &mut problems,
+                                "drift",
+                                format!(
+                                    "{slug}: {} missing, {} changed, {} extra{}; run `scan {slug}` for the list",
+                                    d.missing.len(),
+                                    d.changed.len(),
+                                    d.extra.len(),
+                                    d.missing
+                                        .first()
+                                        .map(|p| format!(" (first missing: {p})"))
+                                        .unwrap_or_default()
+                                ),
+                            ),
+                            Err(e) => problem(
+                                &mut problems,
+                                "drift_unchecked",
+                                format!("{slug}: {e}"),
+                            ),
+                        }
                     }
                     let mut bad = 0usize;
                     let mut first = None;
