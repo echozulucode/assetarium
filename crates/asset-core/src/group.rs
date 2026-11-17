@@ -122,30 +122,13 @@ pub struct GroupResult {
 
 /// Extension to media (§5.1 step 1), then the rule pack's extra extensions.
 fn media_for_ext(ext: &str, rules: &RulePack) -> Media {
-    match ext {
-        "fbx" | "gltf" | "glb" | "obj" | "dae" => Media::Model,
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tga" => Media::Image,
-        "wav" | "ogg" | "mp3" | "flac" => Media::Audio,
-        "ttf" | "otf" | "fnt" => Media::Font,
-        "blend" | "psd" | "aseprite" | "kra" | "xcf" | "ma" | "max" => Media::Source,
-        "txt" | "md" | "pdf" | "html" | "json" => Media::Document,
-        "zip" | "7z" | "rar" => Media::Archive,
-        _ => rules.extra_media(ext).unwrap_or(Media::Other),
+    match crate::manifest::media_for_ext(ext) {
+        Media::Other => rules.extra_media(ext).unwrap_or(Media::Other),
+        m => m,
     }
 }
 
-fn media_name(m: Media) -> &'static str {
-    match m {
-        Media::Model => "model",
-        Media::Image => "image",
-        Media::Audio => "audio",
-        Media::Font => "font",
-        Media::Source => "source",
-        Media::Document => "document",
-        Media::Archive => "archive",
-        Media::Other => "other",
-    }
-}
+use crate::manifest::media_name;
 
 fn kind(name: &str) -> KindId {
     name.parse().expect("static kind id")
@@ -537,7 +520,8 @@ enum Outcome {
 }
 
 /// Expand one extracted reference into `file_refs` rows (an OBJ `mtllib` line may name several files).
-fn rows_for(
+/// Public so the index builder expands cached references the same way.
+pub fn rows_for(
     source: &RelPath,
     er: &ExtractedRef,
     ord: &mut u32,
@@ -607,4 +591,96 @@ pub fn group_release(
     group_with_refs(files, subpacks, rules, &mut |f| {
         read(&f.path).map(|b| refs::extract(&f.path, &b))
     })
+}
+
+/// `GroupFile`s of a manifest, in manifest (path) order. The hash is the BLAKE3 when present.
+pub fn group_files_from_manifest(m: &crate::manifest::Manifest) -> Vec<GroupFile> {
+    m.entries
+        .iter()
+        .map(|e| GroupFile {
+            path: e.path.clone(),
+            size: e.size,
+            hash: e
+                .blake3
+                .map(ContentHash::B3)
+                .or_else(|| e.sha256.map(ContentHash::Sha256)),
+        })
+        .collect()
+}
+
+/// Sub-pack of a path from the manifest header's folder map (`""` = pack root). A folder the map
+/// does not list falls back to `_root`.
+pub fn subpack_lookup(m: &crate::manifest::Manifest) -> impl Fn(&RelPath) -> SubpackId {
+    let map = m.header.subpacks.clone();
+    move |p: &RelPath| {
+        let slug = map
+            .get(p.top().unwrap_or(""))
+            .map_or("_root", String::as_str);
+        slug.parse().expect("manifest sub-pack slugs are valid")
+    }
+}
+
+#[cfg(test)]
+mod adapter_tests {
+    use super::*;
+    use crate::manifest::{Manifest, ManifestEntry, ManifestHeader};
+    use crate::types::BlobHash;
+
+    fn manifest() -> Manifest {
+        let e = |p: &str, h: Option<BlobHash>| ManifestEntry {
+            path: RelPath::parse(p).unwrap(),
+            size: 7,
+            blake3: h,
+            sha256: None,
+            kind: "other/x".into(),
+        };
+        Manifest {
+            header: ManifestHeader {
+                format: 1,
+                pack: "p1".parse().unwrap(),
+                version: "1".parse().unwrap(),
+                seq: 1,
+                hashes: vec![],
+                files: 3,
+                bytes: 21,
+                ignored: 0,
+                source: "scan".into(),
+                created: String::new(),
+                subpacks: [
+                    ("Dungeon".to_owned(), "dungeon".to_owned()),
+                    (String::new(), "_root".to_owned()),
+                ]
+                .into(),
+                subpack_signals: Default::default(),
+            },
+            entries: vec![
+                e("Dungeon/a.png", Some(BlobHash::of(b"a"))),
+                e("Dungeon/b.png", None),
+                e("root.txt", None),
+            ],
+            unreadable: 0,
+        }
+    }
+
+    #[test]
+    fn files_keep_order_size_and_hash() {
+        let f = group_files_from_manifest(&manifest());
+        assert_eq!(f.len(), 3);
+        assert_eq!(f[0].path.as_str(), "Dungeon/a.png");
+        assert_eq!(f[0].size, 7);
+        assert_eq!(f[0].hash, Some(ContentHash::B3(BlobHash::of(b"a"))));
+        assert!(f[1].hash.is_none());
+    }
+
+    #[test]
+    fn subpacks_come_from_the_folder_map() {
+        let m = manifest();
+        let s = subpack_lookup(&m);
+        assert_eq!(
+            s(&RelPath::parse("Dungeon/x/y.png").unwrap()).as_str(),
+            "dungeon"
+        );
+        assert_eq!(s(&RelPath::parse("root.txt").unwrap()).as_str(), "_root");
+        assert_eq!(s(&RelPath::parse("Other/z.png").unwrap()).as_str(), "_root");
+    }
 }
