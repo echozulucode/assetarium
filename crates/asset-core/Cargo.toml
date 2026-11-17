@@ -14,5 +14,7 @@ tracing.workspace = true
 blake3.workspace = true
 rusqlite.workspace = true
 http.workspace = true
+unicode-normalization = "0.1"
+getrandom = "0.3"
 
 [dev-dependencies]
