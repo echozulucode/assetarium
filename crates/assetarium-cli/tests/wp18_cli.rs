@@ -343,3 +343,72 @@ fn doctor_reports_drift() {
     let o = env.run(&["doctor", "--json"]);
     assert!(!o.stdout.contains("\"drift\""), "{}", o.stdout);
 }
+
+fn cache_file(env: &Env) -> PathBuf {
+    env.root.join("data/cache.sqlite3")
+}
+
+/// M3 wiring: with the refs cache deleted, `scan --rebuild` re-fills it from the available pack
+/// root, so companions (`via: ref`) and the animation kind are back.
+#[test]
+fn rebuild_without_cache_restores_refs_dependent_output() {
+    let env = Env::new();
+    assert_eq!(env.add_fixture().code, 0);
+    let show = |env: &Env| {
+        env.run(&["show", "fixture/dungeon/banner", "--json"])
+            .json()
+    };
+    let anim = |env: &Env| env.run(&["search", "-k", "animation", "-f", "gltf", "--json"]);
+    let before = show(&env);
+    assert!(before.to_string().contains("\"via\":\"ref\""), "{before}");
+    let a0 = anim(&env);
+    assert_eq!(a0.code, 0, "{}", a0.stderr);
+    assert!(
+        a0.json()["total"].as_u64().unwrap() > 0,
+        "fixture has an animation"
+    );
+
+    for suffix in ["", "-wal", "-shm"] {
+        let p = PathBuf::from(format!("{}{suffix}", cache_file(&env).display()));
+        let _ = fs::remove_file(p);
+    }
+    assert!(!cache_file(&env).exists());
+    let o = env.run(&["scan", "--rebuild", "--json"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert_eq!(
+        show(&env),
+        before,
+        "companions restored from the pack folder"
+    );
+    assert_eq!(anim(&env).stdout, a0.stdout, "animation kind restored");
+    assert!(cache_file(&env).exists(), "the cache was created again");
+}
+
+/// Issue 14: a per-pack load failure is a stderr warning for index-backed commands, exit codes are
+/// unchanged and `--json` stdout stays one clean document.
+#[test]
+fn per_pack_load_failures_are_stderr_warnings_with_clean_json() {
+    let env = Env::new();
+    assert_eq!(env.add_fixture().code, 0);
+    let ledger = env.catalog().join("packs/fixture/assets.ndjson");
+    let text = fs::read_to_string(&ledger).unwrap();
+    fs::write(&ledger, text.replacen("\"assets\":", "\"assets\":9", 1)).unwrap();
+    for args in [
+        &["packs", "--json"][..],
+        &["search", "banner", "--json"],
+        &["show", "fixture/dungeon/banner", "--json"],
+        &["resolve", "fixture/dungeon/banner", "--json"],
+    ] {
+        let o = env.run(args);
+        assert!(o.stderr.contains("fixture"), "{args:?}: {}", o.stderr);
+        assert!(
+            o.stderr.contains("could not be read"),
+            "{args:?}: {}",
+            o.stderr
+        );
+        assert_ne!(o.code, 2, "{args:?}");
+        if o.code == 0 {
+            let _ = o.json();
+        }
+    }
+}

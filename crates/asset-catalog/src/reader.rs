@@ -77,6 +77,38 @@ pub fn map_data(e: CoreError) -> CatalogError {
     }
 }
 
+/// Sync the index with the machine's roots, so a missing refs cache is re-filled from the pack
+/// folders that are available (M3). Per-pack load failures and skipped inconsistencies are logged
+/// as warnings (stderr); the sync itself still succeeds, as before.
+pub(crate) fn sync_index(
+    catalog: &Path,
+    cfg: &Config,
+    roots: Roots,
+) -> Result<sync::SyncReport, CoreError> {
+    let rep = sync::sync_with(
+        catalog,
+        &cfg.index,
+        &sync::SyncOptions {
+            roots: Some(roots),
+            ..Default::default()
+        },
+    )?;
+    log_index_report(&rep.errors, &rep.warnings);
+    Ok(rep)
+}
+
+/// Issue 14: per-pack load failures (`errors`) and `warnings` of a sync or rebuild go to stderr.
+pub(crate) fn log_index_report(errors: &[(String, String)], warnings: &[String]) {
+    for (slug, msg) in errors {
+        tracing::warn!(
+            "index: pack {slug} could not be read, its stored rows are unchanged: {msg}"
+        );
+    }
+    for w in warnings {
+        tracing::warn!("index: {w}");
+    }
+}
+
 /// What one refresh did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RefreshReport {
@@ -109,9 +141,9 @@ impl CatalogReader {
     pub fn open_with_interval(cfg: &Config, interval: Duration) -> Result<Self, CatalogError> {
         let catalog = cfg.catalog()?.to_path_buf();
         cfg.ensure_dirs()?;
-        sync::sync(&catalog, &cfg.index).map_err(map_data)?;
-        let cell = CatalogCell::open(&cfg.index).map_err(map_data)?;
         let roots = Roots::load(&cfg.roots).map_err(map_data)?;
+        sync_index(&catalog, cfg, roots.clone()).map_err(map_data)?;
+        let cell = CatalogCell::open(&cfg.index).map_err(map_data)?;
         Ok(Self {
             cfg: cfg.clone(),
             catalog,
@@ -154,7 +186,8 @@ impl CatalogReader {
 
     /// [`CatalogReader::refresh`] without the throttle.
     pub fn refresh_now(&self) -> Result<RefreshReport, CatalogError> {
-        let rep = sync::sync(&self.catalog, &self.cfg.index).map_err(map_data)?;
+        let roots = self.roots.lock().clone();
+        let rep = sync_index(&self.catalog, &self.cfg, roots).map_err(map_data)?;
         let snapshot_replaced = self.cell.refresh(&self.cfg.index).map_err(map_data)?;
         let roots_reloaded = self.roots.lock().reload_if_changed().map_err(map_data)?;
         Ok(RefreshReport {
@@ -395,6 +428,8 @@ pub(crate) struct PackRowOut {
 }
 
 fn db_packs(index: &Path) -> Result<Vec<PackRowOut>, CoreError> {
+    // Shared advisory lock while the connection is open, so a rebuild's rename waits (M5).
+    let _read_lock = build::lock_for_read(index)?;
     let conn = schema::open_reader(index)?;
     let mut st = conn.prepare(
         "SELECT p.slug, p.title, p.publisher, p.license_id, p.commit_to_repo, \
@@ -452,6 +487,8 @@ pub(crate) struct AssetRows {
 }
 
 fn db_asset(index: &Path, key: &str) -> Result<Option<AssetRows>, CoreError> {
+    // Shared advisory lock while the connection is open, so a rebuild's rename waits (M5).
+    let _read_lock = build::lock_for_read(index)?;
     let conn = schema::open_reader(index)?;
     // Resolve the key: an asset ID, or any handle ever issued (current or old).
     let (id, redirected_from) = if key.starts_with("ast_") {
@@ -621,13 +658,16 @@ fn rehash(root: &Path, manifest: &Manifest, present: &[usize]) -> Vec<RelPath> {
 pub fn scan(cfg: &Config, req: &ScanRequest) -> Result<ScanReport, CatalogError> {
     let catalog = cfg.catalog()?.to_path_buf();
     cfg.ensure_dirs()?;
-    let (generation, rebuilt) = if req.rebuild {
-        let r = build::rebuild(&catalog, &cfg.index).map_err(map_data)?;
-        (r.generation, true)
+    let roots = Roots::load(&cfg.roots).map_err(map_data)?;
+    let (generation, rebuilt, mut warnings) = if req.rebuild {
+        let r = build::rebuild_with(&catalog, &cfg.index, Some(&roots)).map_err(map_data)?;
+        log_index_report(&r.errors, &r.warnings);
+        (r.generation, true, index_warnings(&r.errors, &r.warnings))
     } else {
-        let r = sync::sync(&catalog, &cfg.index).map_err(map_data)?;
-        (r.generation, false)
+        let r = sync_index(&catalog, cfg, roots.clone()).map_err(map_data)?;
+        (r.generation, false, index_warnings(&r.errors, &r.warnings))
     };
+    warnings.truncate(50);
     let all = build::list_pack_slugs(&catalog).map_err(map_data)?;
     let selected: Vec<String> = if req.packs.is_empty() {
         all.clone()
@@ -644,7 +684,6 @@ pub fn scan(cfg: &Config, req: &ScanRequest) -> Result<ScanReport, CatalogError>
         v.dedup();
         v
     };
-    let roots = Roots::load(&cfg.roots).map_err(map_data)?;
     let mut packs = Vec::new();
     for slug in selected {
         let pack: PackId = slug.parse().map_err(map_data)?;
@@ -705,7 +744,16 @@ pub fn scan(cfg: &Config, req: &ScanRequest) -> Result<ScanReport, CatalogError>
         packs,
         generation,
         rebuilt,
+        warnings,
     })
+}
+
+fn index_warnings(errors: &[(String, String)], warnings: &[String]) -> Vec<String> {
+    errors
+        .iter()
+        .map(|(s, m)| format!("pack {s} could not be read: {m}"))
+        .chain(warnings.iter().cloned())
+        .collect()
 }
 
 /// Stat-only drift of a pack folder against its committed manifest, with the pack's own ignore
@@ -789,7 +837,11 @@ pub fn doctor(cfg: &Config) -> Result<DoctorReport, CatalogError> {
     if let Err(e) = cfg.ensure_dirs() {
         problem(&mut problems, "index_error", e.to_string());
     } else {
-        match sync::sync(&catalog, &cfg.index) {
+        let opts = sync::SyncOptions {
+            roots: Some(roots.clone()),
+            ..Default::default()
+        };
+        match sync::sync_with(&catalog, &cfg.index, &opts) {
             Ok(rep) => {
                 for (slug, msg) in &rep.errors {
                     problem(&mut problems, "pack_unreadable", format!("{slug}: {msg}"));

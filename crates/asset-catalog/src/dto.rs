@@ -280,6 +280,9 @@ pub struct ScanReport {
     /// The index was rebuilt from the catalog (`--rebuild`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub rebuilt: bool,
+    /// Index warnings and per-pack load failures from the sync or rebuild this scan ran.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
