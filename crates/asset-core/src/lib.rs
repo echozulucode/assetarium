@@ -1,9 +1,6 @@
 //! Assetarium core. Contracts: `docs/implementation-plan.md` (contract_version 1).
 //!
 //! Module ownership (implementation-plan §13): only the lead edits this file.
-// WP-00 scaffold: stubs carry `todo!()` bodies and unread fields. The lead removes this allow
-// when Phase 1 merges (issue tracked in docs/issues.yaml).
-#![allow(dead_code, unused_variables)]
 
 // WP-11
 pub mod clock;

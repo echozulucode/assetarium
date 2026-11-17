@@ -24,7 +24,7 @@ use asset_core::group::{self, GroupFile};
 use asset_core::id::IdMinter;
 use asset_core::index::{build, schema, sync};
 use asset_core::ledger::write::{
-    commit_release, committed_release, first_mint, manifest_path, pending_manifests, FirstMintInput,
+    commit_release, committed_release, first_mint, manifest_path, FirstMintInput,
 };
 use asset_core::lock::{atomic_write, hash_file, CatalogLock};
 use asset_core::manifest::Manifest;
@@ -604,14 +604,4 @@ pub fn pack_locate(
         root: shown,
         verified: sample.len(),
     })
-}
-
-/// Pending (written, uncommitted) manifests of a pack, for `doctor`.
-pub(crate) fn pending_count(pack_dir: &Path) -> Result<usize, CatalogError> {
-    let header = asset_core::ledger::Ledger::read_snapshot_opt(&pack_dir.join(build::LEDGER_NAME))
-        .map_err(map_core)?
-        .map(|s| s.ledger.header);
-    Ok(pending_manifests(pack_dir, header.as_ref())
-        .map_err(map_core)?
-        .len())
 }

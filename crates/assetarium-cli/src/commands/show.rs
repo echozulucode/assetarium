@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use asset_catalog::reader::CatalogReader;
 
-use super::doctor::support;
+use crate::support;
 use crate::Global;
 
 #[derive(clap::Args, Debug)]

@@ -11,7 +11,7 @@ use asset_catalog::ingest::{self, PackAddRequest};
 use asset_catalog::reader::map_core;
 use asset_core::types::{PackId, ReleaseVersion};
 
-use super::doctor::support;
+use crate::support;
 use crate::Global;
 
 #[derive(clap::Args, Debug)]

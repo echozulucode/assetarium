@@ -4,6 +4,7 @@
 
 mod commands;
 mod mcp;
+mod support;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

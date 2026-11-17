@@ -8,7 +8,7 @@ use asset_catalog::ingest;
 use asset_catalog::reader::map_core;
 use asset_core::types::PackId;
 
-use super::doctor::support;
+use crate::support;
 use crate::Global;
 
 #[derive(clap::Args, Debug)]

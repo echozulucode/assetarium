@@ -7,7 +7,7 @@ use asset_catalog::dto::Hit;
 use asset_catalog::reader::CatalogReader;
 use asset_core::search::catalog::{Filters, Level, SearchRequest, StatusFilter};
 
-use super::doctor::support;
+use crate::support;
 use crate::Global;
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]

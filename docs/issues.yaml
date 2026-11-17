@@ -48,12 +48,15 @@ issues:
   - id: 4
     date: 2026-11-17
     title: "Scaffold allows dead_code and unused_variables in asset-core and asset-catalog"
-    status: open
+    status: resolved
     description: |
       WP-00 stubs have todo!() bodies and unread fields, so lib.rs carries
       #![allow(dead_code, unused_variables)]. Left in place, it would hide real problems.
-    attempts: []
-    resolution: "Lead removes the allow when Phase 1 merges and fixes what it reveals"
+    attempts:
+      - date: 2026-11-17
+        action: "Removed both allows at Phase 1 integration; deleted one dead function (ingest::pending_count)"
+        outcome: "clippy -D warnings clean; 211 tests pass"
+    resolution: "Allows removed"
     lesson: ""
 
   - id: 5
@@ -105,4 +108,54 @@ issues:
       error, unless Manifest::read already validates slugs.
     attempts: []
     resolution: "Check in FE-1; return a CoreError or validate in Manifest::read"
+    lesson: ""
+
+  - id: 9
+    date: 2026-11-17
+    title: "An interrupted first `pack add` blocks a re-run"
+    status: open
+    description: |
+      pack add refuses when any manifest exists. If it is interrupted after the manifest rename and before the ledger rename, the pack is left with a pending manifest and no way forward except deleting the file by hand. Contract §4.4 says a retry resumes.
+    attempts: []
+    resolution: "Phase 2 follow-up: pack add with no ledger and only a pending seq-1 manifest resumes (re-stage and commit) instead of refusing"
+    lesson: ""
+
+  - id: 10
+    date: 2026-11-17
+    title: "Catalog crate runs its own SQL for show, resolve and packs"
+    status: open
+    description: |
+      Core has no read API for one asset or for packs, so asset-catalog queries the index directly. Two crates now know the schema.
+    attempts: []
+    resolution: "Phase 2 (WP-23 or WP-21): core read helpers (get_asset, list_packs) and remove SQL from asset-catalog"
+    lesson: ""
+
+  - id: 11
+    date: 2026-11-17
+    title: "CLI deviations: no `doctor --catalog`; no rolling log file"
+    status: open
+    description: |
+      `--catalog DIR` is a global flag, so a doctor-specific `--catalog` switch would clash; doctor always checks the catalog. The rolling log file (tracing-appender) is not implemented; logs go to stderr only.
+    attempts: []
+    resolution: "Contract §9 note at the next revision; add tracing-appender in Phase 2 with the MCP server, which needs a log file"
+    lesson: ""
+
+  - id: 12
+    date: 2026-11-17
+    title: "Asset-level name globs match only the asset name"
+    status: open
+    description: |
+      Per §7 the asset-level filename slot is the asset name, so `*.fbx` finds nothing at asset level (it works with --files or as a path glob `*/*.fbx`). Agents may try it.
+    attempts: []
+    resolution: "MCP server instructions (WP-21) tell agents to use the `formats` filter; revisit if agents stumble"
+    lesson: ""
+
+  - id: 13
+    date: 2026-11-17
+    title: "Cold open of the CLI is about 1 s at 250k files on a loaded 2 vCPU box"
+    status: open
+    description: |
+      WP-17 bench: 0.83-1.06 s for a fresh process to first page (bar 1 s), 252-277 MB RSS (bar 300). The MCP server keeps the catalog loaded, so this affects one-shot CLI calls only.
+    attempts: []
+    resolution: "Re-measure on Eric's Windows machine; if over, load only the requested level and consider a flatter file-level snapshot"
     lesson: ""

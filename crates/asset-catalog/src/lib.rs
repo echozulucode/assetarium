@@ -1,7 +1,5 @@
 //! Assetarium read side for the CLI, the MCP server and (Phase 6) the app.
 //! Contracts: `docs/implementation-plan.md`. Only the lead edits this file.
-// WP-00 scaffold stubs; removed when Phase 1 merges.
-#![allow(dead_code, unused_variables)]
 
 // WP-16
 pub mod config;
