@@ -1549,3 +1549,15 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 4.0 | `ASSETARIUM_LOCK_WAIT_MS` applies to every catalog-lock user (`CatalogLock::acquire_default` reads it) | FE-5 minor |
 | 19.4.10 | KayKit's `neutral` colour folder maps to `grey` through `colour_aliases` (taxonomy v1 has no `neutral`) | QA-5 D1 |
 | 19.4 | Rule packs depend on the folder level a pack is added from: Kenney sub-pack rules match only when the pack is added from the level holding the sub-pack folders (for the all-in-one bundle, add each top folder such as `3D assets` as its own pack or from that level); LimeZu coverage differs by about 2 points by level. The runbook names the level | QA-5, WP-53 note |
+
+### 19.19 WP-65 changes (FE-6 fixes, lead, 2026-11-18)
+
+| § | Change |
+|---|---|
+| 19.5 | While a job runs, the background refresh runs at most every 30 s and the job's end refreshes once; a same-query refresh swaps in only after the new window's cards arrive, keeps focus by asset ID, scrolls only by the rows the anchor moved, and keeps an unchanged detail view |
+| 19.5 | CSP adds `font-src 'self' pack: http://pack.localhost` and `data:` in `connect-src`; the main window's capabilities are `core:default` only (dialog and opener are used from Rust) |
+| 19.5 | The rig → candidates index is built once per snapshot generation; a failed thumbnail is retried once after 1 s; the detail panel's asset is always in `set_viewport`'s visible list |
+| 8 | `pack` answers 413 above 512 MiB, answers one `bytes=` range with 206 (416 if unsatisfiable) and sends `Accept-Ranges: bytes` |
+| 19.5.9 | The bridge refuses `Sec-Fetch-Site: cross-site` and `/api/*` without the allowed Origin; `start_job` is a write command; the UI reaches the bridge on the page's own loopback host name. Curl calls to `/api` need `-H "Origin: http://localhost:1420"` |
+| 19.5 | three.js loaders fetch only from the pack base, `blob:` and `data:`; TGA and BMFont `.fnt` have no viewer (thumbnail only) and an asset without a viewer format gets viewer kind `none` |
+| 19.6 | The installer stops only `assetarium-cli` processes under `$INSTDIR`; the PATH script compares entries after expanding environment variables |
