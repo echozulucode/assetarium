@@ -129,7 +129,8 @@ struct EventLog {
     buf: VecDeque<(u64, AppEvent)>,
 }
 
-pub struct Inner {
+/// The core's state (the one field of `AppCore`).
+pub(crate) struct Inner {
     me: Weak<AppCore>,
     data_dir: PathBuf,
     env: EnvFn,
