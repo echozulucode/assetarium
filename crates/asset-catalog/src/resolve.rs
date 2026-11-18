@@ -6,7 +6,7 @@
 
 use asset_core::lock::hash_file;
 use asset_core::paths::{self, Resolved};
-use asset_core::types::{BlobHash, PackId};
+use asset_core::types::{BlobHash, PackId, Status};
 use asset_core::RelPath;
 
 use crate::dto::{ResolvedFile, ResolvedFiles};
@@ -62,7 +62,7 @@ impl CatalogReader {
         verify: bool,
     ) -> Result<ResolvedFiles, CatalogError> {
         let rows = self.asset_rows(key)?;
-        if rows.status != "active" {
+        if rows.status != Status::Active {
             return Err(CatalogError::NotFound(format!(
                 "asset {} is tombstoned: it has no files in the current release",
                 rows.id

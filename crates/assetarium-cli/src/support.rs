@@ -3,23 +3,66 @@
 
 use std::io::Write;
 use std::process::ExitCode;
+use std::sync::Mutex;
 
 use asset_catalog::config::{Config, Flags};
 use asset_catalog::CatalogError;
 use asset_core::CoreError;
 use serde::Serialize;
+use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 use crate::{exit, Global};
 
-/// Logging to stderr: `ASSETARIUM_LOG` is the filter (default `warn`; `-q` means `error`).
-pub fn init_logging(global: &Global, cfg_filter: Option<&str>) {
+static LOG_GUARD: Mutex<Option<tracing_appender::non_blocking::WorkerGuard>> = Mutex::new(None);
+
+/// Flush and stop the log file writer (call before the process exits).
+pub fn shutdown_logging() {
+    if let Ok(mut g) = LOG_GUARD.lock() {
+        g.take();
+    }
+}
+
+/// Logging (issue 11). stderr always: `ASSETARIUM_LOG` is the filter (default `warn`; `-q` means
+/// `error`). With `to_file` (the MCP server) also a daily rolling file `assetarium-cli.<date>.log`
+/// in the machine-local `logs/` folder (7 files kept), default level `info`. Never stdout: in
+/// `mcp` mode stdout carries JSON-RPC only. A log folder that cannot be created is not an error.
+pub fn init_logging(global: &Global, cfg: &Config, to_file: bool) {
     let default = if global.quiet { "error" } else { "warn" };
-    let filter = tracing_subscriber::EnvFilter::try_new(cfg_filter.unwrap_or(default))
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(default));
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
+    let directive = cfg.log_filter.as_deref();
+    let filter = |fallback: &str| {
+        EnvFilter::try_new(directive.unwrap_or(fallback))
+            .unwrap_or_else(|_| EnvFilter::new(fallback))
+    };
+    let stderr = fmt::layer()
         .with_writer(std::io::stderr)
         .with_ansi(false)
+        .with_target(false)
+        .with_filter(filter(default));
+    let file = to_file
+        .then(|| {
+            std::fs::create_dir_all(&cfg.log_dir).ok()?;
+            let appender = tracing_appender::rolling::Builder::new()
+                .rotation(tracing_appender::rolling::Rotation::DAILY)
+                .filename_prefix("assetarium-cli")
+                .filename_suffix("log")
+                .max_log_files(7)
+                .build(&cfg.log_dir)
+                .ok()?;
+            let (writer, guard) = tracing_appender::non_blocking(appender);
+            if let Ok(mut g) = LOG_GUARD.lock() {
+                *g = Some(guard);
+            }
+            Some(
+                fmt::layer()
+                    .with_writer(writer)
+                    .with_ansi(false)
+                    .with_filter(filter("info")),
+            )
+        })
+        .flatten();
+    let _ = tracing_subscriber::registry()
+        .with(stderr)
+        .with(file)
         .try_init();
 }
 
@@ -59,7 +102,7 @@ pub fn run(global: &Global, f: impl FnOnce(&Config) -> Result<u8, CatalogError>)
         Ok(c) => c,
         Err(e) => return fail(&e),
     };
-    init_logging(global, cfg.log_filter.as_deref());
+    init_logging(global, &cfg, false);
     match f(&cfg) {
         Ok(code) => ExitCode::from(code),
         Err(e) => fail(&e),

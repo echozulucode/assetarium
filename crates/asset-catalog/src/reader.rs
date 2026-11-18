@@ -17,28 +17,46 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use asset_core::index::build::{self, LEDGER_NAME};
+use asset_core::index::read::{self as core_read, AssetRecord, PackRecord};
 use asset_core::index::{schema, sync};
 use asset_core::ledger::write::{committed_release, manifest_path, pending_manifests};
 use asset_core::ledger::{guard, Ledger};
+
 use asset_core::lock::hash_file;
 use asset_core::manifest::Manifest;
 use asset_core::pack::PackYaml;
 use asset_core::paths::{self, Roots};
+use asset_core::rules::RulePacks;
 use asset_core::scan::{self as scanner, ScanOptions};
 use asset_core::search::catalog::{
     is_stale_cursor, Catalog, CatalogCell, Hit as CoreHit, SearchRequest, MAX_LIMIT,
 };
-use asset_core::types::{AssetId, ContentHash, Handle, PackId, Status};
+use asset_core::search::lists::{self, Taxonomy};
+use asset_core::search::related::{self, RelatedContext, RelatedMode};
+use asset_core::types::{ContentHash, PackId, Status};
 use asset_core::{CoreError, PathError, RelPath};
 use parking_lot::Mutex;
 
 use crate::config::Config;
 use crate::dto::{
-    AssetDetail, AssetHit, CompanionDto, DoctorPack, DoctorReport, DriftDto, DriftExamples,
-    FileHit, Hit, KitMembership, MatchDto, PackDto, Problem, RepDto, ScanPack, ScanReport,
-    SearchResponse, TagDto,
+    AssetDetail, AssetHit, CategoryDto, CompanionDto, DoctorPack, DoctorReport, DriftDto,
+    DriftExamples, FacetDto, FacetValueDto, FileHit, FolderAssetDto, FolderListingDto,
+    FolderPathDto, Hit, KindDto, KitDto, KitMembership, KitsResponse, MatchDto, PackDto, Problem,
+    RelatedAsset, RelatedResponse, RepDto, ScanPack, ScanReport, SearchResponse, SubfolderDto,
+    TagCount, TagDto, TagsResponse, TaxonomyResponse,
 };
 use crate::CatalogError;
+
+/// Open the index read-only under the shared advisory lock (so a rebuild's rename waits, M5) and
+/// run `$body` with the connection bound to `$conn`. The connection drops before the lock. Use in
+/// functions that return `Result<_, CoreError>`.
+macro_rules! with_index {
+    ($index:expr, |$conn:ident| $body:expr) => {{
+        let _read_lock = build::lock_for_read($index)?;
+        let $conn = schema::open_reader($index)?;
+        $body
+    }};
+}
 
 /// Refresh interval (§6, §8).
 pub const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
@@ -74,6 +92,15 @@ pub fn map_data(e: CoreError) -> CatalogError {
     match e {
         CoreError::Invalid(_) => CatalogError::Core(e),
         other => map_core(other),
+    }
+}
+
+/// Errors of reading an asset by key: a malformed key is the caller's (usage), anything else is a
+/// data problem. Same classes as before the core read API took over.
+fn map_core_key(e: CoreError) -> CatalogError {
+    match e {
+        CoreError::Invalid(m) if m.contains("is neither an asset ID") => CatalogError::Invalid(m),
+        other => map_data(other),
     }
 }
 
@@ -129,6 +156,8 @@ pub struct CatalogReader {
     pub(crate) roots: Mutex<Roots>,
     last_refresh: Mutex<Instant>,
     interval: Duration,
+    /// Per-pack load failures and warnings of the latest sync (issue 14), reported with search.
+    index_warnings: Mutex<Vec<String>>,
 }
 
 impl CatalogReader {
@@ -142,16 +171,19 @@ impl CatalogReader {
         let catalog = cfg.catalog()?.to_path_buf();
         cfg.ensure_dirs()?;
         let roots = Roots::load(&cfg.roots).map_err(map_data)?;
-        sync_index(&catalog, cfg, roots.clone()).map_err(map_data)?;
+        let rep = sync_index(&catalog, cfg, roots.clone()).map_err(map_data)?;
         let cell = CatalogCell::open(&cfg.index).map_err(map_data)?;
-        Ok(Self {
+        let reader = Self {
             cfg: cfg.clone(),
             catalog,
             cell,
             roots: Mutex::new(roots),
             last_refresh: Mutex::new(Instant::now()),
             interval,
-        })
+            index_warnings: Mutex::new(Vec::new()),
+        };
+        *reader.index_warnings.lock() = reader.agent_warnings(&rep.errors, &rep.warnings);
+        Ok(reader)
     }
 
     pub fn config(&self) -> &Config {
@@ -188,6 +220,7 @@ impl CatalogReader {
     pub fn refresh_now(&self) -> Result<RefreshReport, CatalogError> {
         let roots = self.roots.lock().clone();
         let rep = sync_index(&self.catalog, &self.cfg, roots).map_err(map_data)?;
+        *self.index_warnings.lock() = self.agent_warnings(&rep.errors, &rep.warnings);
         let snapshot_replaced = self.cell.refresh(&self.cfg.index).map_err(map_data)?;
         let roots_reloaded = self.roots.lock().reload_if_changed().map_err(map_data)?;
         Ok(RefreshReport {
@@ -222,6 +255,7 @@ impl CatalogReader {
         if req.limit == 0 {
             req.limit = asset_core::search::catalog::DEFAULT_LIMIT;
         }
+        warnings.extend(self.index_warnings.lock().iter().take(20).cloned());
         let page = self.cell.search(&req).map_err(map_core)?;
         let hits: Vec<Hit> = page.hits.into_iter().map(hit_dto).collect();
         Ok(SearchResponse {
@@ -233,30 +267,264 @@ impl CatalogReader {
         })
     }
 
+    /// Index warnings as agents see them: the catalog folder (an absolute, machine-local path) is
+    /// shown as `<catalog>` so no absolute path reaches search output (§7).
+    fn agent_warnings(&self, errors: &[(String, String)], warnings: &[String]) -> Vec<String> {
+        let cat = self.catalog.display().to_string();
+        index_warnings(errors, warnings)
+            .into_iter()
+            .map(|w| w.replace(&cat, "<catalog>"))
+            .collect()
+    }
+
+    /// Per-pack load failures and warnings of the latest index sync (issue 14).
+    pub fn index_warnings(&self) -> Vec<String> {
+        self.index_warnings.lock().clone()
+    }
+
+    // ------------------------------------------------------------------ lists (Phase 2)
+
+    /// `list_taxonomy`: kinds and categories with counts, facet vocabularies; `facet` narrows to one.
+    pub fn taxonomy(&self, facet: Option<&str>) -> Result<TaxonomyResponse, CatalogError> {
+        let tax = Taxonomy::load(&self.catalog);
+        let index = &self.cfg.index;
+        let l = (|| -> Result<_, CoreError> {
+            with_index!(index, |conn| lists::list_taxonomy(&conn, &tax, facet))
+        })()
+        .map_err(map_core)?;
+        Ok(TaxonomyResponse {
+            version: l.version,
+            built_in: l.built_in,
+            kinds: l
+                .kinds
+                .into_iter()
+                .map(|k| KindDto {
+                    name: k.name,
+                    media: k.media,
+                    parent: k.parent,
+                    count: k.count,
+                    total: k.total,
+                    unlisted: k.unlisted,
+                })
+                .collect(),
+            categories: l
+                .categories
+                .into_iter()
+                .map(|c| CategoryDto {
+                    name: c.name,
+                    kinds: c.kinds,
+                    count: c.count,
+                    unlisted: c.unlisted,
+                })
+                .collect(),
+            facets: l
+                .facets
+                .into_iter()
+                .map(|f| FacetDto {
+                    name: f.name,
+                    ty: f.ty.as_str().to_owned(),
+                    values: f
+                        .values
+                        .into_iter()
+                        .map(|v| FacetValueDto {
+                            value: v.value,
+                            count: v.count,
+                            in_taxonomy: v.in_taxonomy,
+                        })
+                        .collect(),
+                    truncated: f.truncated,
+                })
+                .collect(),
+        })
+    }
+
+    /// `list_folders`: subfolders and the assets directly in one pack folder.
+    pub fn folders(
+        &self,
+        pack: &str,
+        folder: Option<&str>,
+        max_assets: usize,
+    ) -> Result<FolderListingDto, CatalogError> {
+        let index = &self.cfg.index;
+        let l = (|| -> Result<_, CoreError> {
+            with_index!(index, |conn| lists::list_folders(
+                &conn, pack, folder, max_assets
+            ))
+        })()
+        .map_err(map_core)?;
+        Ok(FolderListingDto {
+            pack: l.pack,
+            folder: l.folder,
+            parent: l.parent,
+            subfolders: l
+                .subfolders
+                .into_iter()
+                .map(|s| SubfolderDto {
+                    name: s.name,
+                    path: s.path,
+                    assets: s.assets,
+                })
+                .collect(),
+            subfolders_total: l.subfolders_total,
+            subfolders_truncated: l.subfolders_truncated,
+            assets: l
+                .assets
+                .into_iter()
+                .map(|a| FolderAssetDto {
+                    id: a.id,
+                    handle: a.handle,
+                    name: a.name,
+                    kind: a.kind,
+                    media: a.media,
+                    category: a.category,
+                    formats: a.formats,
+                    paths: a
+                        .paths
+                        .into_iter()
+                        .map(|p| FolderPathDto {
+                            format: p.format,
+                            path: p.path,
+                        })
+                        .collect(),
+                })
+                .collect(),
+            assets_total: l.assets_total,
+            assets_truncated: l.assets_truncated,
+        })
+    }
+
+    /// `list_kits`: kits of one pack, or of every pack.
+    pub fn kits(&self, pack: Option<&str>) -> Result<KitsResponse, CatalogError> {
+        let l = lists::list_kits(&self.catalog, pack).map_err(map_data_or_query)?;
+        Ok(KitsResponse {
+            kits: l
+                .kits
+                .into_iter()
+                .map(|k| KitDto {
+                    kit: k.kit,
+                    pack: k.pack,
+                    title: k.title,
+                    members: k.members,
+                })
+                .collect(),
+            total: l.total,
+            truncated: l.truncated,
+            warnings: l.warnings,
+        })
+    }
+
+    /// `find_related`: other variants of the same family, kit members, or the rest of the sub-pack.
+    pub fn related(
+        &self,
+        id: &str,
+        mode: RelatedMode,
+        limit: usize,
+    ) -> Result<RelatedResponse, CatalogError> {
+        let mut rules = RulePacks::embedded();
+        let dir = self.catalog.join("rules");
+        if dir.is_dir() {
+            if let Err(e) = rules.load_dir(&dir) {
+                tracing::warn!("catalog rules folder not loaded: {e}");
+            }
+        }
+        let ctx = RelatedContext {
+            catalog_dir: &self.catalog,
+            rules: &rules,
+        };
+        let index = &self.cfg.index;
+        let r = (|| -> Result<_, CoreError> {
+            with_index!(index, |conn| related::find_related(
+                &conn, &ctx, id, mode, limit
+            ))
+        })()
+        .map_err(map_data_or_query)?;
+        Ok(RelatedResponse {
+            id: r.id,
+            mode: r.mode.as_str().to_owned(),
+            total: r.total,
+            related: r
+                .related
+                .into_iter()
+                .map(|h| {
+                    let Hit::Asset(hit) = hit_dto(CoreHit::Asset(h.hit)) else {
+                        unreachable!("hit_dto maps an asset hit to an asset hit")
+                    };
+                    RelatedAsset { hit, why: h.why }
+                })
+                .collect(),
+        })
+    }
+
+    /// `tags`: tags in use by active assets with counts, most used first. Aggregated from the
+    /// in-memory snapshot (hits carry their effective tags), page by page.
+    pub fn tags(
+        &self,
+        packs: &[String],
+        prefix: Option<&str>,
+        limit: usize,
+    ) -> Result<TagsResponse, CatalogError> {
+        let prefix = prefix.map(str::to_lowercase).filter(|p| !p.is_empty());
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut cursor = None;
+        loop {
+            let req = SearchRequest {
+                filters: asset_core::search::catalog::Filters {
+                    packs: packs.to_vec(),
+                    ..Default::default()
+                },
+                limit: MAX_LIMIT,
+                cursor: cursor.take(),
+                ..Default::default()
+            };
+            let page = self.cell.search(&req).map_err(map_core)?;
+            for h in page.hits {
+                if let CoreHit::Asset(a) = h {
+                    for t in a.tags {
+                        if prefix
+                            .as_ref()
+                            .is_none_or(|p| t.to_lowercase().starts_with(p))
+                        {
+                            *counts.entry(t).or_default() += 1;
+                        }
+                    }
+                }
+            }
+            match page.next_cursor {
+                Some(c) => cursor = Some(c),
+                None => break,
+            }
+        }
+        let mut tags: Vec<TagCount> = counts
+            .into_iter()
+            .map(|(tag, count)| TagCount { tag, count })
+            .collect();
+        tags.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.tag.cmp(&b.tag)));
+        let total = tags.len();
+        tags.truncate(limit);
+        Ok(TagsResponse {
+            truncated: total > tags.len(),
+            tags,
+            total,
+        })
+    }
+
     // ------------------------------------------------------------------ packs
 
     /// `list_packs`: every pack with its committed release and whether this machine has its folder.
     pub fn packs(&self) -> Result<Vec<PackDto>, CatalogError> {
-        let rows = db_packs(&self.cfg.index).map_err(map_data)?;
-        let roots = self.roots.lock();
+        let roots = self.roots.lock().clone();
+        let rows = db_packs(&self.cfg.index, &roots).map_err(map_data)?;
         Ok(rows
             .into_iter()
-            .map(|r| {
-                let available = r
-                    .slug
-                    .parse::<PackId>()
-                    .map(|p| roots.root(&p).is_ok())
-                    .unwrap_or(false);
-                PackDto {
-                    pack: r.slug,
-                    title: r.title,
-                    publisher: r.publisher,
-                    license: r.license,
-                    commit_to_repo: r.commit_to_repo,
-                    release: r.release,
-                    assets: r.assets,
-                    available,
-                }
+            .map(|r| PackDto {
+                pack: r.slug,
+                title: r.title,
+                publisher: r.publisher,
+                license: r.license,
+                commit_to_repo: r.commit_to_repo,
+                release: r.release,
+                assets: r.assets,
+                available: r.available,
             })
             .collect())
     }
@@ -265,19 +533,31 @@ impl CatalogReader {
 
     /// `get_asset` for an ID or a handle (current or old; an old one reports `redirectedFrom`).
     pub fn asset(&self, key: &str) -> Result<AssetDetail, CatalogError> {
-        let rows = self.asset_rows(key)?;
-        let mut reps: Vec<RepDto> = rows
-            .reps
+        let rec = self.asset_rows(key)?;
+        let (mut reps_rec, mut comps_rec) = (rec.reps.clone(), rec.companions.clone());
+        let mut from_ledger = false;
+        if rec.status == Status::Tombstoned {
+            // No file rows for a tombstoned asset: its last files come from the ledger line.
+            if let Some((r, c)) =
+                core_read::tombstone_files(&self.catalog, &rec).map_err(map_data)?
+            {
+                reps_rec = r;
+                comps_rec = c;
+                from_ledger = true;
+            }
+        }
+        let reps: Vec<RepDto> = reps_rec
             .iter()
             .map(|r| RepDto {
                 format: r.format.clone(),
                 path: r.rel.clone(),
-                size: Some(r.size),
+                // A tombstoned asset's sizes are unknown (the ledger has none).
+                size: (!from_ledger).then_some(r.size),
                 hash: r.hash.clone(),
             })
             .collect();
         let mut companions: BTreeMap<String, Vec<CompanionDto>> = BTreeMap::new();
-        for c in &rows.companions {
+        for c in &comps_rec {
             companions
                 .entry(c.format.clone())
                 .or_default()
@@ -286,87 +566,53 @@ impl CatalogReader {
                     via: c.via.clone(),
                 });
         }
-        if rows.status == "tombstoned" {
-            // No file rows for a tombstoned asset: its last files come from the ledger line.
-            let path = build::packs_dir(&self.catalog)
-                .join(&rows.pack)
-                .join(LEDGER_NAME);
-            let ledger = Ledger::read(&path).map_err(map_data)?;
-            if let Some(e) = ledger.entries.iter().find(|e| e.id.as_str() == rows.id) {
-                reps = e
-                    .reps
-                    .iter()
-                    .map(|(f, lf)| RepDto {
-                        format: f.clone(),
-                        path: lf.p.clone(),
-                        size: None,
-                        hash: lf.h.to_string(),
-                    })
-                    .collect();
-                companions = e
-                    .companions
-                    .iter()
-                    .map(|(f, v)| {
-                        (
-                            f.clone(),
-                            v.iter()
-                                .map(|c| CompanionDto {
-                                    path: c.p.clone(),
-                                    via: c.via.clone(),
-                                })
-                                .collect(),
-                        )
-                    })
-                    .collect();
-            }
-        }
-        let mut facets: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (n, v) in &rows.facets {
-            facets.entry(n.clone()).or_default().push(v.clone());
-        }
+        let kits = related::kit_memberships(&self.catalog, &rec.pack, &rec.id)
+            .map_err(map_data)?
+            .into_iter()
+            .map(|k| KitMembership {
+                kit: k.kit,
+                role: k.role,
+            })
+            .collect();
+        let facets = rec.facets_by_name();
         Ok(AssetDetail {
-            id: rows.id,
-            handle: rows.handle,
-            redirected_from: rows.redirected_from,
-            name: rows.name,
-            kind: rows.kind,
-            media: rows.media,
-            category: rows.category,
-            pack: rows.pack,
-            subpack: rows.subpack,
-            license: rows.license,
-            status: rows.status,
-            first_seen: rows.first_seen,
-            last_seen: rows.last_seen,
-            changed_in: rows.changed_in,
+            id: rec.id,
+            handle: rec.handle,
+            redirected_from: rec.redirected_from,
+            name: rec.name,
+            kind: rec.kind,
+            media: rec.media,
+            category: rec.category,
+            pack: rec.pack,
+            subpack: rec.subpack,
+            license: rec.license,
+            status: status_name(rec.status).to_owned(),
+            first_seen: rec.first_seen,
+            last_seen: rec.last_seen,
+            changed_in: rec.changed_in,
             reps,
             companions,
-            tags: rows
+            tags: rec
                 .tags
                 .into_iter()
-                .map(|(tag, source, confidence, provisional)| TagDto {
-                    tag,
-                    source,
-                    confidence,
-                    provisional,
+                .map(|t| TagDto {
+                    tag: t.tag,
+                    source: t.source,
+                    confidence: t.confidence,
+                    provisional: t.provisional,
                 })
                 .collect(),
             facets,
-            kits: Vec::<KitMembership>::new(),
+            kits,
         })
     }
 
-    /// Everything the index holds for one asset, by ID or handle. `NotFound` when neither exists.
-    pub(crate) fn asset_rows(&self, key: &str) -> Result<AssetRows, CatalogError> {
-        let key = key.trim();
-        if key.parse::<AssetId>().is_err() && key.parse::<Handle>().is_err() {
-            return Err(CatalogError::Invalid(format!(
-                "{key:?} is neither an asset ID (ast_xxxxxxxx) nor a handle (pack/alias/name)"
-            )));
-        }
-        db_asset(&self.cfg.index, key)
-            .map_err(map_data)?
-            .ok_or_else(|| CatalogError::NotFound(format!("no asset {key}")))
+    /// Everything the index holds for one asset, by ID or handle. `NotFound` when neither exists;
+    /// a key of the wrong shape is `Invalid`.
+    pub(crate) fn asset_rows(&self, key: &str) -> Result<AssetRecord, CatalogError> {
+        db_asset(&self.cfg.index, key.trim())
+            .map_err(map_core_key)?
+            .ok_or_else(|| CatalogError::NotFound(format!("no asset {}", key.trim())))
     }
 }
 
@@ -405,6 +651,15 @@ fn hit_dto(h: CoreHit) -> Hit {
     }
 }
 
+/// Core errors from the list and related queries: bad input (an unknown pack, a limit, a mode) is
+/// the caller's; unreadable authored files are data problems.
+fn map_data_or_query(e: CoreError) -> CatalogError {
+    match e {
+        CoreError::Yaml { .. } => CatalogError::Core(e),
+        other => map_core(other),
+    }
+}
+
 fn status_name(s: Status) -> &'static str {
     match s {
         Status::Active => "active",
@@ -413,194 +668,20 @@ fn status_name(s: Status) -> &'static str {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Index queries. The connection never leaves these functions: `asset-catalog` does not depend on
-// `rusqlite` directly, so no function here can name its types.
+// Index reads. Issue 10: all SQL lives in `asset_core::index::read` and `asset_core::search::lists`;
+// this crate does not depend on `rusqlite`, so the connection never leaves the macro below.
 // ---------------------------------------------------------------------------------------------
 
-pub(crate) struct PackRowOut {
-    pub slug: String,
-    pub title: String,
-    pub publisher: Option<String>,
-    pub license: Option<String>,
-    pub commit_to_repo: bool,
-    pub release: String,
-    pub assets: usize,
+fn db_packs(index: &Path, roots: &Roots) -> Result<Vec<PackRecord>, CoreError> {
+    with_index!(index, |conn| core_read::list_packs(&conn, |slug| {
+        slug.parse::<PackId>()
+            .map(|p| roots.root(&p).is_ok())
+            .unwrap_or(false)
+    }))
 }
 
-fn db_packs(index: &Path) -> Result<Vec<PackRowOut>, CoreError> {
-    // Shared advisory lock while the connection is open, so a rebuild's rename waits (M5).
-    let _read_lock = build::lock_for_read(index)?;
-    let conn = schema::open_reader(index)?;
-    let mut st = conn.prepare(
-        "SELECT p.slug, p.title, p.publisher, p.license_id, p.commit_to_repo, \
-                COALESCE(p.current_release, ''), \
-                (SELECT count(*) FROM assets a WHERE a.pack_id = p.id AND a.status = 'active') \
-         FROM packs p ORDER BY p.slug",
-    )?;
-    let rows = st.query_map([], |r| {
-        Ok(PackRowOut {
-            slug: r.get(0)?,
-            title: r.get(1)?,
-            publisher: r.get(2)?,
-            license: r.get(3)?,
-            commit_to_repo: r.get::<_, i64>(4)? != 0,
-            release: r.get(5)?,
-            assets: usize::try_from(r.get::<_, i64>(6)?).unwrap_or(0),
-        })
-    })?;
-    let mut out = Vec::new();
-    for r in rows {
-        out.push(r?);
-    }
-    Ok(out)
-}
-
-pub(crate) struct FileRowOut {
-    pub format: String,
-    pub rel: String,
-    pub size: u64,
-    pub hash: String,
-    pub via: String,
-}
-
-/// One asset with its files, tags and facets, as the index holds them.
-pub(crate) struct AssetRows {
-    pub id: String,
-    pub handle: String,
-    pub redirected_from: Option<String>,
-    pub name: String,
-    pub kind: String,
-    pub media: String,
-    pub category: Option<String>,
-    pub status: String,
-    pub first_seen: String,
-    pub last_seen: String,
-    pub changed_in: Option<String>,
-    pub pack: String,
-    pub subpack: Option<String>,
-    pub license: Option<String>,
-    pub release: String,
-    pub reps: Vec<FileRowOut>,
-    pub companions: Vec<FileRowOut>,
-    pub tags: Vec<(String, String, Option<f64>, bool)>,
-    pub facets: Vec<(String, String)>,
-}
-
-fn db_asset(index: &Path, key: &str) -> Result<Option<AssetRows>, CoreError> {
-    // Shared advisory lock while the connection is open, so a rebuild's rename waits (M5).
-    let _read_lock = build::lock_for_read(index)?;
-    let conn = schema::open_reader(index)?;
-    // Resolve the key: an asset ID, or any handle ever issued (current or old).
-    let (id, redirected_from) = if key.starts_with("ast_") {
-        let mut st = conn.prepare("SELECT id FROM assets WHERE id = ?1")?;
-        let found: Vec<String> = st
-            .query_map([key], |r| r.get::<_, String>(0))?
-            .collect::<Result<_, _>>()?;
-        match found.into_iter().next() {
-            Some(id) => (id, None),
-            None => return Ok(None),
-        }
-    } else {
-        let mut st = conn.prepare("SELECT asset_id, current FROM handles WHERE handle = ?1")?;
-        let found: Vec<(String, i64)> = st
-            .query_map([key], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
-            .collect::<Result<_, _>>()?;
-        match found.into_iter().next() {
-            Some((id, cur)) => (id, (cur == 0).then(|| key.to_owned())),
-            None => return Ok(None),
-        }
-    };
-
-    let mut st = conn.prepare(
-        "SELECT a.handle, a.name, a.kind, a.media, a.category, a.status, a.first_seen, a.last_seen, \
-                a.changed_in, p.slug, p.license_id, COALESCE(p.current_release, ''), s.slug \
-         FROM assets a JOIN packs p ON p.id = a.pack_id LEFT JOIN subpacks s ON s.id = a.subpack_id \
-         WHERE a.id = ?1",
-    )?;
-    let head: Vec<AssetRows> = st
-        .query_map([id.as_str()], |r| {
-            Ok(AssetRows {
-                id: id.clone(),
-                handle: r.get(0)?,
-                redirected_from: redirected_from.clone(),
-                name: r.get(1)?,
-                kind: r.get(2)?,
-                media: r.get(3)?,
-                category: r.get(4)?,
-                status: r.get(5)?,
-                first_seen: r.get(6)?,
-                last_seen: r.get(7)?,
-                changed_in: r.get(8)?,
-                pack: r.get(9)?,
-                license: r.get(10)?,
-                release: r.get(11)?,
-                subpack: r.get(12)?,
-                reps: Vec::new(),
-                companions: Vec::new(),
-                tags: Vec::new(),
-                facets: Vec::new(),
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    let Some(mut row) = head.into_iter().next() else {
-        return Ok(None);
-    };
-
-    let mut st = conn.prepare(
-        "SELECT r.format, f.rel_path, f.size, f.hash FROM representations r \
-         JOIN files f ON f.id = r.file_id WHERE r.asset_id = ?1 ORDER BY r.format",
-    )?;
-    let reps = st.query_map([id.as_str()], |r| {
-        Ok(FileRowOut {
-            format: r.get(0)?,
-            rel: r.get(1)?,
-            size: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
-            hash: r.get(3)?,
-            via: String::new(),
-        })
-    })?;
-    for r in reps {
-        row.reps.push(r?);
-    }
-    let mut st = conn.prepare(
-        "SELECT c.format, f.rel_path, f.size, f.hash, c.via FROM companions c \
-         JOIN files f ON f.id = c.file_id WHERE c.asset_id = ?1 ORDER BY c.format, f.rel_path",
-    )?;
-    let comps = st.query_map([id.as_str()], |r| {
-        Ok(FileRowOut {
-            format: r.get(0)?,
-            rel: r.get(1)?,
-            size: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
-            hash: r.get(3)?,
-            via: r.get(4)?,
-        })
-    })?;
-    for c in comps {
-        row.companions.push(c?);
-    }
-    let mut st = conn.prepare(
-        "SELECT tag, source, confidence, provisional FROM tags WHERE asset_id = ?1 ORDER BY tag, source",
-    )?;
-    let tags = st.query_map([id.as_str()], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, Option<f64>>(2)?,
-            r.get::<_, i64>(3)? != 0,
-        ))
-    })?;
-    for t in tags {
-        row.tags.push(t?);
-    }
-    let mut st =
-        conn.prepare("SELECT name, value FROM facets WHERE asset_id = ?1 ORDER BY name, value")?;
-    let facets = st.query_map([id.as_str()], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-    })?;
-    for f in facets {
-        row.facets.push(f?);
-    }
-    Ok(Some(row))
+fn db_asset(index: &Path, key: &str) -> Result<Option<AssetRecord>, CoreError> {
+    with_index!(index, |conn| core_read::get_asset(&conn, key))
 }
 
 // ---------------------------------------------------------------------------------------------
