@@ -46,12 +46,18 @@ If a command prints "run the same command again" (exit 6), run it again: hashing
 ## 3. Kenney and LimeZu
 
 ```powershell
-assetarium-cli pack add kenney-all --from "$GA\Kenney Game Assets All-in-1 3.5.0" --version 3.5.0 --rules kenney --title "Kenney Game Assets All-in-1"
+# Kenney: the rule pack matches sub-pack names (e.g. "Platformer Kit"), so add each top folder of the bundle as its own pack
+# (QA-5: the same sample classified 62 % added from the root, 72 % added from "3D assets").
+$K = "$GA\Kenney Game Assets All-in-1 3.5.0"
+assetarium-cli pack add kenney-3d    --from "$K\3D assets"  --version 3.5.0 --rules kenney --title "Kenney 3D assets"
+assetarium-cli pack add kenney-2d    --from "$K\2D assets"  --version 3.5.0 --rules kenney --title "Kenney 2D assets"
+assetarium-cli pack add kenney-ui    --from "$K\UI assets"  --version 3.5.0 --rules kenney --title "Kenney UI assets"
+assetarium-cli pack add kenney-audio --from "$K\Audio"      --version 3.5.0 --rules kenney --title "Kenney Audio"
 assetarium-cli pack add limezu-modern-exteriors --from "$GA\modernexteriors-win" --version 1 --rules limezu --title "LimeZu Modern Exteriors"
 assetarium-cli pack add limezu-modern-interiors --from "$GA\moderninteriors-win-41.4" --version 41.4 --rules limezu --title "LimeZu Modern Interiors"
 ```
 
-Pack slugs are permanent once used (WP-40 open question 2): change them before the first `pack add` if you prefer others. `Modern_Interiors_v41.4` is a duplicate and is skipped. Licences can be recorded with `--license`.
+Pack slugs are permanent once used (WP-40 open question 2): change them before the first `pack add` if you prefer others. Kenney's `Archive`, `Early access`, `Goodies`, `Icons` and `Other` folders can be added the same way if you want them. For LimeZu, add the folder that holds the theme-sorter folders (`modernexteriors-win`); QA-5 measured about 2 points less when a deeper folder was added. `Modern_Interiors_v41.4` is a duplicate and is skipped. Licences can be recorded with `--license`.
 
 ## 4. Analyze, thumbnails, classification
 
