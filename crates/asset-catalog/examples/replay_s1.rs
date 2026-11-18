@@ -83,10 +83,10 @@ fn refs_table(dir: &Path) -> (RefsTable, usize) {
             v["size"].as_u64(),
             v["blake3"]
                 .as_str()
-                .and_then(|s| s.parse::<BlobHash>().ok()),
+                .and_then(|s| BlobHash::from_hex(s).ok()),
             v["sha256"]
                 .as_str()
-                .and_then(|s| s.parse::<Sha256Hash>().ok()),
+                .and_then(|s| Sha256Hash::from_hex(s).ok()),
         ) else {
             continue;
         };

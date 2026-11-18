@@ -222,7 +222,6 @@ fn pack_update_json_and_exit_codes() {
 }
 
 #[test]
-#[ignore = "needs WP-31"]
 fn pack_update_stages_with_exit_zero() {
     let env = Env::new();
     let v1 = env.add_fixture(7);
@@ -297,7 +296,6 @@ fn pack_add_from_manifest_usage() {
 }
 
 #[test]
-#[ignore = "needs WP-31"]
 fn pack_add_from_manifest_adds_without_a_root() {
     let env = Env::new();
     let v1 = env.dir("src/v1");
@@ -330,8 +328,13 @@ fn pack_add_from_manifest_adds_without_a_root() {
         !roots.exists() || !fs::read_to_string(roots).unwrap().contains("fixture"),
         "no root is recorded"
     );
-    let o = run(&env, &["pack", "show", "fixture", "--json"]);
+    let o = run(&env, &["packs", "--json"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
+    let j = o.json();
+    let p = &j["packs"][0];
+    assert_eq!(p["pack"], "fixture");
+    assert_eq!(p["release"], "1.0.0");
+    assert_eq!(p["available"], false, "no folder on this machine");
 }
 
 #[test]
@@ -373,7 +376,6 @@ fn projects_cli() {
 }
 
 #[test]
-#[ignore = "needs WP-31"]
 fn pack_diff_exit_codes_and_json() {
     let env = Env::new();
     let v1 = env.add_fixture(7);

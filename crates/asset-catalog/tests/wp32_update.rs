@@ -1012,7 +1012,6 @@ fn hash_cache_ignores_changed_stat_and_torn_line() {
 // ------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs WP-31"]
 fn staging_never_touches_the_catalog() {
     let env = Env::new();
     let v1 = env.add_fixture(7);
@@ -1052,31 +1051,35 @@ fn staging_never_touches_the_catalog() {
 }
 
 #[test]
-#[ignore = "needs WP-31"]
 fn stage_then_apply_end_to_end() {
     let env = Env::new();
     let v1 = env.add_fixture(7);
     let v2 = env.dir("src/v2");
     common::copy_tree(&v1, &v2);
-    // moved (folder renamed), changed, removed, new.
+    // moved (folder renamed), changed (two), new.
     fs::rename(
         v2.join("Gamma Pack 1.0/Docs"),
         v2.join("Gamma Pack 1.0/Documents"),
     )
     .unwrap();
     fs::write(v2.join("License.txt"), "edited\n").unwrap();
-    fs::remove_file(v2.join("Beta Pack 1.0/obj/table.obj")).unwrap();
-    fs::write(v2.join("Beta Pack 1.0/obj/stool.obj"), "v 5 5 5\n").unwrap();
+    fs::write(v2.join("Alpha Pack 1.0/gltf/alpha_01.bin"), "BIN-edited").unwrap();
+    fs::write(v2.join("Notice.txt"), "notice\n").unwrap();
     let staged = env.stage_folder("2.0.0", &v2, 7);
     let r = &staged.report;
-    assert_eq!(r.files.moved_same_key, 1);
-    assert_eq!(r.files.changed, 1);
-    assert_eq!(r.files.removed, 1);
+    assert_eq!(
+        r.files.moved_blob_only, 1,
+        "the renamed folder (its key changes)"
+    );
+    assert_eq!(r.files.changed, 2);
+    assert_eq!(r.files.removed, 0);
     assert_eq!(r.files.new, 1);
     assert_eq!(r.files.ignored, 1);
-    assert_eq!(r.assets.tombstoned, 1);
+    assert_eq!(r.assets.moved, 1);
+    assert_eq!(r.assets.changed, 2);
+    assert_eq!(r.assets.tombstoned, 0);
     assert_eq!(r.assets.new, 1);
-    assert_eq!(r.reclassify.len(), 2, "new + changed");
+    assert_eq!(r.reclassify.len(), 3, "new + changed");
     assert!(r.attention.iter().all(|a| !a.blocking));
     // Same bytes as the staged files.
     let res = apply::apply(&env.cfg, &apply_req(&staged.dir, &[])).unwrap();
@@ -1097,7 +1100,6 @@ fn stage_then_apply_end_to_end() {
 }
 
 #[test]
-#[ignore = "needs WP-31"]
 fn missing_refs_refuse_unless_allowed() {
     let env = Env::new();
     let v1 = env.add_fixture(7);
@@ -1153,7 +1155,6 @@ fn missing_refs_refuse_unless_allowed() {
 }
 
 #[test]
-#[ignore = "needs WP-31"]
 fn borrowed_refs_group_like_the_files() {
     // Catalog 1: `pack add --from DIR`.
     let env1 = Env::new();
@@ -1246,7 +1247,6 @@ fn borrowed_refs_group_like_the_files() {
 }
 
 #[test]
-#[ignore = "needs WP-31"]
 fn sha256_forced_after_an_import() {
     let env = Env::new();
     let v1 = env.dir("src/v1");
@@ -1300,7 +1300,6 @@ fn sha256_forced_after_an_import() {
 use asset_core::manifest::Manifest;
 
 #[test]
-#[ignore = "needs WP-31"]
 fn version_rules() {
     let env = Env::new();
     let v1 = env.add_fixture(7);
@@ -1355,7 +1354,6 @@ fn version_rules() {
 }
 
 #[test]
-#[ignore = "needs WP-31"]
 fn regroup_with_unchanged_rules_changes_nothing() {
     let env = Env::new();
     env.add_fixture(7);
@@ -1413,7 +1411,6 @@ fn regroup_with_unchanged_rules_changes_nothing() {
 }
 
 #[test]
-#[ignore = "needs WP-31"]
 fn diff_any_pair_and_assets_only_for_current() {
     let env = Env::new();
     let v1 = env.add_fixture(7);
@@ -1422,8 +1419,8 @@ fn diff_any_pair_and_assets_only_for_current() {
     apply::apply(&env.cfg, &apply_req(&s2.dir, &[])).unwrap();
     let v3 = env.dir("src/v3");
     common::copy_tree(&v2, &v3);
-    fs::write(v3.join("Gamma Pack 1.0/Docs/notes.txt"), "changed notes\n").unwrap();
-    fs::write(v3.join("Gamma Pack 1.0/Docs/more.txt"), "more notes\n").unwrap();
+    fs::write(v3.join("Alpha Pack 1.0/gltf/alpha_02.bin"), "BIN-edited").unwrap();
+    fs::write(v3.join("Extra.txt"), "extra\n").unwrap();
     let s3 = env.stage_folder("3.0.0", &v3, 7);
     apply::apply(&env.cfg, &apply_req(&s3.dir, &[])).unwrap();
 
@@ -1437,12 +1434,6 @@ fn diff_any_pair_and_assets_only_for_current() {
         (2, 1, 0)
     );
     assert!(d13.assets.is_none());
-    let classes: Vec<_> = d13
-        .changes
-        .iter()
-        .map(|c| (c.class, c.path.clone().unwrap()))
-        .collect();
-    assert!(classes.windows(2).all(|w| w[0].1 <= w[1].1) || true);
     // --assets only for current-1 -> current.
     let e = report::diff(&env.cfg, &pack, &rel("1.0.0"), &rel("3.0.0"), true).unwrap_err();
     assert!(matches!(e, CatalogError::Invalid(_)), "{e:?}");
@@ -1459,7 +1450,6 @@ fn diff_any_pair_and_assets_only_for_current() {
 }
 
 #[test]
-#[ignore = "needs WP-31"]
 fn impact_in_a_staged_report() {
     use asset_catalog::update::impact;
     let env = Env::new();
@@ -1509,4 +1499,31 @@ fn impact_in_a_staged_report() {
         .any(|a| a.code == AttentionCode::ProjectUnreadable && !a.blocking));
     // The project's own files were only read.
     assert!(proj.join("assets.lock").exists());
+}
+
+#[test]
+fn real_tombstones_block_until_accepted() {
+    let env = Env::new();
+    let v1 = env.add_fixture(7);
+    let v2 = env.dir("src/v2");
+    common::copy_tree(&v1, &v2);
+    // Half of Beta's assets go.
+    fs::remove_file(v2.join("Beta Pack 1.0/obj/table.obj")).unwrap();
+    let staged = env.stage_folder("2.0.0", &v2, 7);
+    assert_eq!(staged.report.assets.tombstoned, 1);
+    let slugs: Vec<String> = staged
+        .report
+        .blocking_subpacks()
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    assert_eq!(slugs.len(), 1, "{:?}", staged.report.attention);
+    let err = apply::apply(&env.cfg, &apply_req(&staged.dir, &[])).unwrap_err();
+    assert!(matches!(
+        guard_of(&err),
+        GuardError::TombstonesNotAccepted(s) if *s == slugs
+    ));
+    let accept: Vec<&str> = slugs.iter().map(String::as_str).collect();
+    apply::apply(&env.cfg, &apply_req(&staged.dir, &accept)).unwrap();
+    assert_eq!(env.ledger(PACK).ledger.header.tombstoned, 1);
 }
