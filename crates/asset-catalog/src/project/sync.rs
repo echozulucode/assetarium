@@ -159,8 +159,10 @@ pub struct StaleEntry {
     pub reason: String,
 }
 
-/// `{ok, unlocked[], stale[], missing[], modified[], gitignore}` (§11). `gitignore` is one of
-/// `ok`, `missing`, `mismatch`, `unexpected`.
+/// `{ok, unlocked[], stale[], missing[], modified[], gitignore, git, notIgnored[], tracked[]}`
+/// (§11, §17). `gitignore` is one of `ok`, `missing`, `mismatch`, `unexpected`. `git` is
+/// `checked` (git itself was asked), `unavailable` (no usable `git` on PATH), `not_a_repository`
+/// or `not_applicable` (`commit_assets = true`); only `checked` fills `notIgnored` and `tracked`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncCheck {
@@ -170,6 +172,15 @@ pub struct SyncCheck {
     pub missing: Vec<String>,
     pub modified: Vec<String>,
     pub gitignore: String,
+    #[serde(default)]
+    pub git: String,
+    /// Locked files on disk that git does not ignore (a user rule after the block, a global
+    /// negation, ...). Only with `git: "checked"`.
+    #[serde(default)]
+    pub not_ignored: Vec<String>,
+    /// Locked files on disk that git tracks (e.g. `git add -f`). Only with `git: "checked"`.
+    #[serde(default)]
+    pub tracked: Vec<String>,
 }
 
 /// One asset of an `import_assets` call (`id` may also be a handle).
@@ -404,6 +415,26 @@ impl Source for LazySource<'_> {
 // Project root, paths, layout
 // ---------------------------------------------------------------------------------------------
 
+/// [`hash_file`] whose I/O errors name the file.
+fn hash_at(root: &Path, target: &Path) -> Result<Option<BlobHash>, CatalogError> {
+    hash_file(target).map_err(|e| match e {
+        CoreError::Io(io) => io_at(root, target, io),
+        other => map_core(other),
+    })
+}
+
+/// An I/O error that names the path it failed on (project-relative where possible), keeping its
+/// kind: "Permission denied" alone does not say where.
+fn io_at(root: &Path, path: &Path, e: std::io::Error) -> CatalogError {
+    let shown = path
+        .strip_prefix(root)
+        .unwrap_or(path)
+        .display()
+        .to_string();
+    let shown = if shown.is_empty() { ".".into() } else { shown };
+    CatalogError::Io(std::io::Error::new(e.kind(), format!("{shown}: {e}")))
+}
+
 /// The project folder: `explicit` as given, else the nearest folder from `start` upwards that
 /// holds `assets.toml`. Canonical.
 pub fn find_project_root(explicit: Option<&Path>, start: &Path) -> Result<PathBuf, CatalogError> {
@@ -446,6 +477,17 @@ fn canonical_dir(p: &Path) -> Result<PathBuf, CatalogError> {
 /// Walk `rel` below the canonical `root`, refusing links and non-folders on the way; with
 /// `create`, make missing folders. Returns the path (which may not exist when `create` is false).
 fn walk_dir(root: &Path, rel: &RelPath, create: bool) -> Result<PathBuf, CatalogError> {
+    walk_dir_t(root, rel, create, &mut Vec::new())
+}
+
+/// [`walk_dir`] that also records every folder it created, so a failed run can remove the ones
+/// it left empty.
+fn walk_dir_t(
+    root: &Path,
+    rel: &RelPath,
+    create: bool,
+    created: &mut Vec<PathBuf>,
+) -> Result<PathBuf, CatalogError> {
     let mut cur = root.to_path_buf();
     let mut missing = false;
     for seg in rel.as_str().split('/') {
@@ -469,20 +511,23 @@ fn walk_dir(root: &Path, rel: &RelPath, create: bool) -> Result<PathBuf, Catalog
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if create {
-                    if let Err(e) = fs::create_dir(&cur) {
-                        if !cur.is_dir() {
-                            return Err(e.into());
+                    match fs::create_dir(&cur) {
+                        Ok(()) => created.push(cur.clone()),
+                        Err(e) => {
+                            if !cur.is_dir() {
+                                return Err(io_at(root, &cur, e));
+                            }
                         }
                     }
                 } else {
                     missing = true;
                 }
             }
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(io_at(root, &cur, e)),
         }
     }
     if !missing {
-        let canon = cur.canonicalize()?;
+        let canon = cur.canonicalize().map_err(|e| io_at(root, &cur, e))?;
         check_canonical(root, &canon, rel)?;
     }
     Ok(cur)
@@ -525,18 +570,22 @@ fn lock_project(root: &Path) -> Result<ProjectLock, CatalogError> {
         .truncate(false)
         .read(true)
         .write(true)
-        .open(dir.join("lock"))?;
+        .open(dir.join("lock"))
+        .map_err(|e| io_at(root, &dir.join("lock"), e))?;
     let deadline = Instant::now() + asset_core::lock::DEFAULT_WAIT;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(ProjectLock { _file: file }),
             Err(TryLockError::WouldBlock) => {
                 if Instant::now() >= deadline {
-                    return Err(map_core(asset_core::error::GuardError::Locked.into()));
+                    return Err(CatalogError::Denied(
+                        "project is locked by another writer (a sync or import is running in this project); try again in a moment"
+                            .into(),
+                    ));
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
-            Err(TryLockError::Error(e)) => return Err(e.into()),
+            Err(TryLockError::Error(e)) => return Err(io_at(root, &dir.join("lock"), e)),
         }
     }
 }
@@ -544,6 +593,15 @@ fn lock_project(root: &Path) -> Result<ProjectLock, CatalogError> {
 /// The file path for project-relative `dest`: its folder is walked (and created with `create`)
 /// safely; the file itself must not be a link or a folder.
 fn file_target(root: &Path, dest: &RelPath, create: bool) -> Result<PathBuf, CatalogError> {
+    file_target_t(root, dest, create, &mut Vec::new())
+}
+
+fn file_target_t(
+    root: &Path,
+    dest: &RelPath,
+    create: bool,
+    created: &mut Vec<PathBuf>,
+) -> Result<PathBuf, CatalogError> {
     let (dir, name) = match dest.as_str().rsplit_once('/') {
         Some((d, n)) => (Some(d), n),
         None => (None, dest.as_str()),
@@ -551,7 +609,7 @@ fn file_target(root: &Path, dest: &RelPath, create: bool) -> Result<PathBuf, Cat
     let base = match dir {
         Some(d) => {
             let rel = RelPath::parse(d).map_err(|e| map_core(CoreError::Path(e)))?;
-            walk_dir(root, &rel, create)?
+            walk_dir_t(root, &rel, create, created)?
         }
         None => root.to_path_buf(),
     };
@@ -902,6 +960,21 @@ enum Copied {
 fn copy_verified(
     src: &Path,
     target: &Path,
+    label: &str,
+    want: &BlobHash,
+    prev: Option<&BlobHash>,
+) -> Result<Copied, CatalogError> {
+    copy_verified_inner(src, target, want, prev).map_err(|e| match e {
+        CatalogError::Io(io) => {
+            CatalogError::Io(std::io::Error::new(io.kind(), format!("{label}: {io}")))
+        }
+        other => other,
+    })
+}
+
+fn copy_verified_inner(
+    src: &Path,
+    target: &Path,
     want: &BlobHash,
     prev: Option<&BlobHash>,
 ) -> Result<Copied, CatalogError> {
@@ -991,6 +1064,8 @@ struct Job<'a> {
     restored: bool,
     prev: Option<BlobHash>,
     write: bool,
+    /// Outside an import's scope: not checked, not copied.
+    inert: bool,
 }
 
 /// Which existing files with other content may be replaced.
@@ -1019,6 +1094,9 @@ struct ApplyOpts {
     /// everything else when one file was edited by hand, then reports it (exit 5); an import
     /// refuses before writing anything.
     deletions: bool,
+    /// An import: only the assets asked for are written, replaced or deleted; every other entry
+    /// is left exactly as it is on disk. `None` for `sync`.
+    scope: Option<BTreeSet<String>>,
 }
 
 /// Add what a failed run did to the error text: written, rolled back, left alone.
@@ -1120,15 +1198,32 @@ fn apply(
     // Pre-pass: nothing is written until every destination and source has been checked.
     let mut jobs: BTreeMap<String, Job> = BTreeMap::new();
     for a in &plan.lock.assets {
+        let restored = plan.restored.contains(&a.id);
+        let inert = o
+            .scope
+            .as_ref()
+            .is_some_and(|s| restored && !s.contains(&a.selector));
         for f in &a.files {
-            jobs.entry(f.dest.key()).or_insert_with(|| Job {
+            let job = Job {
                 file: f,
                 pack: &a.pack,
                 selector: &a.selector,
-                restored: plan.restored.contains(&a.id),
+                restored,
                 prev: None,
                 write: false,
-            });
+                inert,
+            };
+            match jobs.entry(f.dest.key()) {
+                std::collections::btree_map::Entry::Vacant(v) => {
+                    v.insert(job);
+                }
+                // A file shared with an asset the import asked for belongs to the import.
+                std::collections::btree_map::Entry::Occupied(mut v) => {
+                    if v.get().inert && !inert {
+                        v.insert(job);
+                    }
+                }
+            }
         }
     }
     let old_by_key: BTreeMap<String, &BlobHash> = ctx
@@ -1140,8 +1235,11 @@ fn apply(
         .collect();
     let mut edited: Vec<String> = Vec::new();
     for job in jobs.values_mut() {
+        if job.inert {
+            continue;
+        }
         let target = file_target(root, &job.file.dest, false)?;
-        job.prev = hash_file(&target).map_err(map_core)?;
+        job.prev = hash_at(root, &target)?;
         match &job.prev {
             Some(h) if *h == job.file.h => {}
             Some(h) => {
@@ -1150,9 +1248,15 @@ fn apply(
                     .is_some_and(|o| *o == h);
                 if !ours && !o.overwrite.allows(job.selector) {
                     if !o.deletions {
+                        let how = match &o.overwrite {
+                            Overwrite::No => "move it away or pass overwrite (overwrite covers only the assets you import)".to_owned(),
+                            _ => format!(
+                                "overwrite covers only the assets you asked to import, and this file is part of {}; move it away",
+                                job.selector
+                            ),
+                        };
                         return Err(CatalogError::Conflict(format!(
-                            "dest_exists: {} exists with different content that Assetarium did not write; \
-                             move it away or pass overwrite",
+                            "dest_exists: {} exists with different content that Assetarium did not write; {how}",
                             job.file.dest.as_str()
                         ))
                         .into());
@@ -1181,19 +1285,26 @@ fn apply(
     // Files of the old lock that the new lock no longer names: delete the ones sync wrote and
     // can still prove (hash unchanged, source in the pack's manifests); keep the rest, ignored.
     let keep: BTreeSet<String> = jobs.keys().cloned().collect();
-    let mut gone: BTreeMap<String, (&LockFileEntry, &str)> = BTreeMap::new();
-    for a in &ctx.lock.assets {
-        for f in &a.files {
-            let key = f.dest.key();
-            if !keep.contains(&key) {
-                gone.entry(key).or_insert((f, a.pack.as_str()));
+    let in_scope = |sel: &str| o.scope.as_ref().is_none_or(|s| s.contains(sel));
+    // (file, pack, whether this run may delete it)
+    let mut gone: BTreeMap<String, (&LockFileEntry, &str, bool)> = BTreeMap::new();
+    for pass_scoped in [true, false] {
+        for a in &ctx.lock.assets {
+            if in_scope(&a.selector) != pass_scoped {
+                continue;
+            }
+            for f in &a.files {
+                let key = f.dest.key();
+                if !keep.contains(&key) {
+                    gone.entry(key).or_insert((f, a.pack.as_str(), pass_scoped));
+                }
             }
         }
     }
     let mut manifests: HashMap<String, Option<HashSet<String>>> = HashMap::new();
     let mut to_delete: Vec<(PathBuf, &LockFileEntry)> = Vec::new();
     let mut kept_files: Vec<&RelPath> = Vec::new();
-    for (f, pack) in gone.values() {
+    for (f, pack, mine) in gone.values() {
         let kept = |result: &mut SyncResult, why: &str| {
             result.kept.push(KeptFile {
                 dest: f.dest.as_str().to_owned(),
@@ -1208,13 +1319,13 @@ fn apply(
                 continue;
             }
         };
-        match hash_file(&target).map_err(map_core)? {
+        match hash_at(root, &target)? {
             None => {}
             Some(h) if h == f.h => {
-                if !o.deletions {
+                if !*mine {
                     kept(
                         &mut result,
-                        "no longer in the lock; an import never deletes, run `sync` to remove it",
+                        "belonged to an entry this import was not asked about; an import only removes files of the assets it imports. Remove it by hand",
                     );
                     kept_files.push(&f.dest);
                 } else if forbidden_name(&f.dest).is_some() {
@@ -1287,6 +1398,7 @@ fn apply(
 
     // Copy, then assets.toml (import) and the lock. A failure removes the files this run created.
     let mut created: Vec<PathBuf> = Vec::new();
+    let mut created_dirs: Vec<PathBuf> = Vec::new();
     let mut replaced: Vec<String> = Vec::new();
     let copy = (|| -> Result<(), SyncError> {
         for job in jobs.values() {
@@ -1294,11 +1406,17 @@ fn apply(
                 continue;
             }
             if !dry_run {
-                let target = file_target(root, &job.file.dest, true)?;
+                let target = file_target_t(root, &job.file.dest, true, &mut created_dirs)?;
                 let src = source
                     .locate(job.pack, &job.file.src)?
                     .ok_or_else(|| CatalogError::NotFound(job.file.src.as_str().to_owned()))?;
-                match copy_verified(&src, &target, &job.file.h, job.prev.as_ref())? {
+                match copy_verified(
+                    &src,
+                    &target,
+                    job.file.dest.as_str(),
+                    &job.file.h,
+                    job.prev.as_ref(),
+                )? {
                     Copied::Done => {
                         if job.prev.is_none() {
                             created.push(target);
@@ -1348,6 +1466,10 @@ fn apply(
                 removed.push(p.strip_prefix(root).unwrap_or(p).display().to_string());
             }
         }
+        // Folders this run made and the rollback left empty go too (never any other folder).
+        for d in created_dirs.iter().rev() {
+            let _ = fs::remove_dir(d);
+        }
         let mut note = String::new();
         if !result.written.is_empty() {
             note.push_str(&format!(
@@ -1375,7 +1497,7 @@ fn apply(
     // Deletions.
     for (target, f) in &to_delete {
         if !dry_run {
-            fs::remove_file(target)?;
+            fs::remove_file(target).map_err(|e| io_at(root, target, e))?;
             prune_empty_dirs(root, &f.dest);
         }
         result.removed.push(f.dest.as_str().to_owned());
@@ -1446,6 +1568,7 @@ pub fn sync(source: &dyn Source, opts: &SyncOptions) -> Result<SyncResult, SyncE
                 Overwrite::No
             },
             deletions: true,
+            scope: None,
         },
         &mut || Ok(()),
     )
@@ -1517,11 +1640,29 @@ pub fn check(project: &Path, files: bool) -> Result<SyncCheck, CatalogError> {
     }
     let required = required_gitignore(cfg, &ctx.lock);
     let gi = gitignore::status(&ctx.root, required.as_deref())?;
+    let (git, not_ignored, tracked) = if required.is_none() {
+        ("not_applicable".to_owned(), Vec::new(), Vec::new())
+    } else {
+        let mut on_disk: Vec<String> = Vec::new();
+        let mut seen = BTreeSet::new();
+        for a in &ctx.lock.assets {
+            for f in &a.files {
+                if seen.insert(f.dest.key())
+                    && fs::symlink_metadata(ctx.root.join(f.dest.as_str())).is_ok()
+                {
+                    on_disk.push(f.dest.as_str().to_owned());
+                }
+            }
+        }
+        git_check(&ctx.root, &on_disk)
+    };
     let ok = unlocked.is_empty()
         && stale.is_empty()
         && missing.is_empty()
         && modified.is_empty()
-        && gi == gitignore::Status::Ok;
+        && gi == gitignore::Status::Ok
+        && not_ignored.is_empty()
+        && tracked.is_empty();
     Ok(SyncCheck {
         ok,
         unlocked,
@@ -1529,7 +1670,104 @@ pub fn check(project: &Path, files: bool) -> Result<SyncCheck, CatalogError> {
         missing,
         modified,
         gitignore: gi.as_str().to_owned(),
+        git,
+        not_ignored,
+        tracked,
     })
+}
+
+/// Run `git` (never through a shell) in `root` with `args`, feeding `input` on stdin. `None`
+/// when git cannot be started.
+fn run_git(root: &Path, args: &[&str], input: Option<Vec<u8>>) -> Option<std::process::Output> {
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    // Feed stdin from a thread so a long list cannot deadlock against git's output.
+    let writer = input.and_then(|bytes| {
+        child.stdin.take().map(|mut si| {
+            std::thread::spawn(move || {
+                let _ = si.write_all(&bytes);
+            })
+        })
+    });
+    let out = child.wait_with_output().ok();
+    if let Some(w) = writer {
+        let _ = w.join();
+    }
+    out
+}
+
+/// What git itself says about the locked files that exist on disk: `(git, notIgnored, tracked)`.
+/// One `git check-ignore -z --stdin` and one `git ls-files -z` cover every file. Without git on
+/// PATH, or outside a work tree, the text check of the managed block is all there is.
+fn git_check(root: &Path, files: &[String]) -> (String, Vec<String>, Vec<String>) {
+    let none = |s: &str| (s.to_owned(), Vec::new(), Vec::new());
+    let Some(probe) = run_git(root, &["rev-parse", "--is-inside-work-tree"], None) else {
+        return none("unavailable");
+    };
+    if !probe.status.success() {
+        let err = String::from_utf8_lossy(&probe.stderr).to_lowercase();
+        return none(if err.contains("not a git repository") {
+            "not_a_repository"
+        } else {
+            "unavailable"
+        });
+    }
+    if String::from_utf8_lossy(&probe.stdout).trim() != "true" {
+        return none("not_a_repository");
+    }
+    if files.is_empty() {
+        return none("checked");
+    }
+    let mut input = Vec::new();
+    for f in files {
+        input.extend_from_slice(f.as_bytes());
+        input.push(0);
+    }
+    let split = |b: &[u8]| -> BTreeSet<String> {
+        b.split(|c| *c == 0)
+            .filter(|p| !p.is_empty())
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect()
+    };
+    // Exit 0: some ignored, 1: none ignored, anything else: git could not answer.
+    let Some(ign) = run_git(root, &["check-ignore", "-z", "--stdin"], Some(input)) else {
+        return none("unavailable");
+    };
+    if !matches!(ign.status.code(), Some(0 | 1)) {
+        return none("unavailable");
+    }
+    let ignored = split(&ign.stdout);
+    let Some(ls) = run_git(root, &["ls-files", "-z"], None) else {
+        return none("unavailable");
+    };
+    if !ls.status.success() {
+        return none("unavailable");
+    }
+    let listed = split(&ls.stdout);
+    let tracked: Vec<String> = files
+        .iter()
+        .filter(|f| listed.contains(*f))
+        .cloned()
+        .collect();
+    // A tracked file is reported once, as tracked: git does not apply ignore rules to it.
+    let not_ignored: Vec<String> = files
+        .iter()
+        .filter(|f| !ignored.contains(*f) && !listed.contains(*f))
+        .cloned()
+        .collect();
+    ("checked".to_owned(), not_ignored, tracked)
 }
 
 fn import_impl(
@@ -1657,6 +1895,7 @@ fn import_impl(
             dry_run: false,
             overwrite,
             deletions: false,
+            scope: Some(accepted.iter().map(|e| e.selector.clone()).collect()),
         },
         &mut || atoml::upsert(&toml_path, &accepted).map(|_| ()),
     )

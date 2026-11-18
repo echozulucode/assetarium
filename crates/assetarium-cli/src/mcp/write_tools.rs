@@ -32,13 +32,20 @@ impl Server {
         Ok(match blocking(move || import_assets(&reader, &allowed, &req)).await {
             Ok(r) => {
                 let mut text = format!(
-                    "{} file(s) written, {} asset(s) skipped, lock {}\n",
+                    "{} file(s) written, {} removed, {} asset(s) skipped, lock {}\n",
                     r.written.len(),
+                    r.removed.len(),
                     r.skipped.len(),
                     if r.lock_updated { "updated" } else { "unchanged" }
                 );
                 for w in &r.written {
                     text.push_str(&format!("wrote {}\n", w.dest));
+                }
+                for d in &r.removed {
+                    text.push_str(&format!("removed {d}\n"));
+                }
+                for k in &r.kept {
+                    text.push_str(&format!("kept {} ({})\n", k.dest, k.reason));
                 }
                 for s in &r.skipped {
                     text.push_str(&format!("skipped {}: {}\n", s.id, s.reason));

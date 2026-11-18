@@ -512,7 +512,7 @@ fn m3_a_second_writer_waits_then_fails_locked() {
 // ------------------------------------------------------------------------- M4, D2
 
 #[test]
-fn m4_import_overwrite_covers_only_the_requested_assets_and_never_deletes() {
+fn m4_import_overwrite_covers_only_the_requested_assets_and_deletes_only_what_it_moved() {
     let env = Env::new();
     let packs = env.dir("fake");
     let mut f = Fake::new(&packs);
@@ -522,32 +522,29 @@ fn m4_import_overwrite_covers_only_the_requested_assets_and_never_deletes() {
     sync::import_local(&f, &req(&p, &[A, B], None, false)).unwrap();
     fs::write(p.join("assets/vendor/pk/X/a.gltf"), "mine A").unwrap();
     fs::write(p.join("assets/vendor/pk/Y/b.gltf"), "mine B").unwrap();
-    // Overwrite asked for B only: A's edited file is untouched, and the call is refused for A?
-    // Re-importing B with overwrite must not touch A (A is restored, not requested) ...
-    let e = sync::import_local(&f, &req(&p, &[B], None, true)).unwrap_err();
-    assert!(
-        e.to_string().contains("a.gltf"),
-        "A's edited file still blocks: {e}"
-    );
+    // Overwrite asked for B only: A is not requested, so A's edited file neither blocks the
+    // import nor is touched (WP-26, N2).
+    sync::import_local(&f, &req(&p, &[B], None, true)).unwrap();
     assert_eq!(
         fs::read_to_string(p.join("assets/vendor/pk/X/a.gltf")).unwrap(),
         "mine A"
     );
     assert_eq!(
         fs::read_to_string(p.join("assets/vendor/pk/Y/b.gltf")).unwrap(),
-        "mine B"
+        "GB"
     );
+    fs::write(p.join("assets/vendor/pk/Y/b.gltf"), "mine B").unwrap();
     // ... and asking for both replaces both.
     sync::import_local(&f, &req(&p, &[A, B], None, true)).unwrap();
     assert_eq!(
         fs::read_to_string(p.join("assets/vendor/pk/X/a.gltf")).unwrap(),
         "GA"
     );
-    // Imports never delete: change A's dest, the old copy stays (kept, ignored).
+    // WP-26 (N1): an import deletes the old unedited copy of the asset it moves (and only that).
     let r = sync::import_local(&f, &req(&p, &[A], Some("assets/props"), false)).unwrap();
-    assert!(r.removed.is_empty());
-    assert!(p.join("assets/vendor/pk/X/a.gltf").is_file());
-    assert!(r.kept.iter().any(|k| k.dest == "assets/vendor/pk/X/a.gltf"));
+    assert_eq!(r.removed, vec!["assets/vendor/pk/X/a.gltf".to_owned()]);
+    assert!(!p.join("assets/vendor/pk/X/a.gltf").exists());
+    assert!(p.join("assets/vendor/pk/Y/b.gltf").is_file());
     assert_all_ignored(&p);
 }
 

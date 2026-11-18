@@ -4,7 +4,8 @@
 //! `sync [--update [ID…]] [--dry-run]` copies the locked assets into the project (reading only
 //! `roots.toml` and the pack folders when the lock is current). `sync --check [--files]` needs
 //! neither the catalog nor the packs: it compares `assets.toml`, `assets.lock` and the managed
-//! `.gitignore` block (exit 4 on a difference). Stdout: `SyncResult` / `SyncCheck` with `--json`.
+//! `.gitignore` block (exit 4 on a difference); when `git` is on PATH and the project is in a work
+//! tree it also asks git whether every locked file is ignored and untracked. Stdout: `SyncResult` / `SyncCheck` with `--json`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -65,6 +66,12 @@ fn run_check(global: &Global, args: &Args) -> ExitCode {
                 }
                 if c.gitignore != "ok" {
                     println!("gitignore {} (run `sync`)", c.gitignore);
+                }
+                for d in &c.not_ignored {
+                    println!("not ignored  {d} (git does not ignore it; check .gitignore rules after the managed block)");
+                }
+                for d in &c.tracked {
+                    println!("tracked   {d} (git tracks it; run `git rm --cached`)");
                 }
             }
             ExitCode::from(if c.ok {

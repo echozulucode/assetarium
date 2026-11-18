@@ -1,9 +1,12 @@
 {
+  "git": "not_a_repository",
   "gitignore": "ok",
   "missing": [],
   "modified": [],
+  "notIgnored": [],
   "ok": false,
   "stale": [],
+  "tracked": [],
   "unlocked": [
     "ast_7k3f9q2m"
   ]
