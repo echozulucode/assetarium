@@ -1460,3 +1460,18 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 19.2 | FBX outside 7000–7999 (6.x and older) is `failed` with `unsupported:version`. ASCII FBX `triangles_est` is an estimate (`n/3`) |
 | 19.2 | `facts.grid` is emitted with `confidence` for any grid at ≥ 0.5; `index.cells`/`index.tile_size` only at ≥ 0.9, which is also the index's sheet rule (cells ≥ 4) |
 | 19.2 | `analyze()` takes no tile hints; `analyze_image` does. `fbx_vs_sibling` recomputes the sibling rule from the folder listing (no catalog read) |
+
+### 18.12 WP-33 changes (FE-3 and QA-3 fixes, lead, 2026-11-17)
+
+| § | Change | Source |
+|---|---|---|
+| 18.6 | A reused saved walk is re-stat'ed entry by entry; its header (scope = pack and version, source path, creation time, 24 h expiry) must match or it is discarded; it is deleted on any exit but 6. The walk itself pauses at the deadline and resumes from a cursor in the walk file (progress `total` 0 = unknown during the walk). References are stored only under the hash of the bytes just parsed | FE-3 H1, QA-3 D2 |
+| 18.6 | A hash-cache line is not reused when its mtime is 0, within 2 s of its write time, or when the file ID differs (unix; Windows has stat plus the racy guard only) | FE-3 M1 |
+| 18.7 | Stage and apply digest the bytes they hold. Apply refuses (exit 1) a staged ledger whose active reps or companions are not in the staged manifest with the same hash. Staging refuses a pending manifest of another release; `commit_release` never replaces a manifest whose own seq is committed | FE-3 M2, M3 |
+| 18.7 | `staging/`, `hashcache/`, `projects.toml`, the index, the cache and `roots.toml` inside the catalog are refused | FE-3 L1 |
+| 18.5 | Revival uses (sub-pack, key) and digest lookups (same result as before) | FE-3 L2 |
+| 18.3 | Cached references carry their extension class and serve only files of that class (rows without a class, written before v4.1, are accepted) | FE-3 L3 |
+| 18.3 | Listings skip folders that hold a nested `.git`, as the scanner does; a size sum over 2^64 is `Invalid` | FE-3 L4 |
+| 18.7 | `--relink` verifies the folder with the `pack locate` sample before `set_root`; apply without `--relink` warns `root_mismatch` when the recorded root fails that sample | FE-3 L5, QA-3 D7 |
+| 3 | Release versions never end with `.` | FE-3 L6 |
+| 9 | `pack add --from` takes `--budget-secs` and `--rescan` (same hashing, cache and exit 6 as `pack update`; nothing is written to the catalog until complete). Mode-only flags (`--refs-from`, `--format`, `--allow-missing-refs` with `--from`; `--accept-tombstones`, `--relink` outside `--apply`) are usage errors (exit 2). Data errors exit 1 and name the path. A no-change apply exits 0 with `applied: false` and writes nothing. In text mode, progress goes to stderr at most every 5 s; the "apply with:" hint carries `--accept-tombstones <slug>` when a blocking item exists. Editing only the counts in `report.json` is not refused (inputs and the recomputed gate are what `--apply` enforces) | QA-3 D1, D3, D4, D5, D6, D8 |

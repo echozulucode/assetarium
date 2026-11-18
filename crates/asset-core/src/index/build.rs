@@ -1014,7 +1014,11 @@ pub fn load_pack_with(
             if !refs::is_ref_bearing_ext(ext) {
                 continue;
             }
-            let Some(res) = cached_refs(cache, e.blake3.as_ref()) else {
+            // WP-33 L3: a cached result serves only files of the class it was parsed under
+            // (rows written before the class field are accepted).
+            let Some(res) = cached_refs(cache, e.blake3.as_ref())
+                .filter(|r| r.class.is_none() || r.is_for(&e.path))
+            else {
                 continue;
             };
             let mut ord = 0u32;
