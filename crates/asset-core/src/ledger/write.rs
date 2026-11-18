@@ -236,7 +236,7 @@ pub fn manifest_path(pack_dir: &Path, version: &ReleaseVersion) -> PathBuf {
 /// Cap on the header line read from a manifest (the header holds the sub-pack map).
 const MAX_MANIFEST_HEADER: u64 = 16 * 1024 * 1024;
 
-fn manifest_header(path: &Path) -> Result<ManifestHeader, CoreError> {
+pub(crate) fn manifest_header(path: &Path) -> Result<ManifestHeader, CoreError> {
     let f = fs::File::open(path)?;
     let mut line = String::new();
     BufReader::new(f.take(MAX_MANIFEST_HEADER)).read_line(&mut line)?;
