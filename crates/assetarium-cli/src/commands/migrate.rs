@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::Global;
+use asset_catalog::migrate::{asset_index, MigrateRequest};
+
+use crate::{exit, support, Global};
 
 #[derive(clap::Args, Debug)]
 pub struct Args {
@@ -28,6 +30,54 @@ pub enum Sub {
 }
 
 pub fn run(global: &Global, args: Args) -> ExitCode {
-    let _ = args;
-    crate::not_yet(global, "migrate", "WP-53")
+    let Sub::AssetIndex {
+        dir,
+        pack,
+        collection,
+        apply,
+        replace,
+    } = args.command;
+    support::run(global, |cfg| {
+        let r = asset_index(
+            cfg,
+            &MigrateRequest {
+                dir,
+                pack,
+                collection,
+                apply,
+                replace,
+            },
+        )?;
+        if global.json {
+            support::print_json(&r);
+        } else {
+            for k in &r.kits {
+                println!(
+                    "kit {}: {} members ({} tiles), {} unmatched  [{}]",
+                    k.kit,
+                    k.members,
+                    k.tiles,
+                    k.unmatched.len(),
+                    k.source
+                );
+                for u in &k.unmatched {
+                    println!("  unmatched {u}");
+                }
+            }
+            for f in &r.skipped_files {
+                println!("skipped {f}");
+            }
+            println!(
+                "{}",
+                if r.written {
+                    "kits.yaml written"
+                } else if apply {
+                    "nothing to write"
+                } else {
+                    "dry run: nothing written (use --apply)"
+                }
+            );
+        }
+        Ok(exit::OK)
+    })
 }

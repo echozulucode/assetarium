@@ -3,7 +3,9 @@
 
 use std::process::ExitCode;
 
-use crate::Global;
+use asset_catalog::tagging::{tag, TagRequest};
+
+use crate::{exit, support, Global};
 
 #[derive(clap::Args, Debug)]
 pub struct Args {
@@ -28,6 +30,42 @@ pub struct Args {
 }
 
 pub fn run(global: &Global, args: Args) -> ExitCode {
-    let _ = args;
-    crate::not_yet(global, "tag", "WP-53")
+    support::run(global, |cfg| {
+        let r = tag(
+            cfg,
+            &TagRequest {
+                ids: args.ids,
+                add: args.add,
+                remove: args.remove,
+                category: args.category,
+                kind: args.kind,
+                facets: args.facets,
+                note: args.note,
+                reviewed: args.reviewed,
+            },
+        )?;
+        if global.json {
+            support::print_json(&r);
+        } else {
+            for u in &r.updated {
+                println!(
+                    "{}: category {}, tags {}",
+                    u.id,
+                    u.category.as_deref().unwrap_or("-"),
+                    u.tags.join(", ")
+                );
+            }
+            for f in &r.files {
+                println!("wrote {f}");
+            }
+            for n in &r.not_found {
+                eprintln!("not found: {n}");
+            }
+        }
+        Ok(if r.updated.is_empty() {
+            exit::NOTHING_FOUND
+        } else {
+            exit::OK
+        })
+    })
 }
