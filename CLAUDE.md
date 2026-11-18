@@ -2,7 +2,7 @@
 
 A catalog for game assets (3D models, 2D art, audio): index, browse, search, preview, and hand assets to game projects through a CLI and an MCP server. Read `docs/plan.md` before proposing work and `docs/agent-team.md` before delegating.
 
-Status: Phase 0 spikes done 2026-11-17 (results in `docs/status.md`); contracts v1 frozen in `docs/implementation-plan.md`, awaiting Eric's approval. Build against the contracts; a change to a contract section bumps `contract_version`. Contracts approved by Eric 2026-11-17; Phase 1 in progress.
+Status: Phases 0, 1 and 2 done 2026-11-17 (`docs/status.md`, evidence in `docs/evidence/`). Contracts are at v3 (`docs/implementation-plan.md` §16-17); build against them, and a change to a contract section bumps `contract_version`. Phase 3 (pack update) waits for Eric's approval.
 
 ## Commands
 
