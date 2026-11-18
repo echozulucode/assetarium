@@ -7,7 +7,15 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::Global;
+use asset_catalog::ingest::{clock_from_env, minter_from_env};
+use asset_catalog::reader::map_core;
+use asset_catalog::update::apply::{self, ApplyRequest};
+use asset_catalog::update::report::ReportKind;
+use asset_catalog::update::stage::{self, StageEnv};
+use asset_core::types::PackId;
+
+use crate::commands::pack_update::parse_slugs;
+use crate::{exit, support, Global};
 
 #[derive(clap::Args, Debug)]
 pub struct Args {
@@ -31,6 +39,52 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
         apply,
         accept_tombstones,
     } = args;
-    let _ = (pack, allow_missing_refs, apply, accept_tombstones);
-    crate::not_yet(global, "pack regroup", "WP-32")
+    support::run(global, |cfg| {
+        let pack: PackId = pack.parse().map_err(map_core)?;
+        if let Some(report) = apply {
+            let req = ApplyRequest {
+                pack,
+                report,
+                accept_tombstones: parse_slugs(&accept_tombstones)?,
+                relink: false,
+                kind: ReportKind::Regroup,
+            };
+            let r = apply::apply(cfg, &req)?;
+            if global.json {
+                support::print_json(&r);
+            } else {
+                println!(
+                    "applied regroup of {} release {} (seq {}); ledger {}",
+                    r.pack, r.release, r.seq, r.ledger
+                );
+                for w in &r.warnings {
+                    eprintln!("warning: {w}");
+                }
+            }
+            return Ok(exit::OK);
+        }
+        let clock = clock_from_env();
+        let mut minter = minter_from_env()?;
+        let staged = stage::stage_regroup(
+            cfg,
+            &pack,
+            allow_missing_refs,
+            StageEnv {
+                clock: clock.as_ref(),
+                minter: &mut minter,
+            },
+        )?;
+        if global.json {
+            support::print_json(&staged.report);
+        } else {
+            print!("{}", staged.report.render_text());
+            println!("staged in {}", staged.dir.display());
+            println!(
+                "apply with: assetarium-cli pack regroup {} --apply {}",
+                staged.report.pack,
+                staged.dir.join(stage::STAGED_REPORT).display()
+            );
+        }
+        Ok(exit::OK)
+    })
 }

@@ -7,7 +7,11 @@
 
 use std::process::ExitCode;
 
-use crate::Global;
+use asset_catalog::reader::map_core;
+use asset_catalog::update::report;
+use asset_core::types::{PackId, ReleaseVersion};
+
+use crate::{exit, support, Global};
 
 #[derive(clap::Args, Debug)]
 pub struct Args {
@@ -24,6 +28,16 @@ pub struct Args {
 
 pub fn run(global: &Global, args: Args) -> ExitCode {
     let Args { pack, a, b, assets } = args;
-    let _ = (pack, a, b, assets);
-    crate::not_yet(global, "pack diff", "WP-32")
+    support::run(global, |cfg| {
+        let pack: PackId = pack.parse().map_err(map_core)?;
+        let a: ReleaseVersion = a.parse().map_err(map_core)?;
+        let b: ReleaseVersion = b.parse().map_err(map_core)?;
+        let d = report::diff(cfg, &pack, &a, &b, assets)?;
+        if global.json {
+            support::print_json(&d);
+        } else {
+            print!("{}", d.render_text());
+        }
+        Ok(exit::OK)
+    })
 }

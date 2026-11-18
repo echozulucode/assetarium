@@ -7,8 +7,20 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
-use crate::Global;
+use asset_catalog::ingest::{clock_from_env, minter_from_env};
+use asset_catalog::reader::map_core;
+use asset_catalog::update::apply::{self, ApplyRequest};
+use asset_catalog::update::report::ReportKind;
+use asset_catalog::update::stage::{
+    self, BorrowOutcome, ListingFormat, Progress, ReleaseInput, StageEnv, StageOutcome,
+    StageRequest,
+};
+use asset_catalog::CatalogError;
+use asset_core::types::{PackId, ReleaseVersion, SubpackId};
+
+use crate::{exit, support, Global};
 
 #[derive(clap::Args, Debug)]
 #[command(group(
@@ -26,8 +38,8 @@ pub struct Args {
     #[arg(long)]
     pub from_manifest: Option<PathBuf>,
     /// Listing format: assetarium, okf or hashlist
-    #[arg(long, requires = "from_manifest", default_value = "assetarium")]
-    pub format: String,
+    #[arg(long, requires = "from_manifest")]
+    pub format: Option<String>,
     /// Folder holding the same bytes, read for the listing's references (reference-bearing files only)
     #[arg(long, requires = "from_manifest")]
     pub refs_from: Option<PathBuf>,
@@ -57,6 +69,25 @@ pub struct Args {
     pub relink: bool,
 }
 
+/// Slug arguments of `--accept-tombstones`; a malformed one is a usage error.
+pub(crate) fn parse_slugs(raw: &[String]) -> Result<Vec<SubpackId>, CatalogError> {
+    raw.iter()
+        .map(|s| s.parse::<SubpackId>().map_err(map_core))
+        .collect()
+}
+
+/// Print the progress of an interrupted run (exit 6): the contract's JSON, or one line.
+pub(crate) fn print_incomplete(global: &Global, p: &Progress) {
+    if global.json {
+        support::print_json(p);
+    } else {
+        println!(
+            "incomplete ({}): {} of {} done; run the same command again to continue",
+            p.stage, p.done, p.total
+        );
+    }
+}
+
 pub fn run(global: &Global, args: Args) -> ExitCode {
     let Args {
         pack,
@@ -73,20 +104,111 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
         accept_tombstones,
         relink,
     } = args;
-    let _ = (
-        pack,
-        from,
-        from_manifest,
-        format,
-        refs_from,
-        allow_missing_refs,
-        version,
-        seq,
-        budget_secs,
-        rescan,
-        apply,
-        accept_tombstones,
-        relink,
-    );
-    crate::not_yet(global, "pack update", "WP-32")
+    support::run(global, |cfg| {
+        let pack: PackId = pack.parse().map_err(map_core)?;
+        if apply.is_none() && (!accept_tombstones.is_empty() || relink) {
+            return Err(CatalogError::Invalid(
+                "--accept-tombstones and --relink belong to --apply".to_owned(),
+            ));
+        }
+        if from_manifest.is_none() && (refs_from.is_some() || format.is_some()) {
+            return Err(CatalogError::Invalid(
+                "--format and --refs-from belong to --from-manifest".to_owned(),
+            ));
+        }
+        if let Some(report) = apply {
+            let req = ApplyRequest {
+                pack,
+                report,
+                accept_tombstones: parse_slugs(&accept_tombstones)?,
+                relink,
+                kind: ReportKind::Update,
+            };
+            let r = apply::apply(cfg, &req)?;
+            if global.json {
+                support::print_json(&r);
+            } else {
+                println!(
+                    "applied {} release {} (seq {}); ledger {}",
+                    r.pack, r.release, r.seq, r.ledger
+                );
+                for w in &r.warnings {
+                    eprintln!("warning: {w}");
+                }
+            }
+            return Ok(exit::OK);
+        }
+
+        let version: ReleaseVersion = version
+            .ok_or_else(|| CatalogError::Invalid("--version is required".to_owned()))?
+            .parse()
+            .map_err(map_core)?;
+        let clock = clock_from_env();
+        let mut minter = minter_from_env()?;
+        let budget = budget_secs.map(Duration::from_secs);
+        let input = if let Some(dir) = from {
+            ReleaseInput::Folder {
+                dir,
+                budget,
+                rescan,
+            }
+        } else if let Some(file) = from_manifest {
+            let fmt: ListingFormat = format.as_deref().unwrap_or("assetarium").parse()?;
+            let files = stage::read_listing(&file, fmt)?;
+            let mut table = stage::RefsTable::new();
+            if let Some(dir) = refs_from {
+                let deadline = budget.map(|b| Instant::now() + b);
+                match stage::borrow_refs(cfg, &dir, deadline, rescan, clock.as_ref())? {
+                    BorrowOutcome::Incomplete(p) => {
+                        print_incomplete(global, &p);
+                        return Ok(exit::INCOMPLETE);
+                    }
+                    BorrowOutcome::Complete(t) => table = t,
+                }
+            }
+            ReleaseInput::Listing {
+                file,
+                files,
+                refs: table,
+                allow_missing_refs,
+            }
+        } else {
+            return Err(CatalogError::Invalid(
+                "give --from DIR, --from-manifest FILE or --apply REPORT".to_owned(),
+            ));
+        };
+        let outcome = stage::stage_update(
+            cfg,
+            StageRequest {
+                pack,
+                version,
+                seq,
+                input,
+            },
+            StageEnv {
+                clock: clock.as_ref(),
+                minter: &mut minter,
+            },
+        )?;
+        match outcome {
+            StageOutcome::Incomplete(p) => {
+                print_incomplete(global, &p);
+                Ok(exit::INCOMPLETE)
+            }
+            StageOutcome::Staged(staged) => {
+                if global.json {
+                    support::print_json(&staged.report);
+                } else {
+                    print!("{}", staged.report.render_text());
+                    println!("staged in {}", staged.dir.display());
+                    println!(
+                        "apply with: assetarium-cli pack update {} --apply {}",
+                        staged.report.pack,
+                        staged.dir.join(stage::STAGED_REPORT).display()
+                    );
+                }
+                Ok(exit::OK)
+            }
+        }
+    })
 }

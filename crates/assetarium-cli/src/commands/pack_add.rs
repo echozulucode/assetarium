@@ -7,11 +7,15 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
-use asset_catalog::ingest::{self, PackAddRequest};
+use asset_catalog::ingest::{self, PackAddListedRequest, PackAddRequest};
 use asset_catalog::reader::map_core;
+use asset_catalog::update::stage::{self, BorrowOutcome, ListingFormat, RefsTable};
+use asset_catalog::CatalogError;
 use asset_core::types::{PackId, ReleaseVersion};
 
+use crate::commands::pack_update::print_incomplete;
 use crate::support;
 use crate::Global;
 
@@ -69,19 +73,16 @@ pub struct Args {
 }
 
 pub fn run(global: &Global, args: Args) -> ExitCode {
-    if args.from_manifest.is_some() {
-        // WP-32: listing form (`ingest::pack_add_listed_with`, `update::stage::borrow_refs`).
-        let _ = (
-            args.format,
-            args.refs_from,
-            args.allow_missing_refs,
-            args.budget_secs,
-            args.rescan,
-        );
-        return crate::not_yet(global, "pack add --from-manifest", "WP-32");
+    // `main.rs` (lead-owned) still declares the Phase 3 placeholder; naming it here keeps
+    // `clippy -D warnings` green until the lead deletes it.
+    let _ = crate::not_yet;
+    if let Some(listing) = args.from_manifest.clone() {
+        return run_listed(global, args, listing);
     }
     let Some(from) = args.from else {
-        return crate::not_yet(global, "pack add", "WP-32");
+        return support::fail(&CatalogError::Invalid(
+            "give --from DIR or --from-manifest FILE".to_owned(),
+        ));
     };
     support::run(global, |cfg| {
         let pack: PackId = args.pack.parse().map_err(map_core)?;
@@ -103,6 +104,57 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
         } else {
             println!(
                 "added {} release {}: {} files, {} assets ({} ignored, {} unindexable)",
+                r.pack, r.release, r.files, r.assets, r.ignored, r.unindexable
+            );
+            for w in &r.warnings {
+                eprintln!("warning: {w}");
+            }
+        }
+        Ok(crate::exit::OK)
+    })
+}
+
+/// `pack add <pack> --from-manifest FILE --format F --version V ...` (§18.3).
+fn run_listed(global: &Global, args: Args, listing: PathBuf) -> ExitCode {
+    support::run(global, |cfg| {
+        let pack: PackId = args.pack.parse().map_err(map_core)?;
+        let version: ReleaseVersion = args.version.parse().map_err(map_core)?;
+        let format: ListingFormat = args.format.parse()?;
+        let files = stage::read_listing(&listing, format)?;
+        let mut refs = RefsTable::new();
+        if let Some(dir) = &args.refs_from {
+            let clock = ingest::clock_from_env();
+            let deadline = args
+                .budget_secs
+                .map(|s| Instant::now() + Duration::from_secs(s));
+            match stage::borrow_refs(cfg, dir, deadline, args.rescan, clock.as_ref())? {
+                BorrowOutcome::Incomplete(p) => {
+                    print_incomplete(global, &p);
+                    return Ok(crate::exit::INCOMPLETE);
+                }
+                BorrowOutcome::Complete(t) => refs = t,
+            }
+        }
+        let req = PackAddListedRequest {
+            pack,
+            version,
+            title: args.title,
+            publisher: args.publisher,
+            license: args.license,
+            rules: args.rules,
+            sha256: args.sha256,
+            ignore: args.ignore,
+            listing,
+            files,
+            refs,
+            allow_missing_refs: args.allow_missing_refs,
+        };
+        let r = ingest::pack_add_listed(cfg, &req)?;
+        if global.json {
+            support::print_json(&r);
+        } else {
+            println!(
+                "added {} release {} from a listing: {} files, {} assets ({} ignored, {} unindexable); no folder is recorded",
                 r.pack, r.release, r.files, r.assets, r.ignored, r.unindexable
             );
             for w in &r.warnings {
