@@ -16,6 +16,9 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use rusqlite::{params, Connection};
 
 use crate::error::{CoreError, GuardError};
+use crate::facts::{
+    merge_asset_facts, parse_envelope, AnalysisEnvelope, AnalysisStatus, IndexFacts, RepFacts,
+};
 use crate::ledger::{Ledger, LedgerStatus};
 use crate::lock::{hash_file, rename_with_retry, RENAME_RETRIES, RENAME_RETRY_DELAY};
 use crate::manifest::{Manifest, ManifestHeader, MANIFEST_FORMAT};
@@ -299,6 +302,73 @@ pub fn full_signature(base: &str, refs_cached: usize) -> String {
     }
 }
 
+/// [`full_signature`] plus the analysis marker (contract v5 §19.2.6): `+a<n>.<v>` with the number
+/// of analysis rows (every analyzer but `refs`) the pack's blobs have in the cache and the sum of
+/// their analyzer versions. `analysis == (0, 0)` adds nothing, so a catalog without analysis keeps
+/// its Phase 1 signature. A finished `analyze` (or a version bump) changes it, and the next
+/// `index::sync` rebuilds the pack's rows.
+pub fn full_signature_v5(base: &str, refs_cached: usize, analysis: (usize, i64)) -> String {
+    let mut s = full_signature(base, refs_cached);
+    if analysis.0 > 0 {
+        s.push_str(&format!("+a{}.{}", analysis.0, analysis.1));
+    }
+    s
+}
+
+/// Extensions the analyzers read (contract v5 §19.2.1); only blobs of such files are looked up.
+const ANALYZED_EXTS: &[&str] = &[
+    "gltf", "glb", "obj", "mtl", "fbx", "png", "jpg", "jpeg", "webp", "gif", "bmp", "tga", "xml",
+    "json", "atlas", "wav", "ogg", "mp3", "flac", "ttf", "otf", "fnt",
+];
+
+/// Analysis rows (not `refs`) of one blob: `(analyzer, version, json)`. A cache error is a miss.
+fn analysis_rows(cache: &Connection, blob: &str) -> Vec<(String, i64, String)> {
+    let Ok(mut st) = cache.prepare_cached(
+        "SELECT analyzer, version, json FROM analysis WHERE blob = ?1 AND analyzer <> ?2",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = st.query_map(params![blob, schema::REFS_ANALYZER], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+    }) else {
+        return Vec::new();
+    };
+    rows.filter_map(Result::ok).collect()
+}
+
+/// The `analysis` marker of a set of blob hashes (`b3:` text), as [`full_signature_v5`] takes it.
+fn analysis_marker<'a>(cache: &Connection, blobs: impl Iterator<Item = &'a str>) -> (usize, i64) {
+    let (mut n, mut v) = (0usize, 0i64);
+    let mut seen: HashSet<&str> = HashSet::new();
+    for b in blobs {
+        if !seen.insert(b) {
+            continue;
+        }
+        for (_, ver, _) in analysis_rows(cache, b) {
+            n += 1;
+            v += ver;
+        }
+    }
+    (n, v)
+}
+
+/// The analysis marker of `slug` as it would be if the pack were loaded now (index side of
+/// [`full_signature_v5`]).
+pub fn count_cached_analysis(
+    index: &Connection,
+    cache: &Connection,
+    slug: &str,
+) -> Result<(usize, i64), CoreError> {
+    let mut st = index.prepare(
+        "SELECT DISTINCT f.hash FROM files f JOIN packs p ON p.id = f.pack_id \
+         WHERE p.slug = ?1 AND f.hash LIKE 'b3:%' AND f.ext IN ('gltf','glb','obj','mtl','fbx','png','jpg','jpeg','webp','gif','bmp','tga','xml','json','atlas','wav','ogg','mp3','flac','ttf','otf','fnt')",
+    )?;
+    let hashes = st
+        .query_map([slug], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(analysis_marker(cache, hashes.iter().map(String::as_str)))
+}
+
 /// Files of `slug` in the index that are reference-bearing, hashed with BLAKE3 and have cached
 /// references now: the `n` of [`full_signature`] as it would be if the pack were loaded now.
 pub fn count_cached_refs(
@@ -379,6 +449,38 @@ fn default_alias(slug: &str) -> String {
 
 fn media_of_kind(k: &str) -> &str {
     k.split_once('/').map_or(k, |(m, _)| m)
+}
+
+/// The index summary of an envelope that parsed; `None` for a failed analysis (no facts). Grid
+/// facts below confidence 0.9 never reach the index (§19.2.6).
+fn gated_index(env: &AnalysisEnvelope) -> Option<IndexFacts> {
+    if env.status == AnalysisStatus::Failed {
+        return None;
+    }
+    let mut f = env.index.clone();
+    if grid_confidence(env).is_some_and(|c| c < 0.9) {
+        f.tile_size = None;
+        f.cells = None;
+    }
+    Some(f)
+}
+
+fn grid_confidence(env: &AnalysisEnvelope) -> Option<f64> {
+    env.facts
+        .pointer("/grid/confidence")
+        .and_then(serde_json::Value::as_f64)
+}
+
+/// Tier-0 `sheet` from a grid: at least 4 cells at confidence >= 0.9 (a summary with a
+/// `tile_size` stands for that confidence when the envelope carries no grid block).
+fn is_grid_sheet(env: &AnalysisEnvelope) -> bool {
+    if env.status == AnalysisStatus::Failed || env.index.cells.unwrap_or(0) < 4 {
+        return false;
+    }
+    match grid_confidence(env) {
+        Some(c) => c >= 0.9,
+        None => env.index.tile_size.is_some(),
+    }
 }
 
 /// Read the cached references of a source file (analyzer `"refs"`), if the cache has them.
@@ -626,6 +728,42 @@ pub fn load_pack_with(
         ));
     }
 
+    // Analysis envelopes (Phase 4): one best envelope per blob, plus the marker for the signature.
+    let mut envelopes: HashMap<String, AnalysisEnvelope> = HashMap::new();
+    let mut analysis_mark = (0usize, 0i64);
+    if let Some(c) = cache {
+        let mut seen: HashSet<String> = HashSet::new();
+        for e in entries {
+            let (Some(b3), Some(ext)) = (e.blake3.as_ref(), e.path.ext_lower()) else {
+                continue;
+            };
+            if !ANALYZED_EXTS.contains(&ext.as_str()) {
+                continue;
+            }
+            let blob = b3.to_string();
+            if !seen.insert(blob.clone()) {
+                continue;
+            }
+            let mut best: Option<AnalysisEnvelope> = None;
+            for (_, ver, json) in analysis_rows(c, &blob) {
+                analysis_mark.0 += 1;
+                analysis_mark.1 += ver;
+                if let Some(env) = parse_envelope(&json) {
+                    if best.is_none()
+                        || best
+                            .as_ref()
+                            .is_some_and(|b| b.status == AnalysisStatus::Failed)
+                    {
+                        best = Some(env);
+                    }
+                }
+            }
+            if let Some(b) = best {
+                envelopes.insert(blob, b);
+            }
+        }
+    }
+
     // Assets, in ledger (ID) order.
     let mut seen_handles: HashSet<String> = HashSet::new();
     for le in &ledger.entries {
@@ -650,6 +788,51 @@ pub fn load_pack_with(
                 }
             }
         }
+        let mut rig = le.rig.clone();
+        if active && !envelopes.is_empty() {
+            let gated: Vec<(&str, &str, Option<IndexFacts>)> = le
+                .reps
+                .iter()
+                .map(|(fmt, rep)| {
+                    let env = match &rep.h {
+                        ContentHash::B3(b) => envelopes.get(&b.to_string()),
+                        ContentHash::Sha256(_) => None,
+                    };
+                    (fmt.as_str(), le.media.as_str(), env.and_then(gated_index))
+                })
+                .collect();
+            let reps: Vec<RepFacts<'_>> = gated
+                .iter()
+                .map(|(format, media, facts)| RepFacts {
+                    format,
+                    media,
+                    facts: facts.as_ref(),
+                })
+                .collect();
+            let af = merge_asset_facts(&le.media, &reps);
+            if af.rig.is_some() {
+                rig = af.rig.clone();
+            }
+            if le.media == "model" && af.animated {
+                kind = "animation".to_owned();
+            }
+            if le.media == "image"
+                && le.reps.values().any(|rep| match &rep.h {
+                    ContentHash::B3(b) => envelopes.get(&b.to_string()).is_some_and(is_grid_sheet),
+                    ContentHash::Sha256(_) => false,
+                })
+            {
+                kind = "sheet".to_owned();
+            }
+            for (name, value) in af.facets {
+                rows.facets.push(FacetRow {
+                    asset: ai,
+                    name,
+                    value,
+                    source: "fact".to_owned(),
+                });
+            }
+        }
         rows.assets.push(AssetRow {
             id: le.id.to_string(),
             subpack: sp_index.get(le.subpack.as_str()).copied(),
@@ -664,7 +847,7 @@ pub fn load_pack_with(
             last_seen: le.last_seen.to_string(),
             changed_in: le.changed_in.as_ref().map(ToString::to_string),
             parent: le.parent.as_ref().map(ToString::to_string),
-            rig: le.rig.clone(),
+            rig,
             path_rank: 0,
         });
 
@@ -727,6 +910,44 @@ pub fn load_pack_with(
                         "{}: companion {} of {} is not in the current manifest",
                         slug, c.p, le.id
                     )),
+                }
+            }
+        }
+    }
+    // Atlas sidecars: an image an atlas names (resolved like a reference) is a sheet.
+    if envelopes.values().any(|e| e.analyzer == "atlas") {
+        let by_key: HashMap<String, usize> = {
+            let mut m = HashMap::with_capacity(rows.files.len());
+            for (i, f) in rows.files.iter().enumerate() {
+                m.entry(f.path_key.clone()).or_insert(i);
+            }
+            m
+        };
+        for e in entries {
+            let Some(env) = e
+                .blake3
+                .as_ref()
+                .and_then(|b| envelopes.get(&b.to_string()))
+            else {
+                continue;
+            };
+            if env.analyzer != "atlas" || env.status == AnalysisStatus::Failed {
+                continue;
+            }
+            let Some(img) = env.facts.get("image").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let img = img.split(['?', '#']).next().unwrap_or("");
+            let find = |k: &str| by_key.get(k).map(|&i| entries[i].path.clone());
+            let Ok(target) = refs::resolve_target(&e.path, img, &find) else {
+                continue;
+            };
+            let Some(fi) = file_idx(target.as_str()) else {
+                continue;
+            };
+            if let Some(ai) = rows.files[fi].asset {
+                if rows.assets[ai].active && rows.assets[ai].media == "image" {
+                    rows.assets[ai].kind = "sheet".to_owned();
                 }
             }
         }
@@ -837,7 +1058,7 @@ pub fn load_pack_with(
         rules: py.as_ref().and_then(|p| p.rules.clone()),
         current_release: ledger.header.release.to_string(),
         current_seq: i64::from(ledger.header.seq),
-        catalog_sig: full_signature(sig, refs_cached),
+        catalog_sig: full_signature_v5(sig, refs_cached, analysis_mark),
     });
     Ok(Some(rows))
 }

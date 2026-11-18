@@ -1642,31 +1642,185 @@ impl Catalog {
     /// [`Catalog::search`] (its first page equals the first rows here). 250k assets: p95 <= the
     /// §7 bars plus 10 ms.
     pub fn ranked_rows(&self, query: &str, filters: &Filters) -> Result<RankedRows, CoreError> {
-        let _ = (query, filters);
-        todo!("WP-44")
+        if !self.levels.assets {
+            return Err(CoreError::Invalid(
+                "the Assets level is not loaded in this snapshot".into(),
+            ));
+        }
+        let q = normalize_query(query);
+        let parsed = parse(&q);
+        let compiled = CompiledQuery::compile(&parsed)?;
+        let hits = self.matching_assets(&compiled, filters);
+        let mut hits = hits;
+        hits.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        Ok(RankedRows {
+            epoch: self.epoch.clone(),
+            generation: self.generation,
+            rows: hits.into_iter().map(|(_, i)| i).collect(),
+        })
+    }
+
+    /// `(score, row)` of every asset that passes `filters` and the compiled query, unsorted.
+    fn matching_assets(
+        &self,
+        compiled: &Option<CompiledQuery>,
+        filters: &Filters,
+    ) -> Vec<(i64, u32)> {
+        let resolved = self.resolve(filters);
+        let mut hits: Vec<(i64, u32)> = Vec::new();
+        if resolved.nothing {
+            return hits;
+        }
+        for (i, (a, e)) in self.assets.iter().zip(&self.asset_entries).enumerate() {
+            if !self.asset_ok(&resolved, a, e) {
+                continue;
+            }
+            push_score(compiled, e, i, &mut hits);
+        }
+        hits
     }
 
     /// Hits for rows of this snapshot, in the given order; `None` for an out-of-range row.
     /// `matched` is computed against `query` when given (snippet for the card tooltip).
     pub fn hits_for_rows(&self, rows: &[u32], query: Option<&str>) -> Vec<Option<AssetHit>> {
-        let _ = (rows, query);
-        todo!("WP-44")
+        // A query that does not compile gives hits without `matched` (the caller ran it already).
+        let compiled = query.and_then(|q| {
+            let q = normalize_query(q);
+            CompiledQuery::compile(&parse(&q)).ok().flatten()
+        });
+        rows.iter()
+            .map(|&r| {
+                ((r as usize) < self.assets.len())
+                    .then(|| self.asset_hit(r as usize, compiled.as_ref()))
+            })
+            .collect()
     }
 
     /// Row of an asset ID in this snapshot.
     pub fn row_of(&self, asset_id: &str) -> Option<u32> {
-        let _ = asset_id;
-        todo!("WP-44")
+        self.assets
+            .iter()
+            .position(|a| &*a.id == asset_id)
+            .map(|i| i as u32)
     }
 
-    /// Facet counts over the result set of `query` + `filters` (asset level).
+    /// Facet counts over the result set of `query` + `filters` (asset level). A value's count is
+    /// the number of result assets that have it, which equals `ranked_rows` with that value
+    /// added as a filter when the filter field is not already constrained; `kind` counts include
+    /// the kinds below it (a `sheet` counts for `image`), like the filter.
     pub fn facet_counts(
         &self,
         query: &str,
         filters: &Filters,
         max_values: usize,
     ) -> Result<FacetCounts, CoreError> {
-        let _ = (query, filters, max_values);
-        todo!("WP-44")
+        if !self.levels.assets {
+            return Err(CoreError::Invalid(
+                "the Assets level is not loaded in this snapshot".into(),
+            ));
+        }
+        let q = normalize_query(query);
+        let compiled = CompiledQuery::compile(&parse(&q))?;
+        let rows = self.matching_assets(&compiled, filters);
+
+        const FIXED: [&str; 10] = [
+            "pack",
+            "kind",
+            "category",
+            "tag",
+            "format",
+            "rigged",
+            "animated",
+            "tile_size",
+            "license",
+            "status",
+        ];
+        let mut maps: BTreeMap<String, HashMap<String, usize>> = FIXED
+            .iter()
+            .map(|n| ((*n).to_owned(), HashMap::new()))
+            .collect();
+        let mut add = |name: &str, value: &str| {
+            if let Some(m) = maps.get_mut(name) {
+                *m.entry(value.to_owned()).or_insert(0) += 1;
+            } else {
+                let m = maps.entry(name.to_owned()).or_default();
+                *m.entry(value.to_owned()).or_insert(0) += 1;
+            }
+        };
+        let tile_id = self.dict.facet_names.get("tile_size");
+        let rigged_id = self.dict.facet_names.get("rigged");
+        let animated_id = self.dict.facet_names.get("animated");
+        for &(_, i) in &rows {
+            let a = &self.assets[i as usize];
+            let pack = &self.packs[a.pack as usize];
+            add("pack", &pack.slug);
+            // The kind and every ancestor kind (bounded: the tree is small and acyclic by use).
+            let mut k = self.dict.kinds.val(a.kind).to_owned();
+            add("kind", &k);
+            for _ in 0..8 {
+                match self.kind_tree.parent.get(&k.to_lowercase()) {
+                    Some(p) => {
+                        add("kind", p);
+                        k = p.clone();
+                    }
+                    None => break,
+                }
+            }
+            if a.category != NONE {
+                add("category", self.dict.cats.val(a.category));
+            }
+            for &t in a.tags.iter() {
+                add("tag", self.dict.tags.val(t));
+            }
+            for &f in a.formats.iter() {
+                add("format", self.dict.formats.val(f));
+            }
+            add("rigged", if a.rigged { "true" } else { "false" });
+            add("animated", if a.animated { "true" } else { "false" });
+            if a.tile != NONE {
+                add("tile_size", &a.tile.to_string());
+            }
+            if let Some(l) = &pack.license {
+                add("license", l);
+            }
+            add("status", if a.active { "active" } else { "tombstoned" });
+            for &(n, v) in a.facets.iter() {
+                if Some(n) == tile_id || Some(n) == rigged_id || Some(n) == animated_id {
+                    continue;
+                }
+                add(self.dict.facet_names.val(n), self.dict.facet_values.val(v));
+            }
+        }
+
+        let mut facets: Vec<(String, Vec<(String, usize)>)> = Vec::new();
+        let mut other: Vec<(String, usize)> = Vec::new();
+        let mut names: Vec<String> = FIXED.iter().map(|n| (*n).to_owned()).collect();
+        let mut extra: Vec<String> = maps
+            .keys()
+            .filter(|k| !FIXED.contains(&k.as_str()))
+            .cloned()
+            .collect();
+        extra.sort();
+        names.extend(extra);
+        for name in names {
+            let Some(m) = maps.remove(&name) else {
+                continue;
+            };
+            if m.is_empty() {
+                continue;
+            }
+            let mut v: Vec<(String, usize)> = m.into_iter().collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            if v.len() > max_values {
+                other.push((name.clone(), v.len() - max_values));
+                v.truncate(max_values);
+            }
+            facets.push((name, v));
+        }
+        Ok(FacetCounts {
+            total: rows.len(),
+            facets,
+            other,
+        })
     }
 }
