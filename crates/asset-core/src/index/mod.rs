@@ -2,5 +2,6 @@
 //! Only the lead adds or removes submodules here.
 
 pub mod build;
+pub mod read;
 pub mod schema;
 pub mod sync;
