@@ -1,0 +1,23 @@
+# Values the feature files refer to by name. Step definitions read them; scenarios never repeat them.
+# Source of truth for each value: docs/implementation-plan.md (contract v2) section in the comment.
+assetarium_interaction_contract: 1
+locate:
+  sampled_files_verified: 64            # §8 pack locate
+grouping:
+  sibling_fbx_cap_per_folder: 64        # §16 / §5.1
+  references_cap_per_file: 4096         # §5.1
+  max_reference_file_bytes: 67108864    # §5.1 (glTF JSON, GLB JSON chunk)
+search:
+  default_page_size: 20                 # §7
+  max_page_size: 100                    # §7
+  responsive_p95_ms: 50                 # §7 performance bars
+  regex_p95_ms: 200
+  cold_open_ms: 1000
+  reader_refresh_interval_ms: 2000      # §6, §8
+updates:
+  tombstone_gate_fraction: 0.20         # §5.5 step 6
+  subpack_inherit_jaccard: 0.9          # §5.4
+kaykit_oracle:                          # §5.6 (Phase 1 acceptance on real data)
+  model_assets: 4778
+  references: 18219
+  unresolved_references: 0

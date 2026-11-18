@@ -5,7 +5,6 @@ current_phase: "2 — MCP and project import (in progress)"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
-  - "Eric: run spikes/s3-viewer/tauri-shell on Windows (README steps)"
   - "Phase 2: WP-23 and WP-22 in parallel, then WP-21; QA-2 and FE-2; stop for Eric"
   - "Eric on Windows: `just ci`, `pack add` of the whole KayKit v6.1 folder, cold-open re-measure (issue 13), long paths and junctions"
   - "Eric: pick the repository license (implementation-plan open question 16)"
