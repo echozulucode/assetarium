@@ -169,9 +169,8 @@ pub fn apply(cfg: &Config, req: &ApplyRequest) -> Result<ApplyResult, CatalogErr
             release: report.to,
             seq: report.seq,
             relinked: None,
-            warnings: vec![
-                "nothing to apply: the staged release equals the committed one".to_owned(),
-            ],
+            // No warning: `applied: false` says it, and the text commands print one line (WP-34).
+            warnings: Vec::new(),
         });
     }
 

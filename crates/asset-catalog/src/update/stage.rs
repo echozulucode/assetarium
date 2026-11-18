@@ -11,9 +11,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
+use std::io::ErrorKind;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::io::ErrorKind;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -1035,12 +1035,7 @@ fn save_walk(
 
 /// The saved walk, if it exists, is whole, was made with the same ignore globs, for the same
 /// scope and source folder, and is not older than [`WALK_MAX_AGE_SECS`].
-fn load_walk(
-    file: &Path,
-    root: &Path,
-    ignore: &[String],
-    scope: &str,
-) -> Option<LoadedWalk> {
+fn load_walk(file: &Path, root: &Path, ignore: &[String], scope: &str) -> Option<LoadedWalk> {
     let text = fs::read_to_string(file).ok()?;
     let mut lines = text.lines();
     let header: WalkHeader = serde_json::from_str(lines.next()?).ok()?;
@@ -1160,7 +1155,15 @@ fn hash_folder_inner(
                 .map_err(map_core)?
             {
                 scan::WalkStep::Done(w) => {
-                    save_walk(walk_file, &w, &req.opts.ignore, req.scope, canon, None, None)?;
+                    save_walk(
+                        walk_file,
+                        &w,
+                        &req.opts.ignore,
+                        req.scope,
+                        canon,
+                        None,
+                        None,
+                    )?;
                     walk_created = unix_secs();
                     walked_now = true;
                     w
@@ -1202,14 +1205,18 @@ fn hash_folder_inner(
     // `--no-cache`: only lines recorded since this walk was made (this staging) are trusted, so
     // resumed rounds do not hash everything again.
     let since_ns = if no_cache {
-        walk_created.saturating_mul(1_000_000_000)
+        if walked_now {
+            scan::now_ns()
+        } else {
+            walk_created.saturating_mul(1_000_000_000)
+        }
     } else {
         0
     };
 
     let conn = schema::open_cache(&cfg.cache).map_err(map_data)?;
-    // Jobs: files with no usable cache line (hashed without any stat) first, then files with a
-    // line that a stat must confirm (WP-34 D10: one stat each, inside the deadline-checked loop).
+    // Jobs: files whose cache line a stat must confirm (WP-34 D10: one stat each, inside the
+    // deadline-checked loop), then files with no usable line (hashed without any stat).
     let mut direct: Vec<usize> = Vec::new();
     let mut checks: Vec<usize> = Vec::new();
     let mut reused: HashMap<RelPath, ScannedFile> = HashMap::new();
@@ -1238,8 +1245,8 @@ fn hash_folder_inner(
             _ => direct.push(i),
         }
     }
-    let jobs: Vec<usize> = direct.iter().chain(checks.iter()).copied().collect();
-    let n_direct = direct.len();
+    let jobs: Vec<usize> = checks.iter().chain(direct.iter()).copied().collect();
+    let n_checks = checks.len();
     let unresolved_at_start = jobs.len();
 
     if !jobs.is_empty() && walked_now && past_deadline(req.deadline) {
@@ -1252,7 +1259,7 @@ fn hash_folder_inner(
     }
 
     enum Res {
-        Hashed(scan::HashedPath, bool),
+        Hashed(scan::HashedPath),
         Failed(String),
         Reused(HashCacheEntry),
         Gone,
@@ -1298,7 +1305,7 @@ fn hash_folder_inner(
                         return (i, Res::Deferred);
                     }
                     let e = &entries[i];
-                    let is_check = pos + k >= n_direct;
+                    let is_check = pos + k < n_checks;
                     if is_check {
                         call_stat_hook(&e.abs);
                         match fs::symlink_metadata(&e.abs) {
@@ -1325,7 +1332,7 @@ fn hash_folder_inner(
                         return (i, Res::Deferred);
                     }
                     match scan::hash_path(&e.abs, &e.path, sha, true) {
-                        Ok(h) => (i, Res::Hashed(h, is_check)),
+                        Ok(h) => (i, Res::Hashed(h)),
                         Err(err) if reused_walk && err.kind() == ErrorKind::NotFound => {
                             (i, Res::Gone)
                         }
@@ -1338,8 +1345,8 @@ fn hash_folder_inner(
             .map_err(|e| map_data(e.into()))?;
         for (k, (i, r)) in results.into_iter().enumerate() {
             let e = &entries[i];
-            let is_check = pos + k >= n_direct;
-            let good = matches!(r, Res::Hashed(..) | Res::Reused(_));
+            let is_check = pos + k < n_checks;
+            let good = matches!(r, Res::Hashed(_) | Res::Reused(_));
             if is_check && !good && ok_prefix_end.is_none() {
                 ok_prefix_end = Some(i);
             }
@@ -1350,7 +1357,7 @@ fn hash_folder_inner(
                     resolved += 1;
                     reused.insert(e.path.clone(), scanned_of(&c, sha));
                 }
-                Res::Hashed(h, _) => {
+                Res::Hashed(h) => {
                     resolved += 1;
                     if let Some(r) = &h.refs {
                         schema::put_refs(&conn, &h.blake3, r).map_err(map_data)?;
@@ -1403,15 +1410,13 @@ fn hash_folder_inner(
         // Remember how far the stat pass got, so a budget too small to confirm every cache
         // line still advances from round to round (the confirmed prefix is trusted for the
         // rest of this staging; `--rescan` starts over).
-        let first_unchecked = checks
-            .get(pos.saturating_sub(n_direct).min(checks.len()))
-            .copied();
+        let first_unchecked = checks.get(pos).copied();
         let new_verified = match (ok_prefix_end, first_unchecked) {
             (Some(a), Some(b)) => a.min(b),
             (Some(a), None) | (None, Some(a)) => a,
             (None, None) => entries.len(),
         };
-        if pos >= n_direct && new_verified > verified {
+        if n_checks > 0 && pos > 0 && new_verified > verified {
             let mut w = walk.clone();
             w.entries = entries.clone();
             save_walk(

@@ -383,7 +383,7 @@ fn filters_or_within_and_across() {
             ..Filters::default()
         })
         .len(),
-        7
+        3 // models only (WP-34): images and sounds are not "unrigged"
     );
     assert_eq!(
         run(Filters {

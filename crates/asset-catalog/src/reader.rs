@@ -169,6 +169,14 @@ impl CatalogReader {
     /// [`CatalogReader::open`] with a different refresh throttle (tests use zero).
     pub fn open_with_interval(cfg: &Config, interval: Duration) -> Result<Self, CatalogError> {
         let catalog = cfg.catalog()?.to_path_buf();
+        // A read command on a catalog folder that is not there is an error, not an empty
+        // catalog (WP-34); `pack add` creates the folder and does not open a reader first.
+        if !catalog.is_dir() {
+            return Err(CatalogError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("catalog folder {} does not exist", catalog.display()),
+            )));
+        }
         cfg.ensure_dirs()?;
         let roots = Roots::load(&cfg.roots).map_err(map_data)?;
         let rep = sync_index(&catalog, cfg, roots.clone()).map_err(map_data)?;
