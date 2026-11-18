@@ -1515,3 +1515,11 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 19.2.3 | Audio decode is capped at `max_audio_seconds` × the declared rate clamped to 8–192 kHz; waveform peaks halve resolution beyond columns × 64 blocks |
 | 19.2.6 | The analysis marker is the row count plus (sum of versions << 40 \| newest `created_at`), so `analyze --force` rewrites reach the index (1 s granularity) |
 | 19.5 | Facet counts for `rigged` and `animated` cover models only |
+
+### 19.16 WP-53/WP-54 changes (lead, 2026-11-18)
+
+| § | Change |
+|---|---|
+| 19.4 | `classify --budget-secs` applies per pack (at least one pack per run, then exit 6). Tier-0 kinds for `classify` come from the pack without tag files, so a second run gives the same confidences. `RulesPackReport.excluded` includes kind-only units (`final + classified + residual = assets − excluded`). `audit accept` below `--min` exits 4 and writes nothing. `tag` validates all edits before writing any. `ASSETARIUM_LOCK_WAIT_MS` overrides the 10 s catalog-lock wait |
+| 19.4.7 | `migrate asset-index` reads only `curated/` and `annotations/`, never modifies the source, and is idempotent; terrain kits are keyed `<collection without "-win">-terrain-roles` |
+| 19.4.8 | Haiku batch: public additions `prepare_batches(…, &BatchLimits) -> PrepareOutcome`, `list`, `read_plan`, `parse_local`, plan types and `Skipped` are accepted. The model ID is `--model` / `ASSETARIUM_LLM_MODEL` (default `claude-haiku-5-5`, unconfirmed: Eric confirms before any submit); `prepare` takes `--price-in`/`--price-out`. `submit` needs `ANTHROPIC_API_KEY`, `--max-usd` ≥ the estimate and an unchanged request file; a `submit.marker` written before the POST prevents a double submit; results URLs outside the API base are refused; the key is never written or logged. Residual = image or model media with no category override, no rules category at ≥ 0.7 and no accepted LLM label |
