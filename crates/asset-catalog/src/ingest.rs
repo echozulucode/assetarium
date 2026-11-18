@@ -48,13 +48,13 @@ pub const ENV_TEST_CLOCK: &str = "ASSETARIUM_TEST_CLOCK";
 pub const LOCATE_SAMPLE: usize = 64;
 
 /// At most this many entries of one warning class are listed.
-const WARN_CAP: usize = 10;
+pub(crate) const WARN_CAP: usize = 10;
 
-const CATALOG_GITIGNORE: &str = ".assetarium.lock\n*.bak\n.*.tmp\n";
+pub(crate) const CATALOG_GITIGNORE: &str = ".assetarium.lock\n*.bak\n.*.tmp\n";
 
 /// Written next to the catalog `.gitignore` when absent (L2): ledgers and manifests are
 /// byte-exact NDJSON that git must never convert; authored YAML is LF everywhere.
-const CATALOG_GITATTRIBUTES: &str = "*.ndjson -text\n*.yaml text eol=lf\n";
+pub(crate) const CATALOG_GITATTRIBUTES: &str = "*.ndjson -text\n*.yaml text eol=lf\n";
 
 /// Flags of `pack add <pack> --from DIR --version V ...` (§9).
 #[derive(Clone, Debug)]
@@ -98,7 +98,7 @@ pub fn pack_add(cfg: &Config, req: &PackAddRequest) -> Result<PackAddResult, Cat
     pack_add_with(cfg, req, clock.as_ref(), &mut minter)
 }
 
-fn canonical_dir(p: &Path, what: &str) -> Result<PathBuf, CatalogError> {
+pub(crate) fn canonical_dir(p: &Path, what: &str) -> Result<PathBuf, CatalogError> {
     let c = p
         .canonicalize()
         .map_err(|e| CatalogError::Invalid(format!("{what} {} is not usable: {e}", p.display())))?;
@@ -113,7 +113,7 @@ fn canonical_dir(p: &Path, what: &str) -> Result<PathBuf, CatalogError> {
 
 /// Canonical form of a path that may not exist yet: the deepest existing ancestor is
 /// canonicalized and the missing tail appended. Nothing is created.
-fn canonical_lenient(p: &Path) -> Result<PathBuf, CatalogError> {
+pub(crate) fn canonical_lenient(p: &Path) -> Result<PathBuf, CatalogError> {
     let abs = std::path::absolute(p)?;
     let mut tail = Vec::new();
     let mut cur = abs.as_path();
@@ -138,7 +138,7 @@ fn canonical_lenient(p: &Path) -> Result<PathBuf, CatalogError> {
 
 /// I5: nothing is written into a publisher folder, and a catalog never lives inside one. The
 /// catalog folder need not exist yet (it is not created by this check).
-fn refuse_catalog_in_roots(
+pub(crate) fn refuse_catalog_in_roots(
     catalog: &Path,
     extra_root: Option<&Path>,
     roots_file: &Path,
@@ -252,7 +252,7 @@ fn merge_flags(py: &mut PackYaml, req: &PackAddRequest) -> Result<bool, CatalogE
     Ok(changed)
 }
 
-fn capped(out: &mut Vec<String>, class: &str, items: &[String]) {
+pub(crate) fn capped(out: &mut Vec<String>, class: &str, items: &[String]) {
     for i in items.iter().take(WARN_CAP) {
         out.push(format!("{class}: {i}"));
     }
@@ -309,7 +309,9 @@ fn scan_warnings(scan: &ScanResult, groups: &group::GroupResult) -> Vec<String> 
 }
 
 /// Every asset ID and every handle (current or old) in the catalog's ledgers.
-fn issued_in_catalog(catalog: &Path) -> Result<(BTreeSet<String>, BTreeSet<String>), CatalogError> {
+pub(crate) fn issued_in_catalog(
+    catalog: &Path,
+) -> Result<(BTreeSet<String>, BTreeSet<String>), CatalogError> {
     let mut ids = BTreeSet::new();
     let mut handles = BTreeSet::new();
     for slug in build::list_pack_slugs(catalog).map_err(map_data)? {
@@ -657,6 +659,9 @@ pub struct PackAddListedRequest {
     pub publisher: Option<String>,
     pub license: Option<String>,
     pub rules: Option<String>,
+    /// Record `sha256` in `pack.yaml` `hashes` (`--sha256`): later folder updates then also compute
+    /// SHA-256. The release's own `hashes` are always what the listing carries.
+    pub sha256: bool,
     pub ignore: Vec<String>,
     /// The listing file as given (for messages only; never stored in the catalog).
     pub listing: PathBuf,
@@ -679,8 +684,250 @@ pub fn pack_add_listed_with(
     clock: &dyn Clock,
     minter: &mut IdMinter,
 ) -> Result<PackAddResult, CatalogError> {
-    let _ = (cfg, req, clock, minter);
-    todo!("WP-32")
+    use crate::update::stage::{
+        manifest_from_listing, missing_refs, refs_from_cache, store_refs_in_cache,
+    };
+    let catalog = cfg.catalog()?.to_path_buf();
+    let rules_packs = RulePacks::embedded();
+    if let Some(r) = &req.rules {
+        if rules_packs.get(r).is_none() {
+            return Err(CatalogError::Invalid(format!(
+                "unknown rule pack {r:?} (built in: default, kaykit)"
+            )));
+        }
+    }
+    // I5, before anything is created or written. No pack folder is involved.
+    refuse_catalog_in_roots(&catalog, None, &cfg.roots)?;
+    fs::create_dir_all(&catalog)?;
+    cfg.ensure_dirs()?;
+
+    let lock = CatalogLock::acquire_default(&catalog).map_err(map_core)?;
+    let pack_dir = build::packs_dir(&catalog).join(req.pack.as_str());
+    let pending = match pack_state(&pack_dir)? {
+        PackState::Fresh => Vec::new(),
+        PackState::Committed => {
+            return Err(CatalogError::Denied(format!(
+                "pack {pack} is already added to this catalog; for a new release use \
+                 `pack update {pack}`",
+                pack = req.pack
+            )));
+        }
+        PackState::Pending(p) => p,
+    };
+
+    // pack.yaml: honour an authored one, else build it from the flags.
+    let yaml_path = PackYaml::path_in(&catalog, &req.pack);
+    let existed = yaml_path.exists();
+    let mut py = if existed {
+        let py = PackYaml::load(&yaml_path).map_err(map_core)?;
+        if py.pack != req.pack {
+            return Err(CatalogError::Invalid(format!(
+                "pack.yaml names pack {}, not {}",
+                py.pack, req.pack
+            )));
+        }
+        py
+    } else {
+        PackYaml::new(req.pack.clone())
+    };
+    let flags = PackAddRequest {
+        pack: req.pack.clone(),
+        from: PathBuf::new(),
+        version: req.version.clone(),
+        title: req.title.clone(),
+        publisher: req.publisher.clone(),
+        license: req.license.clone(),
+        rules: req.rules.clone(),
+        sha256: req.sha256,
+        ignore: req.ignore.clone(),
+    };
+    let yaml_changed = merge_flags(&mut py, &flags)?;
+    let rules = rules_packs
+        .resolve(py.rules.as_deref().unwrap_or("default"))
+        .map_err(map_core)?;
+
+    // The manifest comes from the listing: ignores, RelPath validation, key collisions.
+    let (mut manifest, skips) = manifest_from_listing(&req.pack, &req.version, 1, &req.files, &py)?;
+    let identity = asset_core::subpack::first_release(&manifest.entries);
+    identity.apply_to(&mut manifest.header);
+
+    // References: what the caller borrowed, then `cache.sqlite3`.
+    let mut refs = req.refs.clone();
+    if !missing_refs(&manifest.entries, &refs).is_empty() {
+        refs.merge_missing(refs_from_cache(cfg, &manifest.entries)?);
+    }
+    let missing: Vec<RelPath> = missing_refs(&manifest.entries, &refs)
+        .into_iter()
+        .cloned()
+        .collect();
+    if !missing.is_empty() && !req.allow_missing_refs {
+        let list: Vec<String> = missing
+            .iter()
+            .take(WARN_CAP)
+            .map(ToString::to_string)
+            .collect();
+        return Err(CatalogError::Denied(format!(
+            "{} reference-bearing file(s) have no references (a listing has no bytes), so the \
+             grouping would differ from the one the files give: {}{}; pass --refs-from DIR with a \
+             folder that holds the same bytes, or --allow-missing-refs to add anyway",
+            missing.len(),
+            list.join(", "),
+            if missing.len() > WARN_CAP {
+                ", ..."
+            } else {
+                ""
+            }
+        )));
+    }
+
+    let files = group::group_files_from_manifest(&manifest);
+    let subpacks = group::subpack_lookup(&manifest);
+    let groups = group::group_with_refs(&files, &subpacks, &rules, &mut |f: &GroupFile| {
+        Ok(manifest
+            .get(&f.path)
+            .and_then(|e| refs.get_entry(e))
+            .cloned()
+            .unwrap_or_default())
+    });
+
+    // Resume of an interrupted first add: the pending manifest is kept only when the listing
+    // still produces the same release; its bytes (and `created`) are then reused.
+    let mut resume_bytes: Option<Vec<u8>> = None;
+    if !pending.is_empty() {
+        let mismatch = |why: String| {
+            CatalogError::Denied(format!(
+                "pack {pack} has a pending manifest from an interrupted `pack add` (no release is \
+                 committed) and {why}. Use the same listing and flags, or remove \
+                 packs/{pack}/releases from the catalog and add again",
+                pack = req.pack
+            ))
+        };
+        let [(v, seq, path)] = pending.as_slice() else {
+            return Err(mismatch(format!(
+                "there are {} pending manifests instead of one",
+                pending.len()
+            )));
+        };
+        if *seq != 1 || *v != req.version {
+            return Err(mismatch(format!(
+                "it is for release {v} (seq {seq}), not {} (seq 1)",
+                req.version
+            )));
+        }
+        let old = Manifest::read(path).map_err(map_data)?;
+        if !same_manifest_ignoring_created(&old, &manifest) {
+            return Err(mismatch("the listing no longer matches it".to_owned()));
+        }
+        resume_bytes = Some(fs::read(path)?);
+    }
+
+    // The cache must hold the references before the index is built from the catalog.
+    store_refs_in_cache(cfg, &manifest.entries, &refs)?;
+
+    // First mint against every ID and handle already in the catalog.
+    let (ids, handles) = issued_in_catalog(&catalog)?;
+    let ledger = first_mint(FirstMintInput {
+        groups: &groups,
+        manifest: &manifest,
+        pack_yaml: &py,
+        clock,
+        minter,
+        id_taken: &|id: &AssetId| ids.contains(id.as_str()),
+        handle_issued: &|h: &str| handles.contains(h),
+    })
+    .map_err(map_core)?;
+
+    for (name, body) in [
+        (".gitignore", CATALOG_GITIGNORE),
+        (".gitattributes", CATALOG_GITATTRIBUTES),
+    ] {
+        let f = catalog.join(name);
+        if !f.exists() {
+            atomic_write(&f, body.as_bytes()).map_err(map_core)?;
+        }
+    }
+    if !existed {
+        py.create(&yaml_path).map_err(map_core)?;
+    } else if yaml_changed {
+        PackYaml::update(&yaml_path, |p| {
+            let _ = merge_flags(p, &flags);
+        })
+        .map_err(map_core)?;
+    }
+    let bytes = match resume_bytes {
+        Some(b) => b,
+        None => manifest.to_bytes(clock).map_err(map_core)?,
+    };
+    commit_release(&pack_dir, &bytes, None, &ledger, &lock).map_err(map_core)?;
+    drop(lock);
+
+    // Committed. No root is written: a listing has no folder (§18.3).
+    let mut warnings: Vec<String> = Vec::new();
+    let unindexable: Vec<String> = skips
+        .unindexable
+        .iter()
+        .map(|s| format!("{} ({})", s.path, s.reason))
+        .collect();
+    capped(&mut warnings, "unindexable", &unindexable);
+    if skips.key_collision > 0 {
+        warnings.push(format!("key_collision: {}", skips.key_collision));
+    }
+    if groups.report.format_collision > 0 {
+        warnings.push(format!(
+            "format_collision: {}",
+            groups.report.format_collision
+        ));
+    }
+    if !missing.is_empty() {
+        let listed: Vec<String> = missing.iter().map(ToString::to_string).collect();
+        warnings.push(format!(
+            "refs_missing: {} reference-bearing file(s) have no references; grouping may differ",
+            missing.len()
+        ));
+        capped(&mut warnings, "refs_missing", &listed);
+    }
+    let pack = &req.pack;
+    let sync_roots = Roots::load(&cfg.roots).ok();
+    let opts = sync::SyncOptions {
+        roots: sync_roots,
+        ..Default::default()
+    };
+    match sync::sync_with(&catalog, &cfg.index, &opts) {
+        Ok(rep) => {
+            warnings.extend(rep.warnings.iter().map(|w| format!("index: {w}")));
+            if let Some((slug, msg)) = rep.errors.iter().find(|(s, _)| s == pack.as_str()) {
+                warnings.push(format!(
+                    "index_not_updated: pack {slug} is committed but the index could not read it ({msg}); \
+                     run `scan {pack}`"
+                ));
+            }
+        }
+        Err(e) => warnings.push(format!(
+            "index_not_updated: pack {pack} is committed but the index could not be synced ({e}); \
+             run `scan {pack}`"
+        )),
+    }
+
+    Ok(PackAddResult {
+        pack: req.pack.to_string(),
+        release: req.version.to_string(),
+        files: manifest.entries.len(),
+        assets: ledger.entries.len(),
+        ignored: skips.ignored,
+        unindexable: skips.unindexable.len(),
+        unreadable: 0,
+        warnings,
+    })
+}
+
+/// [`pack_add_listed_with`] with the clock and minter from the environment.
+pub fn pack_add_listed(
+    cfg: &Config,
+    req: &PackAddListedRequest,
+) -> Result<PackAddResult, CatalogError> {
+    let clock = clock_from_env();
+    let mut minter = minter_from_env()?;
+    pack_add_listed_with(cfg, req, clock.as_ref(), &mut minter)
 }
 
 /// Which manifest entries `pack locate` checks: the first [`LOCATE_SAMPLE`] by BLAKE3 of the path
@@ -745,12 +992,23 @@ pub fn pack_locate(
                     m.len(),
                     e.size
                 )),
-                Ok(_) => match (e.blake3, hash_file(&r.path)) {
-                    (Some(want), Ok(Some(got))) if got != want => {
-                        Some(format!("{rel}: content differs from the catalog's hash"))
-                    }
-                    (_, Err(err)) => Some(format!("{rel}: {err}")),
-                    _ => None,
+                Ok(_) => match (e.blake3, e.sha256) {
+                    (Some(want), _) => match hash_file(&r.path) {
+                        Ok(Some(got)) if got != want => {
+                            Some(format!("{rel}: content differs from the catalog's hash"))
+                        }
+                        Err(err) => Some(format!("{rel}: {err}")),
+                        _ => None,
+                    },
+                    // A release imported from a SHA-256-only listing has no BLAKE3 (§18.3).
+                    (None, Some(want)) => match scan::hash_path(&r.path, rel, true, false) {
+                        Ok(h) if h.sha256 != Some(want) => {
+                            Some(format!("{rel}: content differs from the catalog's hash"))
+                        }
+                        Err(err) => Some(format!("{rel}: {err}")),
+                        _ => None,
+                    },
+                    (None, None) => None,
                 },
             },
         };

@@ -7,7 +7,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::Global;
+use asset_catalog::update::impact::{self, ProjectsList};
+
+use crate::{exit, support, Global};
 
 #[derive(clap::Args, Debug)]
 pub struct Args {
@@ -31,12 +33,31 @@ pub enum ProjectsCommand {
     },
 }
 
-pub fn run(global: &Global, args: Args) -> ExitCode {
-    match args.command {
-        ProjectsCommand::Add { dir } | ProjectsCommand::Remove { dir } => {
-            let _ = dir;
-        }
-        ProjectsCommand::List => {}
+fn show(global: &Global, list: &ProjectsList) {
+    if global.json {
+        support::print_json(list);
+        return;
     }
-    crate::not_yet(global, "projects", "WP-32")
+    if list.projects.is_empty() {
+        println!("no registered projects");
+    }
+    for p in &list.projects {
+        let locked = p
+            .locked
+            .map_or_else(|| "no lock".to_owned(), |n| format!("{n} locked asset(s)"));
+        let state = if p.exists { "ok" } else { "missing" };
+        println!("{}  [{state}, {locked}]", p.path);
+    }
+}
+
+pub fn run(global: &Global, args: Args) -> ExitCode {
+    support::run(global, |cfg| {
+        let list = match args.command {
+            ProjectsCommand::Add { dir } => impact::add(cfg, &dir)?,
+            ProjectsCommand::Remove { dir } => impact::remove(cfg, &dir)?,
+            ProjectsCommand::List => impact::list(cfg)?,
+        };
+        show(global, &list);
+        Ok(exit::OK)
+    })
 }

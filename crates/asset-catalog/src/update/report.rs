@@ -6,12 +6,61 @@
 //! `--apply` trusts only the `inputs` digests and the staged bytes, never the counts or the
 //! `attention` text (§18.7).
 
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::Path;
 
-use asset_core::ledger::reconcile::{AssetCounts, AssetStatus, FileClass, FileCounts, HashAlgo};
+use asset_core::error::GuardError;
+use asset_core::index::build::{packs_dir, LEDGER_NAME};
+use asset_core::ledger::reconcile::{
+    ledger_release_summary, match_files, AssetCounts, AssetStatus, FileClass, FileCounts, HashAlgo,
+};
+use asset_core::ledger::write::manifest_path;
+use asset_core::ledger::Ledger;
+use asset_core::manifest::Manifest;
+use asset_core::types::{PackId, ReleaseVersion};
+use asset_core::CoreError;
 use serde::{Deserialize, Serialize};
 
+use crate::config::Config;
+use crate::reader::map_data;
 use crate::CatalogError;
+
+/// Largest `report.json` read (a report lists IDs and impact lines, never file contents).
+const MAX_REPORT_BYTES: u64 = 256 * 1024 * 1024;
+
+fn manifest_err(file: &str, msg: String) -> CoreError {
+    CoreError::Manifest {
+        file: file.to_owned(),
+        line: 1,
+        msg,
+    }
+}
+
+fn read_bounded(path: &Path) -> Result<Vec<u8>, CatalogError> {
+    let len = std::fs::metadata(path)?.len();
+    if len > MAX_REPORT_BYTES {
+        return Err(CatalogError::Invalid(format!(
+            "{} is larger than {MAX_REPORT_BYTES} bytes: not a report",
+            path.display()
+        )));
+    }
+    Ok(std::fs::read(path)?)
+}
+
+/// Left-aligned label, right-aligned number rows.
+fn table(out: &mut String, title: &str, rows: &[(&str, usize)]) {
+    let w = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
+    let nw = rows
+        .iter()
+        .map(|(_, n)| n.to_string().len())
+        .max()
+        .unwrap_or(1);
+    let _ = writeln!(out, "{title}");
+    for (k, n) in rows {
+        let _ = writeln!(out, "  {k:<w$}  {n:>nw$}");
+    }
+}
 
 /// `report` value written and the highest one read.
 pub const REPORT_FORMAT: u32 = 1;
@@ -92,8 +141,15 @@ pub struct FileTally {
 impl FileTally {
     /// The six class counts from reconcile; the caller fills the scan or listing counts.
     pub fn from_classes(classes: &FileCounts) -> Self {
-        let _ = classes;
-        todo!("WP-32")
+        FileTally {
+            unchanged: classes.unchanged,
+            moved_same_key: classes.moved_same_key,
+            moved_blob_only: classes.moved_blob_only,
+            changed: classes.changed,
+            new: classes.new,
+            removed: classes.removed,
+            ..FileTally::default()
+        }
     }
 }
 
@@ -185,24 +241,148 @@ pub struct UpdateReport {
 impl UpdateReport {
     /// Slugs of blocking `tombstone_gate` items (display only; `--apply` recomputes them).
     pub fn blocking_subpacks(&self) -> Vec<&str> {
-        todo!("WP-32")
+        self.attention
+            .iter()
+            .filter(|a| a.blocking && a.code == AttentionCode::TombstoneGate)
+            .filter_map(|a| a.subpack.as_deref())
+            .collect()
     }
 
     /// Parse `report.json`; refuses a higher `report` (`GuardError::NewerFormat`).
     pub fn read(path: &Path) -> Result<UpdateReport, CatalogError> {
-        let _ = path;
-        todo!("WP-32")
+        let name = path.display().to_string();
+        let bytes = read_bounded(path)?;
+        let value: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|e| CatalogError::Core(manifest_err(&name, format!("report: {e}"))))?;
+        let found = value
+            .get("report")
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| {
+                CatalogError::Core(manifest_err(&name, "not a report (no `report` key)".into()))
+            })?;
+        if found > u64::from(REPORT_FORMAT) {
+            return Err(CatalogError::Core(
+                GuardError::NewerFormat {
+                    file: name,
+                    found: u32::try_from(found).unwrap_or(u32::MAX),
+                    supported: REPORT_FORMAT,
+                }
+                .into(),
+            ));
+        }
+        serde_json::from_value(value)
+            .map_err(|e| CatalogError::Core(manifest_err(&name, format!("report: {e}"))))
     }
 
     /// Canonical bytes: compact JSON, one line, LF. Deterministic for identical input.
     pub fn to_bytes(&self) -> Vec<u8> {
-        todo!("WP-32")
+        let mut out = serde_json::to_vec(self).expect("report serializes");
+        out.push(b'\n');
+        out
     }
 
     /// Text output (§5.7): the counts table, then blocking items, then the rest.
     pub fn render_text(&self) -> String {
-        todo!("WP-32")
+        let mut out = String::new();
+        let _ = writeln!(
+            out,
+            "pack {}: {} -> {} (seq {}, {}, source {})",
+            self.pack,
+            self.from,
+            self.to,
+            self.seq,
+            match self.kind {
+                ReportKind::Update => "update",
+                ReportKind::Regroup => "regroup",
+            },
+            self.source.kind
+        );
+        let f = &self.files;
+        table(
+            &mut out,
+            "Files",
+            &[
+                ("unchanged", f.unchanged),
+                ("moved_same_key", f.moved_same_key),
+                ("moved_blob_only", f.moved_blob_only),
+                ("changed", f.changed),
+                ("new", f.new),
+                ("removed", f.removed),
+                ("ignored", f.ignored),
+                ("unindexable", f.unindexable),
+                ("unreadable", f.unreadable),
+                ("key_collision", f.key_collision),
+                ("refs_missing", f.refs_missing),
+            ],
+        );
+        let a = &self.assets;
+        table(
+            &mut out,
+            "Assets",
+            &[
+                ("unchanged", a.unchanged),
+                ("moved", a.moved),
+                ("changed", a.changed),
+                ("new", a.new),
+                ("tombstoned", a.tombstoned),
+                ("revived", a.revived),
+            ],
+        );
+        let _ = writeln!(
+            out,
+            "Sub-packs: {}   reclassify: {}   impact lines: {}",
+            self.subpacks.len(),
+            self.reclassify.len(),
+            self.impact.len()
+        );
+        let blocking: Vec<&AttentionItem> = self.attention.iter().filter(|a| a.blocking).collect();
+        if !blocking.is_empty() {
+            let _ = writeln!(out, "Blocking ({}):", blocking.len());
+            for a in blocking {
+                let _ = writeln!(out, "  {}", attention_line(a));
+            }
+        }
+        let rest: Vec<&AttentionItem> = self.attention.iter().filter(|a| !a.blocking).collect();
+        if !rest.is_empty() {
+            let _ = writeln!(out, "Attention ({}):", rest.len());
+            for a in rest {
+                let _ = writeln!(out, "  {}", attention_line(a));
+            }
+        }
+        if !self.impact.is_empty() {
+            let _ = writeln!(out, "Impact ({}):", self.impact.len());
+            for i in &self.impact {
+                let _ = writeln!(
+                    out,
+                    "  {} {} {} in {}",
+                    i.asset,
+                    i.status.as_str(),
+                    i.format,
+                    i.project
+                );
+            }
+        }
+        out
     }
+}
+
+fn attention_line(a: &AttentionItem) -> String {
+    let who = a
+        .asset
+        .as_deref()
+        .or(a.subpack.as_deref())
+        .map(|w| format!(" {w}"))
+        .unwrap_or_default();
+    let detail = a
+        .detail
+        .as_deref()
+        .map(|d| format!(" ({d})"))
+        .unwrap_or_default();
+    let code = serde_json::to_value(a.code)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    format!("{code}{who}: {}{detail}", a.reason)
 }
 
 /// `pack diff --json` (§5.7 [M5], §18.9).
@@ -281,6 +461,239 @@ pub struct DiffAssets {
 impl DiffReport {
     /// Text output: counts table, then the change lines.
     pub fn render_text(&self) -> String {
-        todo!("WP-32")
+        let mut out = String::new();
+        let _ = writeln!(
+            out,
+            "pack {}: {} -> {} (compared by {})",
+            self.pack,
+            self.from,
+            self.to,
+            self.algo.name()
+        );
+        let f = &self.files;
+        table(
+            &mut out,
+            "Files",
+            &[
+                ("unchanged", f.unchanged),
+                ("moved_same_key", f.moved_same_key),
+                ("moved_blob_only", f.moved_blob_only),
+                ("changed", f.changed),
+                ("new", f.new),
+                ("removed", f.removed),
+            ],
+        );
+        if let Some(a) = &self.assets {
+            table(
+                &mut out,
+                "Assets",
+                &[
+                    ("new", a.new),
+                    ("changed", a.changed),
+                    ("tombstoned", a.tombstoned),
+                    ("carried", a.carried),
+                ],
+            );
+        }
+        if !self.subpacks.is_empty() {
+            let _ = writeln!(out, "Sub-packs ({}):", self.subpacks.len());
+            for s in &self.subpacks {
+                let _ = writeln!(
+                    out,
+                    "  {}  {}  {}",
+                    s.slug,
+                    s.signal,
+                    s.folder.as_deref().unwrap_or("-")
+                );
+            }
+        }
+        if !self.changes.is_empty() {
+            let _ = writeln!(out, "Changes ({}):", self.changes.len());
+            for c in &self.changes {
+                let class = serde_json::to_value(c.class)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                match (&c.path, &c.old) {
+                    (Some(p), Some(o)) if p != o => {
+                        let _ = writeln!(out, "  {class}  {p}  (was {o})");
+                    }
+                    (Some(p), _) => {
+                        let _ = writeln!(out, "  {class}  {p}");
+                    }
+                    (None, Some(o)) => {
+                        let _ = writeln!(out, "  {class}  {o}");
+                    }
+                    (None, None) => {}
+                }
+            }
+        }
+        out
     }
+}
+
+/// `pack diff <pack> <a> <b> [--assets]` (§5.7 [M5], §18.9): file level between any two committed
+/// manifests; no pack file is opened, no lock is taken, nothing is written. With `assets`, the
+/// ledger-derived summary, only when `b` is the current release and `a` the committed release
+/// just before it (`Invalid`, exit 2, otherwise). A release that is not committed is `NotFound`.
+///
+/// (Addition by WP-32 to the frozen `update::report` surface: the producer of [`DiffReport`].)
+pub fn diff(
+    cfg: &Config,
+    pack: &PackId,
+    a: &ReleaseVersion,
+    b: &ReleaseVersion,
+    assets: bool,
+) -> Result<DiffReport, CatalogError> {
+    let catalog = cfg.catalog()?.to_path_buf();
+    let pack_dir = packs_dir(&catalog).join(pack.as_str());
+    let snapshot = Ledger::read_snapshot_opt(&pack_dir.join(LEDGER_NAME))
+        .map_err(map_data)?
+        .ok_or_else(|| CatalogError::NotFound(format!("pack {pack} is not in this catalog")))?;
+    let current_seq = u64::from(snapshot.ledger.header.seq);
+    let load = |v: &ReleaseVersion| -> Result<Manifest, CatalogError> {
+        let path = manifest_path(&pack_dir, v);
+        let m = match Manifest::read(&path) {
+            Ok(m) => m,
+            Err(CoreError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(CatalogError::NotFound(format!(
+                    "pack {pack} has no release {v}"
+                )))
+            }
+            Err(e) => return Err(map_data(e)),
+        };
+        if m.header.seq > current_seq {
+            return Err(CatalogError::NotFound(format!(
+                "release {v} of pack {pack} is not committed (pending manifest)"
+            )));
+        }
+        Ok(m)
+    };
+    let ma = load(a)?;
+    let mb = load(b)?;
+    if ma.header.seq >= mb.header.seq {
+        return Err(CatalogError::Invalid(format!(
+            "release {a} (seq {}) is not older than {b} (seq {})",
+            ma.header.seq, mb.header.seq
+        )));
+    }
+    let matches = match_files(&ma, &mb).map_err(keep_guard)?;
+
+    let mut changes = Vec::new();
+    for m in &matches.matches {
+        if let Some(class) = DiffClass::from_file_class(m.class) {
+            changes.push(DiffLine {
+                class,
+                path: Some(m.path.to_string()),
+                old: m.old.as_ref().map(ToString::to_string),
+            });
+        }
+    }
+    for old in &matches.removed {
+        changes.push(DiffLine {
+            class: DiffClass::Removed,
+            path: None,
+            old: Some(old.to_string()),
+        });
+    }
+
+    let mut subpacks: BTreeMap<String, DiffSubpack> = BTreeMap::new();
+    for (folder, slug) in &mb.header.subpacks {
+        let signal = mb
+            .header
+            .subpack_signals
+            .get(folder)
+            .cloned()
+            .unwrap_or_else(|| {
+                if slug.as_str() == "_root" {
+                    "root".to_owned()
+                } else {
+                    "unknown".to_owned()
+                }
+            });
+        subpacks.insert(
+            slug.to_string(),
+            DiffSubpack {
+                folder: Some(folder.clone()),
+                slug: slug.to_string(),
+                signal,
+            },
+        );
+    }
+    for slug in ma.header.subpacks.values() {
+        subpacks
+            .entry(slug.to_string())
+            .or_insert_with(|| DiffSubpack {
+                folder: None,
+                slug: slug.to_string(),
+                signal: "gone".to_owned(),
+            });
+    }
+
+    let assets = if assets {
+        if snapshot.ledger.header.release != *b {
+            return Err(CatalogError::Invalid(format!(
+                "--assets is offered only for the current release ({}) as the newer side, not {b}",
+                snapshot.ledger.header.release
+            )));
+        }
+        // `a` must be the committed release just below the current one.
+        let before = committed_seq_below(&pack_dir, mb.header.seq, current_seq)?;
+        if before != Some(ma.header.seq) {
+            return Err(CatalogError::Invalid(format!(
+                "--assets is offered only for the release just before the current one \
+                 (current-1 -> current), not {a} -> {b}"
+            )));
+        }
+        let summary = ledger_release_summary(&snapshot.ledger, a);
+        let n = |s: AssetStatus| summary.get(&s).map_or(0, Vec::len);
+        Some(DiffAssets {
+            new: n(AssetStatus::New),
+            changed: n(AssetStatus::Changed),
+            tombstoned: n(AssetStatus::Tombstoned),
+            carried: n(AssetStatus::Unchanged),
+        })
+    } else {
+        None
+    };
+
+    Ok(DiffReport {
+        diff: DIFF_FORMAT,
+        pack: pack.to_string(),
+        from: a.to_string(),
+        to: b.to_string(),
+        algo: matches.algo,
+        files: matches.counts,
+        changes,
+        subpacks: subpacks.into_values().collect(),
+        assets,
+    })
+}
+
+/// The highest committed `seq` below `seq` among the pack's manifests.
+fn committed_seq_below(
+    pack_dir: &Path,
+    seq: u64,
+    current_seq: u64,
+) -> Result<Option<u64>, CatalogError> {
+    Ok(
+        crate::update::stage::committed_headers(pack_dir, current_seq)?
+            .iter()
+            .map(|h| h.seq)
+            .filter(|s| *s < seq)
+            .max(),
+    )
+}
+
+/// Keep a `GuardError` as the typed error (exit 5), map anything else as data.
+pub(crate) fn keep_guard(e: CoreError) -> CatalogError {
+    match e {
+        CoreError::Guard(_) => CatalogError::Core(e),
+        other => map_data(other),
+    }
+}
+
+/// A `GuardError` as a `CatalogError` (exit 5).
+pub(crate) fn guard(g: GuardError) -> CatalogError {
+    CatalogError::Core(CoreError::Guard(g))
 }
