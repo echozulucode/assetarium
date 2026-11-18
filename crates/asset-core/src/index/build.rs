@@ -1039,8 +1039,10 @@ pub fn load_pack_with(
         rows.file_refs = ref_rows;
     }
 
-    // Phase 5: tags.rules.ndjson / tags.llm.ndjson / tags.yaml would fill `tags`, `facets`,
-    // `assets.category` and `kind` here. No tag files exist yet, so the effective tag set is empty.
+    // Labels (contract v5 §19.4.5): tags.rules.ndjson, tags.llm.ndjson and tags.yaml merged into
+    // the effective kind, category, tags and facets. Without any of the three files nothing
+    // changes (Tier-0 kinds and fact facets stay as built above).
+    apply_labels(&dir, catalog, &mut rows)?;
 
     rows.releases = releases;
     rows.warnings = warnings;
@@ -1065,6 +1067,82 @@ pub fn load_pack_with(
         catalog_sig: full_signature_v5(sig, refs_cached, analysis_mark),
     });
     Ok(Some(rows))
+}
+
+/// Merge the tag files and overrides of one pack into the rows (see the call site).
+fn apply_labels(dir: &Path, catalog: &Path, rows: &mut PackRows) -> Result<(), CoreError> {
+    use crate::classify::{effective, overlay, tagfile, Label};
+    let rules_tf = tagfile::read(&dir.join(tagfile::RULES_FILE))?;
+    let llm_tf = tagfile::read(&dir.join(tagfile::LLM_FILE))?;
+    let overrides = overlay::read_overrides(dir)?;
+    if rules_tf.is_none() && llm_tf.is_none() && overrides.is_empty() {
+        return Ok(());
+    }
+    let taxonomy = crate::search::lists::Taxonomy::load(catalog);
+    let kind_media: BTreeMap<String, String> = taxonomy
+        .kinds
+        .iter()
+        .map(|k| (k.name.clone(), k.media.clone()))
+        .collect();
+    let by_id = |tf: &Option<tagfile::TagFile>| -> HashMap<String, Label> {
+        tf.as_ref()
+            .map(|t| t.lines.iter().map(|l| (l.a.clone(), l.clone())).collect())
+            .unwrap_or_default()
+    };
+    let rules_by = by_id(&rules_tf);
+    let llm_by = by_id(&llm_tf);
+    let llm_accepted = llm_tf.as_ref().is_some_and(|t| t.header.accepted.is_some());
+    let mut fact_facets: HashMap<usize, Vec<(String, String)>> = HashMap::new();
+    for f in std::mem::take(&mut rows.facets) {
+        if f.source == "fact" {
+            fact_facets
+                .entry(f.asset)
+                .or_default()
+                .push((f.name, f.value));
+        }
+    }
+    let none: Vec<(String, String)> = Vec::new();
+    for (ai, a) in rows.assets.iter_mut().enumerate() {
+        if !a.active {
+            continue;
+        }
+        let facts = fact_facets.get(&ai).unwrap_or(&none);
+        let rules = rules_by.get(&a.id);
+        let eff = effective::effective(&effective::Inputs {
+            tier0_kind: &a.kind,
+            fact_facets: facts,
+            rules,
+            llm: llm_by.get(&a.id),
+            llm_accepted,
+            overlay: overrides.get(&a.id),
+            kind_media: &kind_media,
+        });
+        a.kind = eff.kind;
+        a.category = eff.category;
+        for (name, value, source) in eff.facets {
+            rows.facets.push(FacetRow {
+                asset: ai,
+                name,
+                value,
+                source: source.to_owned(),
+            });
+        }
+        for (tag, source, conf, provisional) in eff.tags {
+            rows.tags.push(TagRow {
+                asset: ai,
+                rule: if source == "rules" {
+                    rules.and_then(|l| l.rule.clone())
+                } else {
+                    None
+                },
+                tag,
+                source: source.to_owned(),
+                confidence: conf.map(f64::from),
+                provisional,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Re-extract the references of one file into the cache. `Ok(false)` when the file is not there or
