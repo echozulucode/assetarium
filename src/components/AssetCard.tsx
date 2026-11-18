@@ -1,10 +1,11 @@
 import { Bone, CircleOff, Hash, ImageOff, Play, TextQuote, Heading, AlignLeft, Route } from "lucide-react";
-import { memo, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { backend } from "../app/backendRef";
 import { dragAssets } from "../app/commands";
 import { focusGrid } from "../app/focus";
 import type { GridLayout } from "../lib/gridMath";
 import { dragIds } from "../lib/selection";
+import { THUMB_RETRY_MS, retryUrl } from "../lib/thumbRetry";
 import { useCard } from "../stores/cardCache";
 import { useSelection } from "../stores/selectionStore";
 import { useUi } from "../stores/uiStore";
@@ -38,12 +39,34 @@ export const AssetCard = memo(function AssetCard({ pos, row, layout }: Props) {
   const focused = useSelection((s) => s.focus === pos);
   const [failed, setFailed] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<string | null>(null);
+  /** The base URL whose second attempt is due or running (L2: one retry after `Retry-After`). */
+  const [retrying, setRetrying] = useState<{ base: string; due: boolean } | null>(null);
+  /** The last image that loaded, kept on screen while a new URL of the same asset loads (H1). */
+  const [shown, setShown] = useState<{ id: string; src: string } | null>(null);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const drag = useRef<{ x: number; y: number; started: boolean } | null>(null);
   const suppressClick = useRef(false);
+  useEffect(() => () => {
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+  }, []);
 
-  const src = card ? backend().thumbnailUrl(card, thumbSizeFor(layout.cardWidth)) : null;
+  const base = card ? backend().thumbnailUrl(card, thumbSizeFor(layout.cardWidth)) : null;
+  const src = base !== null && retrying?.base === base && retrying.due ? (retryUrl(base) ?? base) : base;
   const isLoaded = src !== null && loaded === src;
   const isFailed = src !== null && failed === src;
+  const waiting = base !== null && retrying?.base === base && !retrying.due;
+  const previous = card && shown && shown.id === card.id && shown.src !== src && !isLoaded && !isFailed ? shown.src : null;
+  const onImgError = () => {
+    if (src === null || base === null) return;
+    const second = retryUrl(base);
+    if (retrying?.base === base || second === null) {
+      setFailed(src);
+      return;
+    }
+    setRetrying({ base, due: false });
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = setTimeout(() => setRetrying((r) => (r && r.base === base ? { base, due: true } : r)), THUMB_RETRY_MS);
+  };
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || !card) return;
@@ -122,17 +145,21 @@ export const AssetCard = memo(function AssetCard({ pos, row, layout }: Props) {
       style={{ width: layout.cardWidth, height: layout.cardHeight }}
     >
       <div className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-[7px] bg-tile transition-colors duration-150 group-hover:bg-tile-hover" style={{ height: layout.thumbHeight - 8 }}>
-        {card && !isLoaded && !isFailed && <div className="skeleton absolute inset-[24%] rounded-[8px] bg-tile-hover" />}
-        {src && !isFailed && (
+        {card && !isLoaded && !isFailed && !previous && <div className="skeleton absolute inset-[24%] rounded-[8px] bg-tile-hover" />}
+        {previous && <img src={previous} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-contain p-[10%]" />}
+        {src && !isFailed && !waiting && (
           <img
             key={src}
             src={src}
             alt=""
             draggable={false}
             decoding="async"
-            onLoad={() => setLoaded(src)}
-            onError={() => setFailed(src)}
-            className="pointer-events-none h-full w-full object-contain p-[10%] transition-opacity duration-150"
+            onLoad={() => {
+              setLoaded(src);
+              if (card) setShown({ id: card.id, src });
+            }}
+            onError={onImgError}
+            className="pointer-events-none relative h-full w-full object-contain p-[10%] transition-opacity duration-150"
             style={{ opacity: isLoaded ? 1 : 0 }}
           />
         )}

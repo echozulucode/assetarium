@@ -52,6 +52,26 @@ class CardCache {
     this.listeners.forEach((set) => set.forEach((cb) => cb()));
   }
 
+  /** Switch to `generation` with cards already fetched for it, in one step: a same-query refresh
+   *  never shows an empty window between the old cards and the new ones (WP-65 H1). */
+  adopt(generation: number, query: string, cards: readonly AssetCard[]): void {
+    this.query = query;
+    this.generation = generation;
+    this.map.clear();
+    this.pending.clear();
+    for (const c of cards) {
+      this.map.set(c.row, c);
+      this.remember(c);
+    }
+    this.listeners.forEach((set) => set.forEach((cb) => cb()));
+  }
+
+  private remember(c: AssetCard): void {
+    this.ids.delete(c.id);
+    this.ids.set(c.id, c);
+    if (this.ids.size > 20000) this.ids.delete(this.ids.keys().next().value!);
+  }
+
   /** Fetch the missing rows in windows of 200 (fire and forget). */
   ensure(rows: ArrayLike<number>): void {
     void this.load(rows);
@@ -80,9 +100,7 @@ class CardCache {
         if (gen !== this.generation) return;
         for (const c of res.cards) {
           this.map.set(c.row, c);
-          this.ids.delete(c.id);
-          this.ids.set(c.id, c);
-          if (this.ids.size > 20000) this.ids.delete(this.ids.keys().next().value!);
+          this.remember(c);
           this.listeners.get(c.row)?.forEach((cb) => cb());
         }
       } catch (e) {

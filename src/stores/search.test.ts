@@ -89,7 +89,7 @@ describe("search store", () => {
     shift.by = 7;
     mock.__bump();
     await useSearch.getState().runNow({ keepScroll: true });
-    expect(useSearch.getState().scrollTo?.pos).toBe(307);
+    expect(useSearch.getState().scrollTo).toMatchObject({ pos: 307, from: 300 });
 
     // The asset itself is at 307 in the new list.
     const r2 = useSearch.getState().results;
@@ -97,13 +97,13 @@ describe("search store", () => {
     expect(cardCache.get(r2[307])?.id).toBe(anchorId);
   });
 
-  it("falls back to the numeric position when the anchor asset is gone", async () => {
+  it("keeps the numeric position (no scroll request) when the anchor asset is gone", async () => {
     const { mock } = setup();
     await useSearch.getState().runNow();
     setAnchorProbe(() => ({ pos: 40, id: "ast_GONE0000" }));
     mock.__bump();
     await useSearch.getState().runNow({ keepScroll: true });
-    expect(useSearch.getState().scrollTo?.pos).toBe(40);
+    expect(useSearch.getState().scrollTo).toBeNull();
   });
 
   it("a new query scrolls to top and clears the selection; a refresh keeps the selection", async () => {
@@ -120,7 +120,7 @@ describe("search store", () => {
     await useSearch.getState().runNow({ keepScroll: true });
     expect(useSearch.getState().queryVersion).toBe(qv);
     expect(useSelection.getState().selected.size).toBe(2);
-    expect(useSelection.getState().focus).toBeNull(); // positions belong to the old list
+    expect(useSelection.getState().focus).toBe(5); // focus follows its asset into the new list (WP-65)
 
     useSearch.setState({ query: "crate" });
     await useSearch.getState().runNow();

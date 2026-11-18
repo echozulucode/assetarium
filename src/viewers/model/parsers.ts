@@ -5,6 +5,7 @@ import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { packBase } from "../urls";
 
 export interface ParseResult {
   root: THREE.Object3D;
@@ -25,10 +26,40 @@ function forceDoubleSide(root: THREE.Object3D): void {
   });
 }
 
-export const parseModel: Parser = async (format, url) => {
+/** What a refused URL is replaced with: a blob URL that was never created, so every loader fails it
+ *  at once without touching the network. */
+export const BLOCKED_URL = "blob:null/assetarium-blocked";
+
+/** Loaders may fetch only from the pack protocol, `blob:` and `data:` (WP-65 L9): a model file
+ *  names its companions, and those names are data, so a URI to another origin is refused even
+ *  where no CSP applies (the dev server and the bridge). */
+export function allowedUrl(url: string, base: string): boolean {
+  if (url.startsWith("data:") || url.startsWith("blob:")) return url !== BLOCKED_URL;
+  if (!base || base.startsWith("data:") || base.startsWith("blob:")) return false;
+  try {
+    return new URL(url, base).href.startsWith(base);
+  } catch {
+    return false;
+  }
+}
+
+/** A `LoadingManager` that refuses URLs outside `base`; each refused URL is listed in `failed`. */
+export function guardedManager(base: string, failed: string[]): THREE.LoadingManager {
   const manager = new THREE.LoadingManager();
+  manager.setURLModifier((u) => {
+    if (allowedUrl(u, base)) return u;
+    failed.push(u);
+    return BLOCKED_URL;
+  });
+  manager.onError = (u) => {
+    if (u !== BLOCKED_URL) failed.push(u);
+  };
+  return manager;
+}
+
+export const parseModel: Parser = async (format, url) => {
   const failed: string[] = [];
-  manager.onError = (u) => failed.push(u);
+  const manager = guardedManager(packBase(), failed);
   const f = format.toLowerCase();
   if (f === "glb" || f === "gltf") {
     const g = await new GLTFLoader(manager).loadAsync(url);

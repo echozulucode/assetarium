@@ -51,9 +51,16 @@ fn post_needs_json_content_type() {
     let stop = bridge.stopper();
     let th = std::thread::spawn(move || bridge.run());
 
-    // No Content-Type, a form type and a text type are all refused, with or without an Origin.
-    assert_eq!(status(addr, &[], "{}"), 415);
-    assert_eq!(status(addr, &[("Content-Type", "text/plain")], "{}"), 415);
+    // No Content-Type, a form type and a text type are all refused.
+    assert_eq!(status(addr, &[("Origin", ORIGIN)], "{}"), 415);
+    assert_eq!(
+        status(
+            addr,
+            &[("Origin", ORIGIN), ("Content-Type", "text/plain")],
+            "{}"
+        ),
+        415
+    );
     assert_eq!(
         status(
             addr,
@@ -67,17 +74,30 @@ fn post_needs_json_content_type() {
     );
     // JSON passes, with a parameter and in any case.
     assert_eq!(
-        status(addr, &[("Content-Type", "application/json")], "{}"),
+        status(
+            addr,
+            &[("Origin", ORIGIN), ("Content-Type", "application/json")],
+            "{}"
+        ),
         200
     );
     assert_eq!(
         status(
             addr,
-            &[("Content-Type", "Application/JSON; charset=utf-8")],
+            &[
+                ("Origin", ORIGIN),
+                ("Content-Type", "Application/JSON; charset=utf-8")
+            ],
             "{}"
         ),
         200
     );
+    // WP-65 L4: without an Origin, /api is refused whatever the type.
+    assert_eq!(
+        status(addr, &[("Content-Type", "application/json")], "{}"),
+        403
+    );
+    assert_eq!(status(addr, &[], "{}"), 403);
     // A foreign Origin is refused even with the right type.
     assert_eq!(
         status(

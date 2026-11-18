@@ -11,7 +11,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $key = 'HKCU:\Environment'
-$norm = { param($p) $p.Trim().TrimEnd('\') }
+# Entries are compared expanded (%LOCALAPPDATA%\Programs\Assetarium matches the install folder),
+# but written back exactly as they were.
+$norm = { param($p) [Environment]::ExpandEnvironmentVariables($p).Trim().TrimEnd('\') }
 $target = & $norm $Dir
 
 $item = Get-Item -Path $key

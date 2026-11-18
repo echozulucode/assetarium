@@ -2,7 +2,7 @@
 // result set at a time (sequence numbers drop late replies). A stale-generation reply from
 // `get_cards` triggers exactly one re-search that keeps the scroll anchor by asset ID.
 import { create } from "zustand";
-import type { AssetId, FacetCounts, FilterSpec } from "../api/types";
+import type { AssetCard, AssetId, FacetCounts, FilterSpec } from "../api/types";
 import { isKind, normalizeError } from "../api/errors";
 import { backend } from "../app/backendRef";
 import { cardCache } from "./cardCache";
@@ -31,8 +31,9 @@ interface SearchState {
   lastMs: number | null;
   loaded: boolean;
   facets: FacetCounts | null;
-  /** Grid scroll request after a re-search that kept the anchor. */
-  scrollTo: { pos: number; tick: number } | null;
+  /** Grid scroll request after a re-search: the anchor asset moved from position `from` to `pos`
+   *  (the grid scrolls by the rows it moved, keeping the offset inside the row). */
+  scrollTo: { pos: number; from: number; tick: number } | null;
 
   setQuery(q: string): void;
   setFilters(f: FilterSpec): void;
@@ -109,8 +110,42 @@ export const useSearch = create<SearchState>((set, get) => ({
       if (my !== seq) return;
       const key = keyOf(query, filters);
       const keyChanged = key !== lastKey;
+      // A refresh of the same query (catalog-changed, stale): fetch the cards around the anchor
+      // in the new generation first, then swap results and cards in one step, so the grid keeps
+      // showing the old cards instead of blanking while the new window loads (WP-65 H1).
+      const old = get();
+      let staged: { lo: number; hi: number; cards: AssetCard[] } | null = null;
+      if (!keyChanged && opts?.keepScroll && old.loaded && res.generation !== old.generation && res.rows.length > 0) {
+        const at = Math.min(anchor?.pos ?? 0, res.rows.length - 1);
+        const lo = Math.max(0, at - ANCHOR_WINDOW);
+        const hi = Math.min(res.rows.length, at + ANCHOR_WINDOW);
+        try {
+          const r = await backend().getCards(res.generation, Array.from(res.rows.subarray(lo, hi)), query);
+          if (my !== seq) return;
+          staged = { lo, hi, cards: r.cards };
+        } catch {
+          if (my !== seq) return;
+          staged = null; // e.g. stale again: fall back to a plain reset
+        }
+      }
       lastKey = key;
-      cardCache.reset(res.generation, query);
+      let positions: { focus: number | null; anchor: number | null } | null = null;
+      let moved: { pos: number; from: number } | null = null;
+      if (staged) {
+        const posOf = positionsById(res.rows, staged);
+        const idAt = (p: number | null) => (p === null ? undefined : cardCache.get(old.results[p])?.id);
+        const sel = useSelection.getState();
+        const remap = (p: number | null) => {
+          const id = idAt(p);
+          return id === undefined ? null : (nearest(posOf.get(id), p!) ?? null);
+        };
+        positions = { focus: remap(sel.focus), anchor: remap(sel.anchor) };
+        if (anchor) {
+          const found = nearest(posOf.get(anchor.id), anchor.pos);
+          if (found !== undefined && found !== anchor.pos) moved = { pos: found, from: anchor.pos };
+        }
+        cardCache.adopt(res.generation, query, staged.cards);
+      } else cardCache.reset(res.generation, query);
       set((s) => ({
         results: res.rows,
         generation: res.generation,
@@ -121,12 +156,15 @@ export const useSearch = create<SearchState>((set, get) => ({
         error: null,
         lastMs: performance.now() - t0,
         loaded: true,
+        scrollTo: moved ? { ...moved, tick: (s.scrollTo?.tick ?? 0) + 1 } : s.scrollTo,
       }));
-      // Positions belong to the old list; a different query also drops the selection.
+      // Positions belong to the old list; a different query also drops the selection. A staged
+      // refresh moves focus and range anchor with their assets instead.
       if (keyChanged) useSelection.getState().clear();
-      useSelection.getState().detachPositions();
+      if (positions) useSelection.setState(positions);
+      else useSelection.getState().detachPositions();
       void loadFacets(my, query, filters);
-      if (anchor) await restoreAnchor(anchor, res.generation, res.rows, query);
+      if (anchor && !staged) await restoreAnchor(anchor, res.generation, res.rows, query);
     } catch (e) {
       if (my !== seq) return;
       const err = normalizeError(e);
@@ -186,7 +224,29 @@ async function loadFacets(searchSeq: number, query: string, filters: FilterSpec)
   }
 }
 
-/** Find the anchor asset near its old position in the new results and ask the grid to scroll to it. */
+/** Positions in `rows[lo, hi)` of each staged card's asset. */
+function positionsById(rows: Uint32Array, staged: { lo: number; hi: number; cards: AssetCard[] }): Map<AssetId, number[]> {
+  const byRow = new Map(staged.cards.map((c) => [c.row, c.id] as const));
+  const out = new Map<AssetId, number[]>();
+  for (let p = staged.lo; p < staged.hi; p++) {
+    const id = byRow.get(rows[p]);
+    if (id === undefined) continue;
+    const list = out.get(id);
+    if (list) list.push(p);
+    else out.set(id, [p]);
+  }
+  return out;
+}
+
+/** The candidate closest to `pos`. */
+function nearest(candidates: number[] | undefined, pos: number): number | undefined {
+  let best: number | undefined;
+  for (const p of candidates ?? []) if (best === undefined || Math.abs(p - pos) < Math.abs(best - pos)) best = p;
+  return best;
+}
+
+/** Find the anchor asset near its old position in the new results and ask the grid to scroll by
+ *  as many rows as it moved (nothing when it stayed: a no-op scroll would snap a partly visible row). */
 export async function restoreAnchor(anchor: ScrollAnchor, generation: number, rows: Uint32Array, query: string): Promise<void> {
   if (rows.length === 0) return;
   const lo = Math.max(0, anchor.pos - ANCHOR_WINDOW);
@@ -194,15 +254,12 @@ export async function restoreAnchor(anchor: ScrollAnchor, generation: number, ro
   let pos = Math.min(anchor.pos, rows.length - 1);
   try {
     const res = await backend().getCards(generation, Array.from(rows.subarray(lo, hi)), query);
-    const byRow = new Map(res.cards.map((c) => [c.row, c.id] as const));
     // Prefer the match closest to the old position.
-    let best = -1;
-    for (let p = lo; p < hi; p++) {
-      if (byRow.get(rows[p]) === anchor.id && (best < 0 || Math.abs(p - anchor.pos) < Math.abs(best - anchor.pos))) best = p;
-    }
-    if (best >= 0) pos = best;
+    const best = nearest(positionsById(rows, { lo, hi, cards: res.cards }).get(anchor.id), anchor.pos);
+    if (best !== undefined) pos = best;
   } catch {
     /* keep the numeric position */
   }
-  useSearch.setState((s) => ({ scrollTo: { pos, tick: (s.scrollTo?.tick ?? 0) + 1 } }));
+  if (pos === anchor.pos) return;
+  useSearch.setState((s) => ({ scrollTo: { pos, from: anchor.pos, tick: (s.scrollTo?.tick ?? 0) + 1 } }));
 }

@@ -172,3 +172,17 @@ export function buildGlb(opts: GlbOptions): Uint8Array {
   out.set(bin, o + 8);
   return out;
 }
+
+/** The same model as a `.gltf` whose one buffer is a base64 `data:` URI: the form the desktop
+ *  app's CSP must allow in `connect-src` (WP-65 M2 self-test). */
+export function glbToEmbeddedGltf(glb: Uint8Array): string {
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  const jsonLen = dv.getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLen))) as Record<string, unknown>;
+  const o = 20 + jsonLen;
+  const bin = glb.subarray(o + 8, o + 8 + dv.getUint32(o, true));
+  let s = "";
+  for (let i = 0; i < bin.length; i += 0x8000) s += String.fromCharCode(...bin.subarray(i, i + 0x8000));
+  json.buffers = [{ byteLength: bin.length, uri: `data:application/octet-stream;base64,${btoa(s)}` }];
+  return JSON.stringify(json);
+}

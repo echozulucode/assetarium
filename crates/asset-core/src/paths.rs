@@ -399,10 +399,75 @@ fn error_response(status: StatusCode, origin: &str, msg: &str) -> Response<Vec<u
     r
 }
 
+/// Files above this are not served by the `pack` protocol (413): a response is held in memory
+/// whole (WP-65 L3). The largest real assets are tens of MiB.
+pub const MAX_SERVE_BYTES: u64 = 512 << 20;
+
+/// What a `Range` header asks of a file (RFC 9110 §14.1.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ByteRange {
+    /// Bytes `start..=end` (206).
+    Span(u64, u64),
+    /// No byte of the file (416).
+    Unsatisfiable,
+}
+
+/// One `bytes=` range of a `len`-byte file; `None` to ignore the header and answer 200
+/// (malformed, several ranges, or another unit).
+pub fn parse_range(value: &str, len: u64) -> Option<ByteRange> {
+    let spec = value.trim().strip_prefix("bytes=")?.trim();
+    if spec.contains(',') {
+        return None;
+    }
+    let (a, b) = spec.split_once('-')?;
+    let (a, b) = (a.trim(), b.trim());
+    let digits = |x: &str| !x.is_empty() && x.len() <= 19 && x.bytes().all(|c| c.is_ascii_digit());
+    if a.is_empty() {
+        // Suffix: the last `b` bytes.
+        if !digits(b) {
+            return None;
+        }
+        let n: u64 = b.parse().ok()?;
+        if n == 0 || len == 0 {
+            return Some(ByteRange::Unsatisfiable);
+        }
+        return Some(ByteRange::Span(len.saturating_sub(n), len - 1));
+    }
+    if !digits(a) || !(b.is_empty() || digits(b)) {
+        return None;
+    }
+    let start: u64 = a.parse().ok()?;
+    let end: Option<u64> = if b.is_empty() { None } else { b.parse().ok() };
+    if end.is_some_and(|e| e < start) {
+        return None;
+    }
+    if start >= len {
+        return Some(ByteRange::Unsatisfiable);
+    }
+    Some(ByteRange::Span(
+        start,
+        end.map_or(len - 1, |e| e.min(len - 1)),
+    ))
+}
+
+fn read_span(path: &Path, start: u64, n: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path)?;
+    f.seek(SeekFrom::Start(start))?;
+    let mut buf = Vec::with_capacity(n as usize);
+    f.take(n).read_to_end(&mut buf)?;
+    if (buf.len() as u64) < n {
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(buf)
+}
+
 /// `pack` protocol handler (S3 contract). URL path: `/{pack}/{pack-relative path}`, each segment
 /// percent-encoded. Statuses: 400 bad percent-encoding; 403 any `RelPath` rule, an encoded `/`,
 /// or a path outside the root; 404 unknown pack, no file segment, missing file, directory;
-/// 405 methods other than GET and HEAD; 415 extension outside the allow-list.
+/// 405 methods other than GET and HEAD; 413 a file above [`MAX_SERVE_BYTES`]; 415 extension
+/// outside the allow-list. A GET with one `Range: bytes=` range answers 206 with
+/// `Content-Range` (416 when unsatisfiable); every 200 says `Accept-Ranges: bytes` (WP-65 L3).
 pub fn serve_pack_request(roots: &Roots, origin: &str, req: Request<Vec<u8>>) -> Response<Vec<u8>> {
     use StatusCode as S;
     let err = |s: S, m: &str| error_response(s, origin, m);
@@ -461,10 +526,33 @@ pub fn serve_pack_request(roots: &Roots, origin: &str, req: Request<Vec<u8>>) ->
     let Some(mime) = rel.ext_lower().as_deref().and_then(mime_for_ext) else {
         return err(S::UNSUPPORTED_MEDIA_TYPE, "unsupported type");
     };
+    let size = md.len();
+    if size > MAX_SERVE_BYTES {
+        return err(S::PAYLOAD_TOO_LARGE, "file too large to serve");
+    }
+    let range = if head {
+        None
+    } else {
+        req.headers()
+            .get(header::RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| parse_range(v, size))
+    };
+    let (status, start, n) = match range {
+        None => (S::OK, 0, size),
+        Some(ByteRange::Span(a, b)) => (S::PARTIAL_CONTENT, a, b - a + 1),
+        Some(ByteRange::Unsatisfiable) => {
+            let mut r = err(S::RANGE_NOT_SATISFIABLE, "range not satisfiable");
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{size}")) {
+                r.headers_mut().insert(header::CONTENT_RANGE, v);
+            }
+            return r;
+        }
+    };
     let body = if head {
         Vec::new()
     } else {
-        match std::fs::read(&resolved.path) {
+        match read_span(&resolved.path, start, n) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
                 return err(S::FORBIDDEN, "denied")
@@ -472,8 +560,16 @@ pub fn serve_pack_request(roots: &Roots, origin: &str, req: Request<Vec<u8>>) ->
             Err(_) => return err(S::NOT_FOUND, "read failed"),
         }
     };
-    let len = if head { md.len() as usize } else { body.len() };
-    base_response(S::OK, origin, mime, body, len)
+    let len = if head { size as usize } else { body.len() };
+    let mut r = base_response(status, origin, mime, body, len);
+    let h = r.headers_mut();
+    h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if status == S::PARTIAL_CONTENT {
+        if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{}/{size}", start + n - 1)) {
+            h.insert(header::CONTENT_RANGE, v);
+        }
+    }
+    r
 }
 
 #[cfg(test)]
