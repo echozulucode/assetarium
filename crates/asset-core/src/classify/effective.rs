@@ -6,6 +6,13 @@ use std::collections::BTreeMap;
 use super::overlay::Override;
 use super::Label;
 
+/// Facets the analysers measure (`facts::merge_asset_facts`): only an override replaces them.
+pub const MEASURED_FACETS: [&str; 3] = ["rigged", "animated", "tile_size"];
+
+/// Tag row that marks an asset whose effective category is provisional (folder-role-only rules
+/// label, or an LLM label before `audit accept`).
+pub const PROVISIONAL_TAG: &str = "provisional";
+
 /// One `tags` / `facets` row source, as the index `tags.source` CHECK allows.
 pub type Source = &'static str;
 
@@ -72,19 +79,20 @@ pub fn effective(inputs: &Inputs<'_>) -> Effective {
     }
 
     // category
-    let (category, conf, provisional) = if let Some(c) = ov.and_then(|o| o.category.clone()) {
-        (Some(c), 1.0, false)
-    } else if let Some(l) = acc.filter(|l| l.category.is_some()) {
-        (l.category.clone(), l.conf, false)
-    } else {
-        let r = inputs.rules.filter(|l| l.category.is_some());
-        let l = pool_llm.filter(|l| l.category.is_some());
-        match pick_pool(r, l) {
-            Some((lab, "llm")) => (lab.category.clone(), lab.conf, true),
-            Some((lab, _)) => (lab.category.clone(), lab.conf, lab.provisional),
-            None => (None, 0.0, false),
-        }
-    };
+    let (category, conf, provisional, cat_source) =
+        if let Some(c) = ov.and_then(|o| o.category.clone()) {
+            (Some(c), 1.0, false, "override")
+        } else if let Some(l) = acc.filter(|l| l.category.is_some()) {
+            (l.category.clone(), l.conf, false, "llm")
+        } else {
+            let r = inputs.rules.filter(|l| l.category.is_some());
+            let l = pool_llm.filter(|l| l.category.is_some());
+            match pick_pool(r, l) {
+                Some((lab, "llm")) => (lab.category.clone(), lab.conf, true, "llm"),
+                Some((lab, _)) => (lab.category.clone(), lab.conf, lab.provisional, "rules"),
+                None => (None, 0.0, false, "rules"),
+            }
+        };
 
     // facets: per name, override > accepted LLM > rules / un-accepted LLM > fact
     let mut names: BTreeMap<String, ()> = BTreeMap::new();
@@ -108,8 +116,18 @@ pub fn effective(inputs: &Inputs<'_>) -> Effective {
             inputs.rules.filter(|l| from_pool(l)),
             pool_llm.filter(|l| from_pool(l)),
         );
+        // A measured fact (`rigged`, `animated`, `tile_size`) is replaced by an override only: a
+        // rules or model label never overwrites it (WP-55 M1).
+        let measured =
+            MEASURED_FACETS.contains(&n.as_str()) && inputs.fact_facets.iter().any(|(k, _)| k == n);
         let got: Option<(String, Source)> = if let Some(v) = ov.and_then(|o| o.facets.get(n)) {
             Some((v.clone(), "override"))
+        } else if measured {
+            inputs
+                .fact_facets
+                .iter()
+                .find(|(k, _)| k == n)
+                .map(|(_, v)| (v.clone(), "fact"))
         } else if let Some(v) = acc.and_then(|l| l.facets.get(n)) {
             Some((v.clone(), "llm"))
         } else if let Some((l, src)) = pooled {
@@ -140,6 +158,11 @@ pub fn effective(inputs: &Inputs<'_>) -> Effective {
         for t in &l.tags {
             tags.push((t.clone(), "llm", Some(l.conf), !inputs.llm_accepted));
         }
+    }
+    // A provisional category is visible to search as the tag `provisional`, with the source and
+    // confidence of the label that supplied the category (no schema change, WP-55 M5).
+    if provisional && category.is_some() {
+        tags.push((PROVISIONAL_TAG.to_owned(), cat_source, Some(conf), true));
     }
     tags.retain(|(t, ..)| !removed.contains(&t));
     if let Some(o) = ov {

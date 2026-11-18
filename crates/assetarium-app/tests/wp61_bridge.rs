@@ -136,7 +136,14 @@ fn bridge_routes() {
     assert_eq!(st["catalog"]["packs"][0]["pack"], PACK);
     // An empty body is no arguments.
     assert_eq!(
-        http(addr, "POST", "/api/get_app_state", &[], b"").status,
+        http(
+            addr,
+            "POST",
+            "/api/get_app_state",
+            &[("Content-Type", "application/json")],
+            b""
+        )
+        .status,
         200
     );
 
@@ -184,7 +191,7 @@ fn bridge_routes() {
         addr,
         "POST",
         "/api/get_app_state",
-        &[("Origin", ORIGIN)],
+        &[("Origin", ORIGIN), ("Content-Type", "application/json")],
         b"{not json",
     );
     assert_eq!(r.status, 400);
@@ -316,7 +323,7 @@ fn bridge_routes() {
             addr,
             "POST",
             "/api/get_app_state",
-            &[("Host", &host)],
+            &[("Host", &host), ("Content-Type", "application/json")],
             b"{}"
         )
         .status,

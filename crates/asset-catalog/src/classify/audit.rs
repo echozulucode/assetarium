@@ -23,6 +23,8 @@ use crate::CatalogError;
 
 const SHEET_CELLS: usize = 24;
 const MAX_SAMPLE: usize = 5000;
+/// `audit accept` needs this many judged items, or the whole sample when it is smaller.
+pub const DEFAULT_MIN_JUDGED: usize = 50;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -110,7 +112,8 @@ struct SampleItem {
     rule: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     family: Option<String>,
-    /// 1-based sheet number and cell, as in `<data>/audits/<id>/sheet-NNN.png`.
+    /// 1-based sheet number and cell as drawn in `<data>/audits/<id>/sheet-NNN.png` (from the
+    /// legend of the sheet; 0 when the asset could not be drawn).
     sheet: u32,
     cell: u32,
 }
@@ -211,8 +214,7 @@ pub fn sample(cfg: &Config, req: &AuditSampleRequest) -> Result<AuditSample, Cat
     let clock = crate::ingest::clock_from_env();
     let items: Vec<SampleItem> = cands
         .iter()
-        .enumerate()
-        .map(|(i, l)| SampleItem {
+        .map(|l| SampleItem {
             a: l.a.clone(),
             name: names.get(&l.a).cloned().unwrap_or_default(),
             kind: l.kind.clone(),
@@ -220,10 +222,47 @@ pub fn sample(cfg: &Config, req: &AuditSampleRequest) -> Result<AuditSample, Cat
             conf: l.conf,
             rule: l.rule.clone(),
             family: l.family.clone(),
-            sheet: (i / SHEET_CELLS) as u32 + 1,
-            cell: (i % SHEET_CELLS) as u32 + 1,
+            // Filled from the drawn sheets' legends below (0 = not on any sheet).
+            sheet: 0,
+            cell: 0,
         })
         .collect();
+
+    // Machine-local sheets for the reviewer. A cell's sheet and number come from the legend of the
+    // sheet that was drawn, never from the position in the sample: an ID that does not resolve
+    // drops out of its sheet and shifts the cells after it (WP-55 L4).
+    let mut items = items;
+    let mut sheets = Vec::new();
+    if !items.is_empty() {
+        let sdir = cfg.data_dir.join("audits").join(&audit);
+        std::fs::create_dir_all(&sdir)?;
+        let reader = CatalogReader::open(cfg)?;
+        let svc = PreviewService::new(cfg)?;
+        let opts = PreviewOptions::default();
+        for (si, chunk) in items.chunks_mut(SHEET_CELLS).enumerate() {
+            let ids: Vec<String> = chunk.iter().map(|i| i.a.clone()).collect();
+            match svc.sheet(&reader, &ids, &opts) {
+                Ok(sh) => {
+                    let p = sdir.join(format!("sheet-{:03}.png", si + 1));
+                    std::fs::write(&p, &sh.png)?;
+                    sheets.push(p.display().to_string());
+                    let at: HashMap<&str, u32> = sh
+                        .legend
+                        .cells
+                        .iter()
+                        .map(|c| (c.id.as_str(), c.cell))
+                        .collect();
+                    for it in chunk.iter_mut() {
+                        if let Some(c) = at.get(it.a.as_str()) {
+                            it.sheet = si as u32 + 1;
+                            it.cell = *c;
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!("audit {audit}: sheet {} not drawn: {e}", si + 1),
+            }
+        }
+    }
 
     let audits = dir.join("audits");
     let sample_path = audits.join(format!("{audit}.sample.ndjson"));
@@ -250,27 +289,6 @@ pub fn sample(cfg: &Config, req: &AuditSampleRequest) -> Result<AuditSample, Cat
             // Authored: created once, empty, never overwritten.
             yamlio::create_yaml(&verdicts_path, &json!({ "assetarium": 1, "verdicts": {} }))
                 .map_err(map_core)?;
-        }
-    }
-
-    // Machine-local sheets for the reviewer; the sample itself does not depend on them.
-    let mut sheets = Vec::new();
-    if !items.is_empty() {
-        let sdir = cfg.data_dir.join("audits").join(&audit);
-        std::fs::create_dir_all(&sdir)?;
-        let reader = CatalogReader::open(cfg)?;
-        let svc = PreviewService::new(cfg)?;
-        let opts = PreviewOptions::default();
-        for (si, chunk) in items.chunks(SHEET_CELLS).enumerate() {
-            let ids: Vec<String> = chunk.iter().map(|i| i.a.clone()).collect();
-            match svc.sheet(&reader, &ids, &opts) {
-                Ok(sh) => {
-                    let p = sdir.join(format!("sheet-{:03}.png", si + 1));
-                    std::fs::write(&p, &sh.png)?;
-                    sheets.push(p.display().to_string());
-                }
-                Err(e) => tracing::warn!("audit {audit}: sheet {} not drawn: {e}", si + 1),
-            }
         }
     }
     Ok(AuditSample {
@@ -471,12 +489,15 @@ pub fn report(cfg: &Config, pack: &str, audit: &str) -> Result<AuditReport, Cata
 /// `tags.llm.ndjson` header; the index then stops marking those labels provisional.
 /// Below the threshold nothing is written and the report is returned (the caller compares
 /// `accuracy` with the threshold; the CLI exits 4). An audit of a tag file that has changed
-/// since the sample is refused (`Conflict`).
+/// since the sample is refused (`Conflict`). Fewer judged items than `min_judged` (default
+/// `min(sample size, 50)`) is refused too (`Denied`, nothing written): one verdict is not an
+/// audit (WP-55 M4).
 pub fn accept(
     cfg: &Config,
     pack: &str,
     audit: &str,
     min_accuracy: f32,
+    min_judged: Option<u32>,
 ) -> Result<AuditReport, CatalogError> {
     let catalog = cfg.catalog()?.to_path_buf();
     let dir = pack_dir(&catalog, pack)?;
@@ -488,7 +509,17 @@ pub fn accept(
     }
     let v = read_verdicts(&dir, audit)?;
     let r = build_report(audit, &l, &v);
-    if r.judged == 0 || r.accuracy < min_accuracy {
+    let need = min_judged
+        .unwrap_or_else(|| u32::try_from(l.items.len().min(DEFAULT_MIN_JUDGED)).unwrap_or(0))
+        .max(1);
+    if r.judged < need {
+        return Err(CatalogError::Denied(format!(
+            "audit {audit} has {} judged item(s); at least {need} are needed to accept \
+(--min-judged changes this)",
+            r.judged
+        )));
+    }
+    if r.accuracy < min_accuracy {
         return Ok(r);
     }
     let path = dir.join(tagfile::LLM_FILE);

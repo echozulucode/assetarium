@@ -22,6 +22,19 @@ pub fn shutdown_logging() {
     }
 }
 
+/// The HTTP client logs request headers (the API key among them) at `trace`. Whenever a filter
+/// could ask for that level, `ureq` and `ureq_proto` are held to `debug`, which logs no key
+/// (WP-55 L1).
+fn capped(filter: EnvFilter, text: &str) -> EnvFilter {
+    if !text.to_ascii_lowercase().contains("trace") {
+        return filter;
+    }
+    ["ureq=debug", "ureq_proto=debug"]
+        .iter()
+        .filter_map(|d| d.parse().ok())
+        .fold(filter, EnvFilter::add_directive)
+}
+
 /// Logging (issue 11). stderr always: `ASSETARIUM_LOG` is the filter (default `warn`; `-q` means
 /// `error`). With `to_file` (the MCP server) also a daily rolling file `assetarium-cli.<date>.log`
 /// in the machine-local `logs/` folder (7 files kept), default level `info`. Never stdout: in
@@ -30,8 +43,11 @@ pub fn init_logging(global: &Global, cfg: &Config, to_file: bool) {
     let default = if global.quiet { "error" } else { "warn" };
     let directive = cfg.log_filter.as_deref();
     let filter = |fallback: &str| {
-        EnvFilter::try_new(directive.unwrap_or(fallback))
-            .unwrap_or_else(|_| EnvFilter::new(fallback))
+        let text = directive.unwrap_or(fallback);
+        capped(
+            EnvFilter::try_new(text).unwrap_or_else(|_| EnvFilter::new(fallback)),
+            text,
+        )
     };
     let stderr = fmt::layer()
         .with_writer(std::io::stderr)
@@ -71,8 +87,11 @@ pub fn init_logging(global: &Global, cfg: &Config, to_file: bool) {
 pub fn init_stderr_logging(global: &Global) {
     let default = if global.quiet { "error" } else { "warn" };
     let directive = std::env::var("ASSETARIUM_LOG").ok();
-    let filter = EnvFilter::try_new(directive.as_deref().unwrap_or(default))
-        .unwrap_or_else(|_| EnvFilter::new(default));
+    let text = directive.as_deref().unwrap_or(default);
+    let filter = capped(
+        EnvFilter::try_new(text).unwrap_or_else(|_| EnvFilter::new(default)),
+        text,
+    );
     let _ = tracing_subscriber::registry()
         .with(
             fmt::layer()

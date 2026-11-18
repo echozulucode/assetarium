@@ -221,6 +221,7 @@ fn compute_pack(
         written: false,
     };
     let mut lines: Vec<Label> = Vec::new();
+    let mut kind_only: Vec<bool> = Vec::new();
     let mut residual_fams: BTreeSet<String> = BTreeSet::new();
     for (ai, a) in rows.assets.iter().enumerate() {
         if !a.active {
@@ -261,8 +262,28 @@ fn compute_pack(
             .as_deref()
             .is_some_and(|r| r.starts_with(KIND_ONLY_PREFIX))
         {
-            report.excluded += 1;
             lines.push(label);
+            kind_only.push(true);
+            continue;
+        }
+        lines.push(label);
+        kind_only.push(false);
+    }
+    let mut warnings = Vec::new();
+    let dropped = tagfile::drop_out_of_taxonomy(&mut lines, taxonomy);
+    if dropped.total() > 0 {
+        warnings.push(format!(
+            "{slug}: dropped {} value(s) outside the taxonomy (kinds {}, categories {}, facets {}); check the rule pack",
+            dropped.total(),
+            dropped.kinds,
+            dropped.categories,
+            dropped.facets
+        ));
+    }
+    // Counted after the drops, so the report describes what the file holds (WP-55).
+    for (label, kind_only) in lines.iter().zip(&kind_only) {
+        if *kind_only {
+            report.excluded += 1;
             continue;
         }
         let categorised = label.category.is_some();
@@ -279,21 +300,9 @@ fn compute_pack(
         if categorised && label.provisional {
             report.provisional += 1;
         }
-        lines.push(label);
     }
     report.residual_families = residual_fams.len() as u64;
     report.residual_sheets = report.residual_families.div_ceil(SHEET_CELLS);
-    let mut warnings = Vec::new();
-    let dropped = tagfile::drop_out_of_taxonomy(&mut lines, taxonomy);
-    if dropped.total() > 0 {
-        warnings.push(format!(
-            "{slug}: dropped {} value(s) outside the taxonomy (kinds {}, categories {}, facets {}); check the rule pack",
-            dropped.total(),
-            dropped.kinds,
-            dropped.categories,
-            dropped.facets
-        ));
-    }
     lines.sort_by(|a, b| a.a.cmp(&b.a));
     Ok(Computed {
         lines,
