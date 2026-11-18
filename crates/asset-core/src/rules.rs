@@ -12,6 +12,16 @@ use crate::types::{FormatId, Media};
 
 const DEFAULT_YAML: &str = include_str!("../../../rules/default.yaml");
 const KAYKIT_YAML: &str = include_str!("../../../rules/kaykit.yaml");
+const KENNEY_YAML: &str = include_str!("../../../rules/kenney.yaml");
+const LIMEZU_YAML: &str = include_str!("../../../rules/limezu.yaml");
+
+/// The embedded rule-pack files: `(label, text)`. The default pack comes first.
+pub(crate) const EMBEDDED_SOURCES: [(&str, &str); 4] = [
+    ("rules/default.yaml", DEFAULT_YAML),
+    ("rules/kaykit.yaml", KAYKIT_YAML),
+    ("rules/kenney.yaml", KENNEY_YAML),
+    ("rules/limezu.yaml", LIMEZU_YAML),
+];
 const MAX_PACK_BYTES: u64 = 1024 * 1024;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -32,6 +42,11 @@ pub struct Family {
 struct RawGrouping {
     #[serde(default)]
     format_dirs: Vec<String>,
+    /// Optional (v5b): format folder (lower case) -> `FormatId`, for folders whose whitespace-free
+    /// name is not the id (`"glb format"` -> `glb`). Serialized only when present, so the digest
+    /// of a pack without it does not change.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    format_dir_ids: BTreeMap<String, String>,
     #[serde(default)]
     extensions: BTreeMap<String, Vec<String>>,
     #[serde(default)]
@@ -74,6 +89,7 @@ impl CompanionRule {
 pub struct RulePack {
     pub publisher: String,
     format_dirs: Vec<String>,
+    format_dir_ids: BTreeMap<String, FormatId>,
     extensions: BTreeMap<String, Media>,
     companions: Vec<CompanionRule>,
     standalone: GlobSet,
@@ -137,6 +153,16 @@ impl RulePack {
             ));
         }
         let g = &raw.grouping;
+        let mut format_dir_ids = BTreeMap::new();
+        for (dir, id) in &g.format_dir_ids {
+            let id: FormatId = id.parse().map_err(|_| {
+                yaml_err(
+                    file,
+                    format!("format_dir_ids: {id:?} is not a valid format id"),
+                )
+            })?;
+            format_dir_ids.insert(dir.to_lowercase(), id);
+        }
         let mut extensions = BTreeMap::new();
         for (name, exts) in &g.extensions {
             let Some(media) = media_by_name(name) else {
@@ -161,6 +187,7 @@ impl RulePack {
         Ok(Self {
             publisher: raw.publisher.clone(),
             format_dirs: g.format_dirs.iter().map(|s| s.to_lowercase()).collect(),
+            format_dir_ids,
             extensions,
             companions,
             standalone,
@@ -182,6 +209,9 @@ impl RulePack {
         let mut fd = base.format_dirs.clone();
         fd.append(&mut g.format_dirs);
         g.format_dirs = fd;
+        let mut ids = base.format_dir_ids.clone();
+        ids.append(&mut g.format_dir_ids); // the publisher wins per key
+        g.format_dir_ids = ids;
         for (k, v) in &base.extensions {
             let mut all = v.clone();
             all.extend(g.extensions.remove(k).unwrap_or_default());
@@ -200,13 +230,17 @@ impl RulePack {
     }
 
     /// Format of a non-final path segment, if it is a format folder (built-in or listed).
-    /// Built-ins give `fbx`, `fbx-unity`, `gltf`, `obj`; listed folders give their lowercased
-    /// name with whitespace removed (when that is a valid `FormatId`).
+    /// Built-ins give `fbx`, `fbx-unity`, `gltf`, `obj`; a folder in `format_dir_ids` gives its
+    /// mapped id; other listed folders give their lowercased name with whitespace removed (when
+    /// that is a valid `FormatId`).
     pub fn format_dir(&self, seg: &str) -> Option<FormatId> {
         if let Some(b) = builtin_format_dir(seg) {
             return b.parse().ok();
         }
         let l = seg.to_lowercase();
+        if let Some(id) = self.format_dir_ids.get(&l) {
+            return Some(id.clone());
+        }
         if self.format_dirs.contains(&l) {
             let id: String = l.chars().filter(|c| !c.is_whitespace()).collect();
             return id.parse().ok();
@@ -251,10 +285,7 @@ pub struct RulePacks {
 impl RulePacks {
     pub fn embedded() -> Self {
         let mut packs = BTreeMap::new();
-        for (name, text) in [
-            ("rules/default.yaml", DEFAULT_YAML),
-            ("rules/kaykit.yaml", KAYKIT_YAML),
-        ] {
+        for (name, text) in EMBEDDED_SOURCES {
             let p = RulePack::parse(name, text).expect("embedded rule pack is valid");
             packs.insert(p.publisher.clone(), p);
         }
