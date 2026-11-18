@@ -1,0 +1,20 @@
+{
+  "kept": [],
+  "lockUpdated": true,
+  "removed": [],
+  "skipped": [],
+  "written": [
+    {
+      "dest": "assets/vendor/fixture/Dungeon/gltf/banner.bin",
+      "hash": "b3:0ab3f6c4bd1622badf01ad1efa515a7b46fbe19c01796366593ca1b1dd4006a2"
+    },
+    {
+      "dest": "assets/vendor/fixture/Dungeon/gltf/banner.gltf",
+      "hash": "b3:a2ed617832e284e73454dc4589790480551462b5ce89eec8174c34b95c68b8a4"
+    },
+    {
+      "dest": "assets/vendor/fixture/Dungeon/gltf/banner_tex.png",
+      "hash": "b3:4d30a11df0039258316f7dfa8f7b3c9506553c5ab94cf60b4d2e4e3eeeaea6ca"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "kept": [],
+  "lockUpdated": false,
+  "removed": [],
+  "skipped": [
+    {
+      "id": "ast_cccccccc",
+      "reason": "not found: no asset ast_cccccccc"
+    }
+  ],
+  "written": []
+}
