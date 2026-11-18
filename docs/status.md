@@ -16,7 +16,7 @@ Newest session first.
 
 ## Session: 2026-11-17 (night) — Phase 3 approved
 
-**Eric (21:42, 21:53):** approved Phase 3; MIT license; issue 18 option C on the condition that pack files are never moved or deleted (they are not: Assetarium only reads pack folders, invariant I3, and `--allow-import` inside a pack is refused); issue 20 option C.
+**Eric (21:42, 21:53):** approved Phase 3; MIT license; issue 18 option C on the condition that pack files are never moved or deleted (they are not: Assetarium only reads pack folders, invariant I5, and `--allow-import` inside a pack is refused); issue 20 option C.
 
 **Actions:** `LICENSE` (MIT, byte-identical to Iconarium's) and `license = "MIT"` in the workspace; plan decisions 13 and 16–18. Replay inputs for `just replay-s1` (S1's v5 OKF path index, the v6.1 hash manifest, Phase 1's v6.1 references; paths, sizes and hashes only) copied from your repo's ignored spike output to the container at `/work/replay-data/`, not committed. WP-30 (architect): freeze the Phase 3 interface so WP-31 and WP-32 can run in parallel.
 
