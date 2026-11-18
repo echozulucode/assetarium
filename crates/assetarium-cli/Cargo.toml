@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 asset-core = { path = "../asset-core" }
-asset-catalog = { path = "../asset-catalog" }
+asset-catalog = { path = "../asset-catalog", features = ["schema"] }
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
