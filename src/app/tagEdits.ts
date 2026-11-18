@@ -80,15 +80,27 @@ export function sourceLabel(r: TagRow): string {
 }
 
 /**
- * Whether the effective category is provisional. Contract §19.14: the category's provisional flag
- * is carried on tag rows only (no DDL change in v5); the rules or LLM label's tags carry the label's
- * flag. So: no override, and the asset's rules/LLM tags are all provisional.
+ * Whether the effective category is provisional. Contract §19.14: the flag is carried on tag rows
+ * only (no DDL change in v5), each rules/LLM tag row carrying its label's confidence and flag. This
+ * mirrors `classify::effective`: an override wins (not provisional); an accepted LLM label (its rows
+ * are not provisional) wins next; otherwise the rules and un-accepted LLM labels compete on
+ * confidence, rules on a tie, and the winner's flag is the category's. A label without tags (a
+ * kind-only or folder-role rule) is invisible here.
  */
 export function categoryProvisional(category: string | undefined | null, tags: readonly TagDto[]): boolean {
   if (!category) return false;
   if (tags.some((t) => t.source === "override")) return false;
-  const label = tags.filter((t) => t.source === "rules" || t.source === "llm");
-  return label.length > 0 && label.every((t) => t.provisional);
+  const label = (src: "rules" | "llm") => {
+    const rows = tags.filter((t) => t.source === src);
+    if (!rows.length) return null;
+    return { conf: Math.max(...rows.map((t) => t.confidence ?? 0)), provisional: rows.every((t) => t.provisional) };
+  };
+  const rules = label("rules");
+  const llm = label("llm");
+  if (llm && !llm.provisional) return false; // accepted LLM wins
+  if (rules && llm) return llm.conf > rules.conf ? true : rules.provisional;
+  if (llm) return true;
+  return rules ? rules.provisional : false;
 }
 
 interface CategoryEntry {

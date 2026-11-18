@@ -49,11 +49,18 @@ describe("tag edits", () => {
   });
 
   it("infers a provisional category from the label's tag rows (contract §19.14)", () => {
-    expect(categoryProvisional("weapon", [tag("sword", "rules", true)])).toBe(true);
-    expect(categoryProvisional("weapon", [tag("sword", "rules", false)])).toBe(false);
+    expect(categoryProvisional("weapon", [tag("sword", "rules", true, 0.7)])).toBe(true);
+    expect(categoryProvisional("weapon", [tag("sword", "rules", false, 0.9)])).toBe(false);
     expect(categoryProvisional("weapon", [tag("sword", "rules", true), tag("mine", "override")])).toBe(false);
     expect(categoryProvisional("weapon", [tag("x", "fact")])).toBe(false);
     expect(categoryProvisional(null, [tag("sword", "rules", true)])).toBe(false);
+    // un-accepted LLM label beats a weaker rules label (the staged ammo_crate case)
+    expect(categoryProvisional("container", [tag("ammo", "rules", false, 0.5), tag("ammo", "llm", true, 0.82)])).toBe(true);
+    // rules win a tie and when stronger
+    expect(categoryProvisional("weapon", [tag("a", "rules", false, 0.8), tag("a", "llm", true, 0.8)])).toBe(false);
+    expect(categoryProvisional("weapon", [tag("a", "rules", false, 0.9), tag("b", "llm", true, 0.7)])).toBe(false);
+    // accepted LLM wins outright
+    expect(categoryProvisional("prop", [tag("a", "rules", true, 0.9), tag("b", "llm", false, 0.6)])).toBe(false);
   });
 
   it("offers the categories that fit the kind or one of its parents", () => {

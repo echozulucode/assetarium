@@ -45,10 +45,16 @@ export function StatusBar() {
               <LoaderCircle size={12} className="spin text-accent" />
               {JOB_LABEL[j.job]}
               {j.pack ? <span className="text-fg-subtle">{j.pack}</span> : null}
-              <span>{formatCount(j.done)} / {formatCount(j.total)}</span>
-              <span className="h-1 w-20 overflow-hidden rounded-full bg-tile">
-                <span className="block h-full rounded-full bg-accent transition-[width] duration-200" style={{ width: `${j.total > 0 ? Math.round((j.done / j.total) * 100) : 0}%` }} />
-              </span>
+              {j.total > 0 ? (
+                <>
+                  <span>{formatCount(j.done)} / {formatCount(j.total)}</span>
+                  <span className="h-1 w-20 overflow-hidden rounded-full bg-tile">
+                    <span className="block h-full rounded-full bg-accent transition-[width] duration-200" style={{ width: `${Math.round((j.done / j.total) * 100)}%` }} />
+                  </span>
+                </>
+              ) : (
+                <span className="text-fg-subtle">starting…</span>
+              )}
               <button type="button" aria-label={`Cancel ${j.job}`} title="Cancel" onClick={() => void useApp.getState().cancelJob(j.job)} className="focus-ring flex h-4 w-4 items-center justify-center rounded-full text-fg-subtle hover:text-fg">
                 <X size={11} />
               </button>

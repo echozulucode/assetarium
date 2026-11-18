@@ -184,12 +184,21 @@ function ResultList({ r }: { r: SyncResult }) {
         {rows.map((x, i) => (
           <li key={i} className="flex items-center gap-2 border-b border-line px-2.5 py-1 text-[12px] last:border-b-0">
             <span className={`w-[52px] shrink-0 text-[10.5px] font-semibold uppercase ${x.tone === "ok" ? "text-success" : "text-warning"}`}>{x.label}</span>
-            <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-fg-muted" title={x.detail}>
-              {x.detail}
-            </span>
+            <TailPath text={x.detail} />
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+/** A path whose folder part shrinks first; the file name stays visible. */
+function TailPath({ text }: { text: string }) {
+  const i = text.lastIndexOf("/");
+  return (
+    <span className="flex min-w-0 flex-1 font-mono text-[11.5px]" title={text}>
+      {i > 0 && <span className="min-w-0 truncate text-fg-subtle">{text.slice(0, i + 1)}</span>}
+      <span className="shrink-0 text-fg-muted">{text.slice(i + 1)}</span>
+    </span>
   );
 }

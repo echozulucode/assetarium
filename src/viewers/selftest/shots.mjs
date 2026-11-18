@@ -1,7 +1,10 @@
 // Screenshots of the WP-63 viewers in the real app (Playwright + the system Chrome, SwiftShader for WebGL).
 //   node src/viewers/selftest/shots.mjs                       mock backend, starts its own Vite server
 //   BACKEND=bridge node src/viewers/selftest/shots.mjs        real catalog through `just bridge`
-// Writes docs/evidence/phase4-6/wp-63/[bridge/]*.png and exits non-zero on a console error.
+// Writes docs/evidence/phase4-6/wp-63/[bridge/]*.png (or SHOTS_OUT) and exits non-zero on a console error.
+// The bridge queries name the WP-64 bridge catalog (docs/evidence/phase4-6/wp-64/setup-catalog.sh): KayKit
+// Knight, and the synthetic pack's sheet, sprite, chime and font. Bridge shots of pack art are commercial:
+// point SHOTS_OUT outside the repository.
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -11,7 +14,10 @@ import path from "node:path";
 const BRIDGE = process.env.BACKEND === "bridge";
 const PORT = BRIDGE ? 1420 : 5163;
 const BASE = `http://localhost:${PORT}`;
-const OUT = path.resolve(BRIDGE ? "docs/evidence/phase4-6/wp-63/bridge" : "docs/evidence/phase4-6/wp-63");
+const OUT = path.resolve(process.env.SHOTS_OUT ?? (BRIDGE ? "docs/evidence/phase4-6/wp-63/bridge" : "docs/evidence/phase4-6/wp-63"));
+const Q = BRIDGE
+  ? { model: "knight", sheet: "synth_tiles", image: "synth_gem", audio: "synth_chime", font: "synth_font" }
+  : { model: "knight", sheet: "dungeon_sheet", image: "grass", audio: "door_creak", font: null };
 const CHROME = ["/usr/bin/google-chrome", process.env.CHROME_PATH].find((p) => p && existsSync(p));
 const FONT = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf"].find(existsSync);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,7 +41,9 @@ const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, d
 if (FONT) await ctx.route("**/__fixtures/sample.ttf", (r) => r.fulfill({ body: readFileSync(FONT), contentType: "font/ttf" }));
 const page = await ctx.newPage();
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
+// The protocol probes send hostile paths on purpose; their 400/403/404 answers are expected.
+let probing = false;
+page.on("console", (m) => m.type() === "error" && !(probing && /Failed to load resource: .*\b(400|403|404)\b/.test(m.text())) && errors.push(`console: ${m.text()}`));
 const shot = async (name, locator) => {
   await (locator ?? page).screenshot({ path: path.join(OUT, `${name}.png`) });
   console.log("saved", name);
@@ -60,7 +68,7 @@ try {
   await page.waitForSelector("[data-ready='1'] img", { timeout: 30000 });
 
   // 3D: rigged model, drag 200 px
-  await open("knight");
+  await open(Q.model);
   await waitLoaded();
   const az0 = Number(await attr("[data-viewer='model']", "data-azimuth"));
   await shot("model-rest", viewer);
@@ -95,7 +103,7 @@ try {
   await shot("model-wireframe", viewer);
 
   // sheet slicer
-  await open("dungeon_sheet");
+  await open(Q.sheet);
   await page.waitForSelector("[data-viewer='sheet']");
   await sleep(500);
   const cv = await page.locator("[data-viewer='sheet'] canvas").boundingBox();
@@ -106,7 +114,7 @@ try {
   await page.screenshot({ path: path.join(OUT, "sheet-slicer-detail.png"), clip: { x: 1280 - 340, y: 40, width: 340, height: 520 } });
 
   // image zoomed with pixel grid
-  await open("grass");
+  await open(Q.image);
   await page.waitForSelector("[data-viewer='image']");
   await sleep(400);
   for (let i = 0; i < 2; i++) await page.getByLabel("Zoom in").click();
@@ -118,7 +126,7 @@ try {
   await shot("image-zoomed-pixel-grid", viewer);
 
   // audio
-  await open("door_creak");
+  await open(Q.audio);
   await page.waitForSelector("[data-viewer='audio']");
   await sleep(900);
   await page.getByLabel("Play", { exact: true }).click();
@@ -126,7 +134,13 @@ try {
   console.log("audio time", await attr("[data-viewer='audio']", "data-time"), await page.getByTestId("audio-meta").innerText());
   await shot("audio-player-waveform", viewer);
 
-  // font (mock serves a system font through a route, bridge needs a font asset)
+  // font (mock serves a system font through a route; the bridge catalog has a font asset)
+  if (BRIDGE && Q.font) {
+    await open(Q.font);
+    await page.waitForSelector("[data-viewer='font'][data-family^='asset-font']", { timeout: 10000 });
+    await sleep(300);
+    await shot("font-sample", page.locator("[data-viewer-kind='font']"));
+  }
   if (!BRIDGE) {
     await page.goto(`${BASE}/?mock#/selftest/font-demo`);
     await page.reload();
@@ -136,6 +150,7 @@ try {
   }
 
   // protocol self-test page
+  probing = true;
   await page.goto(`${BASE}/${BRIDGE ? "" : "?mock"}#/selftest`);
   await page.reload();
   await page.waitForFunction(() => document.querySelector("[data-selftest]")?.getAttribute("data-selftest") !== "running" && window.__selftestResult, null, { timeout: 90000 });
