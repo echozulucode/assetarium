@@ -2,7 +2,7 @@
 
 A catalog for game assets (3D models, 2D art, audio): index, browse, search, preview, and hand assets to game projects through a CLI and an MCP server. Read `docs/plan.md` before proposing work and `docs/agent-team.md` before delegating.
 
-Status: Phases 0, 1 and 2 done 2026-11-17 (`docs/status.md`, evidence in `docs/evidence/`). Contracts are at v3 (`docs/implementation-plan.md` §16-17); build against them, and a change to a contract section bumps `contract_version`. Phase 3 (pack update) in progress. License: MIT.
+Status: Phases 0-5 done and Phase 6 (desktop app) through its container gate, 2026-11-18 (`docs/status.md`, evidence in `docs/evidence/`). Contracts are at v5 (`docs/implementation-plan.md` §16-§19); build against them, and a change to a contract section bumps `contract_version`. Windows checks are in `docs/runbooks/windows-checklist.md`. License: MIT.
 
 ## Commands
 
