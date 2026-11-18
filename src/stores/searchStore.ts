@@ -5,6 +5,7 @@ import { create } from "zustand";
 import type { AssetCard, AssetId, FacetCounts, FilterSpec } from "../api/types";
 import { isKind, normalizeError } from "../api/errors";
 import { backend } from "../app/backendRef";
+import { afterPaint, Lru } from "../lib/schedule";
 import { cardCache } from "./cardCache";
 import { useSelection } from "./selectionStore";
 import { toast } from "./uiStore";
@@ -48,6 +49,8 @@ interface SearchState {
 const DEBOUNCE_MS = 120;
 const REFRESH_THROTTLE_MS = 350;
 const ANCHOR_WINDOW = 250;
+/** Cards fetched with a new result set before it is shown (one `get_cards` window). */
+const FIRST_WINDOW = 200;
 
 let seq = 0;
 let facetSeq = 0;
@@ -57,6 +60,8 @@ let lastRefresh = 0;
 let staleRun: Promise<void> | null = null;
 let lastKey = "";
 let anchorProbe: (() => ScrollAnchor | null) | null = null;
+/** Facet counts per (generation, query, filters): going back to an earlier query is free. */
+const facetCache = new Lru<string, FacetCounts>(32);
 
 /** The grid registers how to read the first visible card. */
 export function setAnchorProbe(fn: (() => ScrollAnchor | null) | null): void {
@@ -128,6 +133,19 @@ export const useSearch = create<SearchState>((set, get) => ({
           staged = null; // e.g. stale again: fall back to a plain reset
         }
       }
+      // A new result set (another query or generation): fetch the first window of cards before
+      // swapping, so the grid renders once with cards instead of placeholders first, and the
+      // old cards stay on screen until then (WP-66; one render, layout and paint fewer).
+      let first: AssetCard[] | null = null;
+      if (!staged && res.rows.length > 0 && (res.generation !== cardCache.getGeneration() || query !== cardCache.getQuery())) {
+        try {
+          const r = await backend().getCards(res.generation, Array.from(res.rows.subarray(0, FIRST_WINDOW)), query);
+          if (my !== seq) return;
+          first = r.cards;
+        } catch {
+          if (my !== seq) return; // e.g. stale: the grid's own fetch reports it
+        }
+      }
       lastKey = key;
       let positions: { focus: number | null; anchor: number | null } | null = null;
       let moved: { pos: number; from: number } | null = null;
@@ -145,7 +163,8 @@ export const useSearch = create<SearchState>((set, get) => ({
           if (found !== undefined && found !== anchor.pos) moved = { pos: found, from: anchor.pos };
         }
         cardCache.adopt(res.generation, query, staged.cards);
-      } else cardCache.reset(res.generation, query);
+      } else if (first) cardCache.adopt(res.generation, query, first);
+      else cardCache.reset(res.generation, query);
       set((s) => ({
         results: res.rows,
         generation: res.generation,
@@ -163,7 +182,7 @@ export const useSearch = create<SearchState>((set, get) => ({
       if (keyChanged) useSelection.getState().clear();
       if (positions) useSelection.setState(positions);
       else useSelection.getState().detachPositions();
-      void loadFacets(my, query, filters);
+      void loadFacets(my, res.generation, res.rows, query, filters);
       if (anchor && !staged) await restoreAnchor(anchor, res.generation, res.rows, query);
     } catch (e) {
       if (my !== seq) return;
@@ -204,6 +223,7 @@ export const useSearch = create<SearchState>((set, get) => ({
     debounceTimer = refreshTimer = null;
     staleRun = null;
     lastKey = "";
+    facetCache.clear();
     cardCache.clear();
     set({ results: EMPTY, generation: -1, resultsQuery: "", version: get().version + 1, queryVersion: get().queryVersion + 1, error: null, loaded: false, searching: false, facets: null, scrollTo: null });
   },
@@ -211,13 +231,26 @@ export const useSearch = create<SearchState>((set, get) => ({
 
 cardCache.onStale = () => useSearch.getState().handleStale();
 
-async function loadFacets(searchSeq: number, query: string, filters: FilterSpec): Promise<void> {
+async function loadFacets(searchSeq: number, generation: number, rows: Uint32Array, query: string, filters: FilterSpec): Promise<void> {
   const my = ++facetSeq;
-  // Cards first: counts are computed after the gallery has painted.
-  await new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => setTimeout(r, 0)) : setTimeout(r, 0)));
-  if (my !== facetSeq) return;
+  const key = `${generation}|${keyOf(query, filters)}`;
+  const hit = facetCache.get(key);
+  if (hit) {
+    useSearch.setState({ facets: hit });
+    return;
+  }
+  // Cards first (WP-66): wait until the grid has asked for its first cards, they have arrived
+  // and the frame showing them is produced; only then compute the counts. A newer search in the
+  // meantime means this one is never sent.
+  const current = () => my === facetSeq && searchSeq === seq;
+  await afterPaint();
+  if (!current()) return;
+  if (rows.length > 0 && cardCache.getGeneration() === generation) await cardCache.load(rows.subarray(0, 1));
+  await afterPaint();
+  if (!current()) return;
   try {
     const f = await backend().facetCounts({ query, filters });
+    if (f.generation === generation) facetCache.set(key, f);
     if (my === facetSeq && searchSeq === seq) useSearch.setState({ facets: f });
   } catch (e) {
     if (!isKind(e, "invalid") && !isKind(e, "stale")) console.warn("facet_counts failed", e);

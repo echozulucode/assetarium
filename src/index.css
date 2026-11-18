@@ -136,8 +136,16 @@ textarea {
     opacity: 1;
   }
 }
+/* The pulse starts only for loads that last (WP-66): every pulsing placeholder repaints each
+   frame, which in software rendering delayed the first cards of a search. */
 .skeleton {
-  animation: skeleton-pulse 1.4s ease-in-out infinite;
+  opacity: 0.55;
+  animation: skeleton-pulse 1.4s ease-in-out 400ms infinite;
+}
+/* Card placeholders do not pulse: a grid shows up to a hundred of them right after a search, and
+   even a delayed animation is serviced every frame. */
+.skeleton-still {
+  opacity: 0.75;
 }
 
 @keyframes pop-in {
@@ -186,8 +194,9 @@ textarea {
     transform: rotate(360deg);
   }
 }
+/* Short searches show a still icon: the spin starts after 150 ms (WP-66). */
 .spin {
-  animation: spin 900ms linear infinite;
+  animation: spin 900ms linear 150ms infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

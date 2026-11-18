@@ -32,6 +32,10 @@ class CardCache {
     return this.generation;
   }
 
+  getQuery(): string {
+    return this.query;
+  }
+
   subscribe(row: number, cb: () => void): () => void {
     let set = this.listeners.get(row);
     if (!set) this.listeners.set(row, (set = new Set()));

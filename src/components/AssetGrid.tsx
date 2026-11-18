@@ -44,8 +44,11 @@ export function AssetGrid() {
   }, [layout.rowHeight, virtualizer]);
 
   // A new query goes back to the top; a refresh of the same query keeps the scroll position.
+  // Already at the top (the usual case): no scrollTo, which would force a layout before the
+  // first cards are painted (WP-66).
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: 0 });
+    if ((virtualizer.scrollOffset ?? 0) > 0) scrollRef.current?.scrollTo({ top: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryVersion]);
 
   const items = virtualizer.getVirtualItems();
@@ -110,11 +113,21 @@ export function AssetGrid() {
 
   // Keyboard focus -> scroll into view.
   const revealTick = useSelection((s) => s.revealTick);
+  const geometry = useRef({ layout, height });
+  geometry.current = { layout, height };
   useEffect(() => {
     if (revealTick === 0) return;
     const focus = useSelection.getState().focus;
-    if (focus !== null) virtualizer.scrollToIndex(rowOfIndex(focus, layout.columns), { align: "auto" });
-  }, [revealTick, layout.columns, virtualizer]);
+    if (focus === null) return;
+    const { layout, height } = geometry.current;
+    const row = rowOfIndex(focus, layout.columns);
+    // A card that is fully in view needs no scroll (WP-66: Enter in the search box focuses the
+    // first card; scrolling to it cost a forced layout per search).
+    const top = layout.padding + row * layout.rowHeight;
+    const offset = virtualizer.scrollOffset ?? 0;
+    if (height > 0 && top >= offset && top + layout.cardHeight <= offset + height) return;
+    virtualizer.scrollToIndex(row, { align: "auto" });
+  }, [revealTick, virtualizer]);
 
   const openMenuForFocus = useCallback(() => {
     const sel = useSelection.getState();

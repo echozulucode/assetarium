@@ -43,3 +43,25 @@ export function formatRelativeTime(ms: number, now = Date.now()): string {
 
 export const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
 export const modKey = isMac ? "⌘" : "Ctrl";
+
+/** Characters of a name (or other catalog text) rendered on screen (WP-66 D2). */
+export const DISPLAY_MAX = 256;
+/** Characters of a tooltip (`title`): at most 1 KB of text. */
+export const TITLE_MAX = 1024;
+
+/** `s` cut to `max` UTF-16 units with an ellipsis, never splitting a surrogate pair. Asset names
+ *  and paths are untrusted and unbounded (QA-6: a 10 MB name froze the detail panel for 90 s);
+ *  everything rendered from them goes through this. */
+export function clipText(s: string | null | undefined, max = DISPLAY_MAX): string {
+  if (s == null) return "";
+  if (s.length <= max) return s;
+  let end = max - 1;
+  const c = s.charCodeAt(end - 1);
+  if (c >= 0xd800 && c <= 0xdbff) end--;
+  return s.slice(0, end) + "…";
+}
+
+/** A tooltip from untrusted text: at most [`TITLE_MAX`] characters. */
+export function clipTitle(s: string | null | undefined): string {
+  return clipText(s, TITLE_MAX);
+}

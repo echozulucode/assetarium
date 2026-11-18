@@ -8,7 +8,7 @@ import { errorMessage } from "../api/errors";
 import { backend } from "../app/backendRef";
 import { useDialogs } from "../app/dialogs";
 import { importItems, projectName } from "../app/importPlan";
-import { formatCount } from "../lib/format";
+import { clipText, formatCount } from "../lib/format";
 import { useApp } from "../stores/appStore";
 import { cardCache } from "../stores/cardCache";
 import { useUi } from "../stores/uiStore";
@@ -77,8 +77,8 @@ function Dialog({ ids }: { ids: string[] }) {
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[var(--scrim)]" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div role="dialog" aria-modal="true" aria-label="Import into project" data-import-dialog={result ? "done" : "open"} className="toast-in flex max-h-[80vh] w-[520px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-[12px] border border-line bg-elevated shadow-[var(--shadow-float)]">
         <header className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
-          <span className="flex items-center gap-2 text-[13.5px] font-semibold text-fg">
-            <Download size={15} className="text-fg-muted" /> Import {ids.length === 1 ? (cards[0]?.name ?? "asset") : `${formatCount(ids.length)} assets`}
+          <span className="flex min-w-0 items-center gap-2 truncate text-[13.5px] font-semibold text-fg">
+            <Download size={15} className="shrink-0 text-fg-muted" /> Import {ids.length === 1 ? clipText(cards[0]?.name ?? "asset", 80) : `${formatCount(ids.length)} assets`}
           </span>
           <button type="button" aria-label="Close" onClick={close} className="focus-ring flex h-6 w-6 items-center justify-center rounded-[5px] text-fg-subtle hover:bg-surface-2 hover:text-fg">
             <X size={14} />
@@ -91,8 +91,8 @@ function Dialog({ ids }: { ids: string[] }) {
               {cards.map((c, i) => (
                 <li key={ids[i]} className="flex items-center gap-2 border-b border-line px-2.5 py-1 last:border-b-0">
                   {c && <KindIcon kind={c.kind} media={c.media} size={12} className="shrink-0 text-fg-subtle" />}
-                  <span className="min-w-0 flex-1 truncate text-fg">{c?.name ?? ids[i]}</span>
-                  <span className="text-[11px] text-fg-subtle">{c?.pack}</span>
+                  <span className="min-w-0 flex-1 truncate text-fg">{clipText(c?.name ?? ids[i])}</span>
+                  <span className="max-w-[40%] truncate text-[11px] text-fg-subtle">{clipText(c?.pack, 64)}</span>
                 </li>
               ))}
             </ul>
@@ -170,7 +170,7 @@ function ResultList({ r }: { r: SyncResult }) {
   const rows: { tone: "ok" | "warn"; label: string; detail: string }[] = [
     ...r.written.map((w) => ({ tone: "ok" as const, label: "written", detail: w.dest })),
     ...r.kept.map((k) => ({ tone: "warn" as const, label: "kept", detail: `${k.dest} (${k.reason})` })),
-    ...r.skipped.map((s) => ({ tone: "warn" as const, label: "skipped", detail: `${cardCache.byId(s.id)?.name ?? s.id}: ${s.reason}` })),
+    ...r.skipped.map((s) => ({ tone: "warn" as const, label: "skipped", detail: `${clipText(cardCache.byId(s.id)?.name ?? s.id)}: ${clipText(s.reason)}` })),
   ];
   return (
     <div className="mt-4" data-testid="import-result">

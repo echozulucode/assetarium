@@ -16,7 +16,7 @@
 //! `<audio>`), and any `/api/*` request without the allowed `Origin` (the UI's `fetch` always
 //! sends it: the dev page and the bridge are different origins). `/pack` forwards `Range`.
 
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -200,8 +200,24 @@ fn send(rq: tiny_http::Request, resp: http::Response<Vec<u8>>, cors: Option<&str
         Some(len),
         None,
     );
-    let _ = rq.respond(r);
+    // One write per response (WP-66): `respond` writes the head through tiny_http's 1 KiB buffer
+    // and then the body as a second small segment, which Nagle holds until the client's delayed
+    // ACK (40 ms on Linux, up to 200 ms on Windows): every other call through the bridge took
+    // 40 ms longer than the command. Head and body are buffered here and leave in one write.
+    let version = rq.http_version().clone();
+    let request_headers = rq.headers().to_vec();
+    let cap = len.saturating_add(4096).min(SEND_BUFFER);
+    let mut w = std::io::BufWriter::with_capacity(cap, rq.into_writer());
+    if r.raw_print(&mut w, version, &request_headers, head, None)
+        .is_ok()
+    {
+        let _ = w.flush();
+    }
 }
+
+/// Largest response buffered whole before the first write (bigger `pack` files go in pieces of
+/// this size, each far above a TCP segment, so Nagle does not hold them).
+const SEND_BUFFER: usize = 1 << 20;
 
 fn simple(status: u16, content_type: &str, body: Vec<u8>) -> http::Response<Vec<u8>> {
     let mut r = http::Response::new(body);

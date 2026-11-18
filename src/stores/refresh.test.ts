@@ -119,6 +119,7 @@ describe("detail panel refresh (H1)", () => {
     tweak = true;
     useDetail.getState().invalidate();
     await vi.waitFor(() => expect(useDetail.getState().view?.detail.name).toMatch(/renamed/));
-    expect(listRelated).toHaveBeenCalledTimes(2);
+    // Related assets follow after RELATED_DELAY_MS (WP-66).
+    await vi.waitFor(() => expect(listRelated).toHaveBeenCalledTimes(2));
   });
 });

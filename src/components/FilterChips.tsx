@@ -1,3 +1,4 @@
+import { clipText } from "../lib/format";
 import { X } from "lucide-react";
 import { activeChips, groupLabel, removeChip } from "../lib/filters";
 import { useSearch } from "../stores/searchStore";
@@ -11,7 +12,7 @@ export function FilterChips() {
     <div className="flex min-h-[36px] shrink-0 flex-wrap items-center gap-1.5 border-b border-line bg-surface px-3 py-1.5" aria-label="Active filters">
       {chips.map((c) => (
         <span key={`${c.group}:${c.value}`} className="flex h-6 items-center gap-1 rounded-full bg-accent-soft pr-0.5 pl-2.5 text-[12px] text-fg" title={groupLabel(c.group)}>
-          {c.label}
+          <span className="max-w-[240px] truncate">{clipText(c.label, 128)}</span>
           <button
             type="button"
             aria-label={`Remove filter ${c.label}`}

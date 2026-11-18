@@ -4,7 +4,7 @@ import type { AssetView } from "../api/types";
 import { backend } from "../app/backendRef";
 import { copyPaths, copyText, revealAsset } from "../app/commands";
 import { useDialogs } from "../app/dialogs";
-import { formatBytes, formatCount, modKey } from "../lib/format";
+import { DISPLAY_MAX, clipText, clipTitle, formatBytes, formatCount, modKey } from "../lib/format";
 import { useDetail } from "../stores/detailStore";
 import { cardCache } from "../stores/cardCache";
 import { useSelection } from "../stores/selectionStore";
@@ -20,9 +20,10 @@ export function DetailPanel() {
   const primary = useSelection((s) => s.primary);
   const count = useSelection((s) => s.selected.size);
   const id = count > 0 ? primary : null;
+  // A closed panel loads nothing (WP-66): the view is fetched when the panel opens.
   useEffect(() => {
-    useDetail.getState().show(count === 1 ? id : null);
-  }, [id, count]);
+    useDetail.getState().show(open && count === 1 ? id : null);
+  }, [id, count, open]);
   if (!open) return null;
   return (
     <aside aria-label="Details" className="flex h-full w-[340px] shrink-0 flex-col border-l border-line bg-surface">
@@ -57,8 +58,8 @@ function Multi({ count }: { count: number }) {
         {first.map((c, i) => (
           <li key={c?.id ?? i} className="flex items-center gap-2 px-2.5 py-1.5 text-[12.5px]">
             {c && <KindIcon kind={c.kind} media={c.media} size={13} className="shrink-0 text-fg-subtle" />}
-            <span className="min-w-0 flex-1 truncate text-fg">{c?.name ?? "…"}</span>
-            <span className="shrink-0 text-[11px] text-fg-subtle">{c?.pack}</span>
+            <span className="min-w-0 flex-1 truncate text-fg">{c ? clipText(c.name) : "…"}</span>
+            <span className="max-w-[40%] shrink-0 truncate text-[11px] text-fg-subtle">{clipText(c?.pack, 64)}</span>
           </li>
         ))}
       </ul>
@@ -77,7 +78,8 @@ function Single() {
   if (error) return <div className="p-4 text-[12.5px] text-danger">{error}</div>;
   if (!view) return <Skeleton />;
   return (
-    <div className={`p-3 transition-opacity duration-150 ${loading || view.detail.id !== wanted ? "opacity-60" : ""}`} data-detail-id={view.detail.id}>
+    // Dim only a load that lasts (the delay): quick switches repaint nothing (WP-66).
+    <div className={`p-3 ${loading || view.detail.id !== wanted ? "opacity-60 transition-opacity delay-150 duration-150" : ""}`} data-detail-id={view.detail.id}>
       <ViewerSlot view={view} />
       <Header view={view} />
       <Actions ids={[view.detail.id]} view={view} />
@@ -89,7 +91,7 @@ function Single() {
           <div className="flex flex-wrap gap-1.5">
             {view.detail.kits.map((k) => (
               <span key={k.kit} className="flex items-center gap-1.5 rounded-[6px] bg-surface-2 px-2 py-1 text-[12px] text-fg-muted">
-                <Layers size={12} /> {k.kit} <span className="text-fg-subtle">· {k.role}</span>
+                <Layers size={12} /> {clipText(k.kit, 64)} <span className="text-fg-subtle">· {clipText(k.role, 64)}</span>
               </span>
             ))}
           </div>
@@ -117,16 +119,18 @@ function Header({ view }: { view: AssetView }) {
   const d = view.detail;
   return (
     <div className="mt-3">
-      <h2 className="font-[family-name:var(--font-display)] text-[16px] leading-tight font-semibold break-words text-fg select-text">{d.name}</h2>
+      <h2 className="font-[family-name:var(--font-display)] text-[16px] leading-tight font-semibold [overflow-wrap:anywhere] text-fg select-text" title={d.name.length > DISPLAY_MAX ? clipTitle(d.name) : undefined}>
+        {clipText(d.name)}
+      </h2>
       <button type="button" onClick={() => void copyText(d.handle, "handle")} title="Copy handle" className="focus-ring group mt-1 flex max-w-full items-center gap-1.5 rounded-[5px] text-left text-[11.5px] text-fg-subtle transition-colors hover:text-fg">
-        <span className="truncate font-mono">{d.handle}</span>
+        <span className="truncate font-mono">{clipText(d.handle)}</span>
         <Copy size={11} className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
       </button>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <Pill>
           <KindIcon kind={d.kind} media={d.media} size={12} /> {d.kind}
         </Pill>
-        {d.category && <Pill tone={categoryProvisional(d.category, d.tags) ? "provisional" : undefined}>{d.category}</Pill>}
+        {d.category && <Pill tone={categoryProvisional(d.category, d.tags) ? "provisional" : undefined}>{clipText(d.category, 64)}</Pill>}
         {d.status !== "active" && <Pill tone="warning">{d.status}</Pill>}
         {!view.available && <Pill tone="warning">pack offline</Pill>}
         {view.viewer.rig && (
@@ -185,9 +189,10 @@ function ActionButton({ icon, label, onClick, disabled, title }: { icon: React.R
 function PathText({ path }: { path: string }) {
   const i = path.lastIndexOf("/");
   return (
-    <span className="flex min-w-0 flex-1 font-mono text-[11.5px] select-text" title={path}>
-      {i > 0 && <span className="min-w-0 truncate text-fg-subtle">{path.slice(0, i + 1)}</span>}
-      <span className="shrink-0 text-fg-muted">{path.slice(i + 1)}</span>
+    <span className="flex min-w-0 flex-1 overflow-hidden font-mono text-[11.5px] select-text" title={clipTitle(path)}>
+      {i > 0 && <span className="min-w-0 truncate text-fg-subtle">{clipText(path.slice(0, i + 1))}</span>}
+      {/* D5: a long file name truncates instead of running under the size column. */}
+      <span className="max-w-full min-w-0 shrink-0 truncate text-fg-muted">{clipText(path.slice(i + 1))}</span>
     </span>
   );
 }
@@ -221,8 +226,8 @@ function Properties({ view }: { view: AssetView }) {
           .map(([k, v]) => (
             <div key={k} className="contents">
               <dt className="text-fg-subtle">{k}</dt>
-              <dd className="truncate text-fg select-text" title={v}>
-                {v}
+              <dd className="truncate text-fg select-text" title={clipTitle(v)}>
+                {clipText(v)}
               </dd>
             </div>
           ))}
@@ -258,8 +263,8 @@ function Files({ view }: { view: AssetView }) {
               list.map((c) => (
                 <li key={fmt + c.path} className="flex items-center gap-2 text-fg-subtle">
                   <span className="w-[38px] shrink-0 text-[10.5px] uppercase">{fmt}</span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]" title={c.path}>
-                    {c.path}
+                  <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]" title={clipTitle(c.path)}>
+                    {clipText(c.path)}
                   </span>
                   <span className="shrink-0 text-[11px]">via {c.via}</span>
                 </li>
