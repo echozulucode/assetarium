@@ -4,9 +4,27 @@
 pub mod cache;
 pub mod source;
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use asset_analyze::Limits;
+use asset_core::index::read::{AssetRecord, FileRecord};
+use asset_core::paths::Roots;
+use asset_core::search::catalog::{Filters, SearchRequest, MAX_LIMIT};
+use asset_core::types::{PackId, Status};
+use asset_render::sheet::{Background, SheetCell, SheetOptions};
+use asset_render::{encode, font_sample, image2d, model, placeholder, snap_size, waveform};
+use asset_render::{Raster, RENDERER_VERSION};
 use serde::{Deserialize, Serialize};
 
+use crate::analysis::{
+    default_threads, on_big_stack, FileEntry, PackView, Progress, ReadFail, UriMode,
+};
 use crate::config::Config;
+use crate::dto::{AssetDetail, CompanionDto, Hit, RepDto};
 use crate::reader::CatalogReader;
 use crate::CatalogError;
 
@@ -115,17 +133,450 @@ pub struct ThumbsReport {
     pub elapsed_ms: u64,
 }
 
+impl Thumb {
+    /// The thumbnail as PNG (cache entries are WebP; MCP clients and sheets want PNG).
+    pub fn to_png(&self) -> Result<Vec<u8>, CatalogError> {
+        if self.mime == "image/png" {
+            return Ok(self.bytes.clone());
+        }
+        let raster = encode::decode_thumb(&self.bytes)
+            .map_err(|e| CatalogError::Io(std::io::Error::other(e)))?;
+        Ok(encode::encode_png(&raster))
+    }
+}
+
 /// Shared by every surface; cheap to clone. Rendering runs on the caller's thread inside a
 /// 16 MiB-stack scope (Iconarium `with_render_stack`) and under `catch_unwind`.
 #[derive(Clone)]
 pub struct PreviewService {
-    _private: (),
+    /// `cache.sqlite3`
+    cache: PathBuf,
+    /// `<index dir>/thumbs`
+    dir: PathBuf,
+    limits: Limits,
+}
+
+/// What an asset's thumbnail is made of: chosen once per call, from the index only.
+struct Prepared {
+    id: String,
+    handle: String,
+    name: String,
+    kind: String,
+    pack: String,
+    media: String,
+    formats: Vec<String>,
+    source: source::PreviewSource,
+    /// Format of the representation the thumbnail shows.
+    shown: Option<String>,
+    key: String,
+    pack_id: Option<PackId>,
+    main: Option<FileEntry>,
+    companions: Vec<FileEntry>,
+}
+
+/// How a thumbnail was obtained (counts of `thumbs`).
+#[derive(Clone, Copy, Debug)]
+enum Served {
+    Cached,
+    Rendered(f64),
+    /// No renderer for the source, or its files are not available now.
+    Placeholder,
+    /// A render failed (now or earlier, remembered).
+    Failed,
+}
+
+enum Fail {
+    Read(ReadFail),
+    Render(String),
+}
+
+fn status_name(s: Status) -> &'static str {
+    match s {
+        Status::Active => "active",
+        Status::Tombstoned => "tombstoned",
+    }
+}
+
+/// The parts of `AssetDetail` that choosing a source needs, without the kit and tag lookups.
+fn detail_of(rec: &AssetRecord) -> AssetDetail {
+    let mut companions: std::collections::BTreeMap<String, Vec<CompanionDto>> = Default::default();
+    for c in &rec.companions {
+        companions
+            .entry(c.format.clone())
+            .or_default()
+            .push(CompanionDto {
+                path: c.rel.clone(),
+                via: c.via.clone(),
+            });
+    }
+    AssetDetail {
+        id: rec.id.clone(),
+        handle: rec.handle.clone(),
+        redirected_from: None,
+        name: rec.name.clone(),
+        kind: rec.kind.clone(),
+        media: rec.media.clone(),
+        category: None,
+        pack: rec.pack.clone(),
+        subpack: None,
+        license: None,
+        status: status_name(rec.status).to_owned(),
+        first_seen: String::new(),
+        last_seen: String::new(),
+        changed_in: None,
+        reps: rec
+            .reps
+            .iter()
+            .map(|r| RepDto {
+                format: r.format.clone(),
+                path: r.rel.clone(),
+                size: Some(r.size),
+                hash: r.hash.clone(),
+            })
+            .collect(),
+        companions,
+        companions_truncated: false,
+        tags: Vec::new(),
+        facets: Default::default(),
+        kits: Vec::new(),
+        analysis: None,
+    }
+}
+
+fn entry_of(f: &FileRecord) -> Option<FileEntry> {
+    Some(FileEntry {
+        rel: f.rel.parse().ok()?,
+        size: f.size,
+        hash: f.hash.parse().ok()?,
+    })
+}
+
+fn prepare(reader: &CatalogReader, asset: &str) -> Result<Prepared, CatalogError> {
+    let rec = reader.asset_rows(asset)?;
+    let detail = detail_of(&rec);
+    let src = source::choose(&detail);
+    let hashes: HashMap<&str, &str> = rec
+        .companions
+        .iter()
+        .map(|c| (c.rel.as_str(), c.hash.as_str()))
+        .collect();
+    let key = source::render_key_with(&detail, &src, &|p| hashes.get(p).map(|h| (*h).to_owned()));
+    let rep_at = |path: &str| rec.reps.iter().find(|r| r.rel == path);
+    let (main, companions, shown) = match &src {
+        source::PreviewSource::Model { format, path } => (
+            rep_at(path).and_then(entry_of),
+            rec.companions
+                .iter()
+                .filter(|c| c.format == *format)
+                .filter_map(entry_of)
+                .collect(),
+            Some(format.clone()),
+        ),
+        source::PreviewSource::Font { path } => {
+            let rep = rep_at(path);
+            let fmt = rep.map(|r| r.format.clone());
+            let comps = fmt
+                .as_ref()
+                .map(|f| {
+                    rec.companions
+                        .iter()
+                        .filter(|c| c.format == *f)
+                        .filter_map(entry_of)
+                        .collect()
+                })
+                .unwrap_or_default();
+            (rep.and_then(entry_of), comps, fmt)
+        }
+        source::PreviewSource::Image { path } | source::PreviewSource::Audio { path } => {
+            let rep = rep_at(path);
+            (
+                rep.and_then(entry_of),
+                Vec::new(),
+                rep.map(|r| r.format.clone()),
+            )
+        }
+        source::PreviewSource::Placeholder { .. } => (None, Vec::new(), None),
+    };
+    let mut formats: Vec<String> = detail.reps.iter().map(|r| r.format.clone()).collect();
+    formats.sort();
+    formats.dedup();
+    Ok(Prepared {
+        id: rec.id,
+        handle: rec.handle,
+        name: rec.name,
+        kind: rec.kind,
+        pack: rec.pack.clone(),
+        media: rec.media,
+        formats,
+        source: src,
+        shown,
+        key,
+        pack_id: rec.pack.parse().ok(),
+        main,
+        companions,
+    })
+}
+
+/// The first `page ... file="x.png"` of a BMFont text descriptor.
+fn fnt_page(bytes: &[u8]) -> Option<String> {
+    let head = &bytes[..bytes.len().min(64 * 1024)];
+    let text = String::from_utf8_lossy(head);
+    for line in text.lines() {
+        let line = line.trim_start();
+        if !line.starts_with("page") {
+            continue;
+        }
+        let at = line.find("file=\"")? + 6;
+        let rest = &line[at..];
+        return Some(rest[..rest.find('"')?].to_owned());
+    }
+    None
+}
+
+fn render_source(
+    view: &PackView<'_>,
+    p: &Prepared,
+    main: &FileEntry,
+    size: u32,
+    limits: &Limits,
+) -> Result<Raster, Fail> {
+    use source::PreviewSource as S;
+    let bytes = view.read(main, limits.max_file_bytes).map_err(Fail::Read)?;
+    let ext = main.rel.ext_lower().unwrap_or_default();
+    let rendered = match &p.source {
+        S::Model { format, .. } => {
+            let fetch = view.fetcher(&main.rel, UriMode::AsIs, limits.max_fetch_bytes);
+            let opts = model::ModelOptions {
+                size,
+                max_elements: limits.max_elements,
+                max_fetch_bytes: limits.max_fetch_bytes,
+                ..Default::default()
+            };
+            if format == "obj" {
+                model::render_obj(&bytes, &fetch, &opts)
+            } else {
+                model::render_gltf(&bytes, &fetch, &opts)
+            }
+        }
+        S::Image { .. } => image2d::thumb_image(&bytes, &ext, size, limits.max_pixels),
+        S::Audio { .. } => {
+            let peaks = asset_analyze::audio::peaks(&bytes, &ext, size.clamp(16, 4096), limits)
+                .map_err(Fail::Render)?;
+            Ok(waveform::render_waveform(&peaks, size, (size / 2).max(1)))
+        }
+        S::Font { .. } if ext == "fnt" => {
+            let page =
+                fnt_page(&bytes).ok_or_else(|| Fail::Render("fnt: no page image named".into()))?;
+            let fetch = view.fetcher(&main.rel, UriMode::AsIs, limits.max_fetch_bytes);
+            let img = fetch(&page).map_err(|e| Fail::Render(format!("fnt page: {e}")))?;
+            let page_ext = page
+                .rsplit('.')
+                .next()
+                .unwrap_or("png")
+                .to_ascii_lowercase();
+            image2d::thumb_image(&img, &page_ext, size, limits.max_pixels)
+        }
+        S::Font { .. } => font_sample::render_font_sample(&bytes, size),
+        S::Placeholder { .. } => return Err(Fail::Render("no renderer".into())),
+    };
+    let r = rendered.map_err(|e| Fail::Render(e.to_string()))?;
+    if r.width == 0 || r.height == 0 {
+        return Err(Fail::Render("empty: nothing visible to render".into()));
+    }
+    Ok(r)
+}
+
+fn cut_reason(s: &str) -> String {
+    s.chars().take(200).collect()
+}
+
+/// Run `f` over `items` on up to `threads` threads; results keep the order of `items`.
+fn par_map<T: Sync, R: Send>(items: &[T], threads: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let n = items.len();
+    let slots: Mutex<Vec<Option<R>>> = Mutex::new((0..n).map(|_| None).collect());
+    let next = AtomicUsize::new(0);
+    let work = || loop {
+        let i = next.fetch_add(1, Ordering::SeqCst);
+        let Some(item) = items.get(i) else { break };
+        let r = f(item);
+        if let Ok(mut g) = slots.lock() {
+            g[i] = Some(r);
+        }
+    };
+    let threads = threads.clamp(1, n.max(1));
+    if threads <= 1 {
+        work();
+    } else {
+        std::thread::scope(|s| {
+            for _ in 1..threads {
+                // 16 MiB: a render may run on these threads.
+                let _ = std::thread::Builder::new()
+                    .stack_size(16 * 1024 * 1024)
+                    .spawn_scoped(s, work);
+            }
+            work();
+        });
+    }
+    slots
+        .into_inner()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| r.expect("every slot is filled"))
+        .collect()
 }
 
 impl PreviewService {
     pub fn new(cfg: &Config) -> Result<PreviewService, CatalogError> {
-        let _ = cfg;
-        todo!("WP-43")
+        Ok(PreviewService {
+            cache: cfg.cache.clone(),
+            dir: cache::thumbs_dir(&cfg.index),
+            limits: Limits::default(),
+        })
+    }
+
+    fn file_of(&self, key: &str, size: u32) -> PathBuf {
+        cache::thumb_path(
+            &self.dir,
+            key,
+            RENDERER_VERSION,
+            size,
+            encode::THUMB_FORMAT.ext(),
+        )
+    }
+
+    /// Write the file and its `thumbs` row. The cache is expendable: a failure is logged only.
+    fn store(&self, key: &str, size: u32, bytes: &[u8]) -> bool {
+        let path = self.file_of(key, size);
+        if let Err(e) = cache::write_atomic(&path, bytes) {
+            tracing::warn!("thumbnail cache: cannot write {}: {e}", path.display());
+            return false;
+        }
+        let rel = path
+            .strip_prefix(&self.dir)
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        if let Err(e) = cache::thumb_put(&self.cache, key, RENDERER_VERSION, size, &rel) {
+            tracing::warn!("thumbnail cache: cannot record {key}: {e}");
+        }
+        true
+    }
+
+    fn make_thumb(
+        &self,
+        p: &Prepared,
+        bytes: Vec<u8>,
+        placeholder: bool,
+        problem: Option<String>,
+    ) -> Thumb {
+        Thumb {
+            bytes,
+            mime: encode::THUMB_FORMAT.mime(),
+            key: p.key.clone(),
+            placeholder,
+            problem,
+        }
+    }
+
+    /// An `ERR` placeholder (not stored in the thumbnail cache).
+    fn err_thumb(&self, p: &Prepared, size: u32, problem: String) -> Thumb {
+        let r = placeholder::placeholder(&p.media, "ERR", size);
+        self.make_thumb(p, encode::encode_thumb(&r), true, Some(problem))
+    }
+
+    /// The thumbnail of `p` at `size`: the cache file, a placeholder, a remembered failure, or
+    /// (with `may_render` and `roots`) a fresh render. `Ok(None)`: nothing cached.
+    fn serve(
+        &self,
+        roots: Option<&Roots>,
+        p: &Prepared,
+        size: u32,
+        may_render: bool,
+    ) -> Result<Option<(Thumb, Served)>, CatalogError> {
+        let size = snap_size(size);
+        let ph_badge = match &p.source {
+            source::PreviewSource::Placeholder { badge, .. } => Some(badge.clone()),
+            _ => None,
+        };
+        let ph_problem = ph_badge
+            .as_ref()
+            .map(|b| format!("no_preview:{}", b.to_ascii_lowercase()));
+        let path = self.file_of(&p.key, size);
+        if let Ok(bytes) = std::fs::read(&path) {
+            let served = if ph_badge.is_some() {
+                Served::Placeholder
+            } else {
+                Served::Cached
+            };
+            return Ok(Some((
+                self.make_thumb(p, bytes, ph_badge.is_some(), ph_problem),
+                served,
+            )));
+        }
+        if let Some(badge) = &ph_badge {
+            let r = placeholder::placeholder(&p.media, badge, size);
+            let bytes = encode::encode_thumb(&r);
+            self.store(&p.key, size, &bytes);
+            return Ok(Some((
+                self.make_thumb(p, bytes, true, ph_problem),
+                Served::Placeholder,
+            )));
+        }
+        if let Ok(Some(reason)) = cache::failure_get(&self.cache, &p.key, RENDERER_VERSION) {
+            return Ok(Some((self.err_thumb(p, size, reason), Served::Failed)));
+        }
+        if !may_render {
+            return Ok(None);
+        }
+        let (Some(roots), Some(pack), Some(main)) = (roots, p.pack_id.as_ref(), p.main.as_ref())
+        else {
+            let why = if p.main.is_none() {
+                "no_hash"
+            } else {
+                "unavailable"
+            };
+            return Ok(Some((
+                self.err_thumb(p, size, why.to_owned()),
+                Served::Placeholder,
+            )));
+        };
+        let started = Instant::now();
+        let view = PackView::new(roots, pack, p.companions.iter().cloned());
+        let outcome = on_big_stack(|| render_source(&view, p, main, size, &self.limits));
+        let fail = match outcome {
+            Ok(Ok(raster)) => {
+                let bytes = encode::encode_thumb(&raster);
+                self.store(&p.key, size, &bytes);
+                let ms = started.elapsed().as_secs_f64() * 1000.0;
+                return Ok(Some((
+                    self.make_thumb(p, bytes, false, None),
+                    Served::Rendered(ms),
+                )));
+            }
+            Ok(Err(f)) => f,
+            Err(reason) => Fail::Render(reason),
+        };
+        // Deterministic failures are remembered; a missing or changed file may come back.
+        let (reason, remember) = match fail {
+            Fail::Render(r) => (cut_reason(&r), true),
+            Fail::Read(ReadFail::TooLarge) => ("limit:file_bytes".to_owned(), true),
+            Fail::Read(ReadFail::Changed) => ("changed_on_disk".to_owned(), false),
+            Fail::Read(ReadFail::Unavailable(_)) => ("unavailable".to_owned(), false),
+            Fail::Read(e) => (cut_reason(&e.to_string()), false),
+        };
+        if remember {
+            if let Err(e) = cache::failure_put(&self.cache, &p.key, RENDERER_VERSION, &reason) {
+                tracing::warn!(
+                    "thumbnail cache: cannot record the failure of {}: {e}",
+                    p.key
+                );
+            }
+        }
+        let served = if remember {
+            Served::Failed
+        } else {
+            Served::Placeholder
+        };
+        Ok(Some((self.err_thumb(p, size, reason), served)))
     }
 
     /// Cached thumbnail only (never reads asset files). The app's fast path.
@@ -135,8 +586,8 @@ impl PreviewService {
         asset: &str,
         size: u32,
     ) -> Result<Option<Thumb>, CatalogError> {
-        let _ = (reader, asset, size);
-        todo!("WP-43")
+        let p = prepare(reader, asset)?;
+        Ok(self.serve(None, &p, size, false)?.map(|(t, _)| t))
     }
 
     /// Cached, or rendered now and cached. A failed render is remembered in `thumb_failures` and
@@ -147,8 +598,11 @@ impl PreviewService {
         asset: &str,
         size: u32,
     ) -> Result<Thumb, CatalogError> {
-        let _ = (reader, asset, size);
-        todo!("WP-43")
+        let p = prepare(reader, asset)?;
+        let roots = reader.roots();
+        self.serve(Some(&roots), &p, size, true)?
+            .map(|(t, _)| t)
+            .ok_or_else(|| CatalogError::Unavailable("no thumbnail".into()))
     }
 
     /// 1..=48 IDs or handles. 48 cached cells < 2 s (plan §8 Phase 4 exit; target 0.5 s).
@@ -158,18 +612,294 @@ impl PreviewService {
         ids: &[String],
         opts: &PreviewOptions,
     ) -> Result<PreviewSheet, CatalogError> {
-        let _ = (reader, ids, opts);
-        todo!("WP-43")
+        if ids.is_empty() || ids.len() > asset_render::sheet::MAX_CELLS {
+            return Err(CatalogError::Invalid(format!(
+                "pass 1-{} asset IDs or handles; got {}",
+                asset_render::sheet::MAX_CELLS,
+                ids.len()
+            )));
+        }
+        let mut missing = Vec::new();
+        let mut prepared = Vec::new();
+        for id in ids {
+            match prepare(reader, id) {
+                Ok(p) => prepared.push(p),
+                Err(CatalogError::NotFound(_) | CatalogError::Invalid(_)) => {
+                    missing.push(id.clone());
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        if prepared.is_empty() {
+            let shown: Vec<&str> = missing.iter().take(5).map(String::as_str).collect();
+            return Err(CatalogError::NotFound(format!(
+                "none of the ids resolve to an asset: {}",
+                shown.join(", ")
+            )));
+        }
+        let mut warnings = Vec::new();
+        let n = prepared.len();
+        let max_cell = if n == 1 { 512 } else { 256 };
+        let cell = opts.cell.clamp(64, max_cell);
+        if cell != opts.cell {
+            warnings.push(format!(
+                "cell size {} is outside 64-{max_cell} for {n} asset(s); used {cell}",
+                opts.cell
+            ));
+        }
+        let thumb_size = snap_size(cell);
+        let roots = reader.roots();
+        let threads = default_threads().min(4);
+        let served: Vec<Result<(Thumb, Served), String>> = par_map(&prepared, threads, |p| {
+            match self.serve(Some(&roots), p, thumb_size, true) {
+                Ok(Some(t)) => Ok(t),
+                Ok(None) => Err("no thumbnail".to_owned()),
+                Err(e) => Err(e.to_string()),
+            }
+        });
+        let mut cells = Vec::with_capacity(n);
+        let mut legend = Vec::with_capacity(n);
+        for (i, (p, s)) in prepared.iter().zip(served).enumerate() {
+            let (image, problem) = match s {
+                Ok((t, _)) => match encode::decode_thumb(&t.bytes) {
+                    Ok(r) => (Ok(r), t.problem.clone()),
+                    Err(e) => (Err(e.clone()), Some(format!("decode: {e}"))),
+                },
+                Err(e) => (Err(e.clone()), Some(e)),
+            };
+            let drawn = image.is_ok() && problem.is_none();
+            cells.push(SheetCell { image });
+            legend.push(LegendCell {
+                cell: i as u32 + 1,
+                id: p.id.clone(),
+                handle: p.handle.clone(),
+                name: p.name.clone(),
+                kind: p.kind.clone(),
+                pack: p.pack.clone(),
+                formats: p.formats.clone(),
+                shown: if drawn { p.shown.clone() } else { None },
+                problem,
+            });
+        }
+        let sheet = asset_render::sheet::compose(
+            &cells,
+            &SheetOptions {
+                cell,
+                columns: None,
+                background: match opts.background {
+                    PreviewBackground::Checker => Background::Checker,
+                    PreviewBackground::White => Background::White,
+                    PreviewBackground::Dark => Background::Dark,
+                    PreviewBackground::Transparent => Background::Transparent,
+                },
+                numbers: opts.numbers,
+            },
+        )
+        .map_err(|e| CatalogError::Io(std::io::Error::other(e)))?;
+        if sheet.cell != cell {
+            warnings.push(format!(
+                "cell size reduced to {} to keep the PNG under 2 MB",
+                sheet.cell
+            ));
+        }
+        Ok(PreviewSheet {
+            png: sheet.png,
+            legend: PreviewLegend {
+                width: sheet.width,
+                height: sheet.height,
+                cell: sheet.cell,
+                columns: sheet.columns,
+                cells: legend,
+                missing,
+                warnings,
+            },
+        })
     }
 
     /// `thumbs`: warm the cache for whole packs (budgeted, resumable by construction).
+    ///
+    /// Counts are per (asset, size): `rendered` were drawn now, `cached` were already in the
+    /// cache, `placeholders` have no renderer (or no files on this machine), `failed` could not
+    /// be rendered (now, or remembered from an earlier run). `assets` is the number of assets
+    /// visited.
     pub fn warm(
         &self,
         reader: &CatalogReader,
         req: &ThumbsRequest,
         progress: &(dyn Fn(&crate::analysis::Progress) + Sync),
     ) -> Result<ThumbsReport, CatalogError> {
-        let _ = (reader, req, progress);
-        todo!("WP-43")
+        let started = Instant::now();
+        let deadline = req.budget.map(|b| started + b);
+        let mut sizes: Vec<u32> = if req.sizes.is_empty() {
+            vec![128, 256]
+        } else {
+            req.sizes.clone()
+        };
+        sizes = sizes.into_iter().map(snap_size).collect();
+        sizes.sort_unstable();
+        sizes.dedup();
+
+        let packs = reader.packs()?;
+        let selected: Vec<String> = if req.packs.is_empty() {
+            packs
+                .iter()
+                .filter(|p| p.available)
+                .map(|p| p.pack.clone())
+                .collect()
+        } else {
+            let mut v = Vec::new();
+            for want in &req.packs {
+                let Some(p) = packs.iter().find(|p| &p.pack == want) else {
+                    return Err(CatalogError::NotFound(format!(
+                        "no pack {want} in the catalog"
+                    )));
+                };
+                if !p.available {
+                    tracing::warn!("thumbs: the folder of pack {want} is not on this machine");
+                }
+                if !v.contains(want) {
+                    v.push(want.clone());
+                }
+            }
+            v
+        };
+        let mut ids: Vec<String> = Vec::new();
+        for slug in &selected {
+            let mut cursor = None;
+            loop {
+                let page = reader.search(&SearchRequest {
+                    filters: Filters {
+                        packs: vec![slug.clone()],
+                        ..Default::default()
+                    },
+                    limit: MAX_LIMIT,
+                    cursor: cursor.take(),
+                    ..Default::default()
+                })?;
+                for h in page.hits {
+                    if let Hit::Asset(a) = h {
+                        if a.status == "active" {
+                            ids.push(a.id);
+                        }
+                    }
+                }
+                match page.next_cursor {
+                    Some(c) => cursor = Some(c),
+                    None => break,
+                }
+            }
+        }
+
+        let roots = reader.roots();
+        let total = ids.len();
+        let next = AtomicUsize::new(0);
+        let visited = AtomicUsize::new(0);
+        let (rendered, cached, placeholders, failed, bytes) = (
+            AtomicU64::new(0),
+            AtomicU64::new(0),
+            AtomicU64::new(0),
+            AtomicU64::new(0),
+            AtomicU64::new(0),
+        );
+        let times: Mutex<Vec<f64>> = Mutex::new(Vec::new());
+        let last_progress = Mutex::new(Instant::now());
+        let threads = if req.threads == 0 {
+            default_threads()
+        } else {
+            req.threads
+        }
+        .clamp(1, total.max(1));
+        let work = || loop {
+            if deadline.is_some_and(|d| Instant::now() >= d) {
+                break;
+            }
+            let i = next.fetch_add(1, Ordering::SeqCst);
+            let Some(id) = ids.get(i) else { break };
+            match prepare(reader, id) {
+                Ok(p) => {
+                    for &size in &sizes {
+                        match self.serve(Some(&roots), &p, size, true) {
+                            Ok(Some((t, served))) => {
+                                match served {
+                                    Served::Cached => cached.fetch_add(1, Ordering::Relaxed),
+                                    Served::Rendered(ms) => {
+                                        bytes.fetch_add(t.bytes.len() as u64, Ordering::Relaxed);
+                                        if let Ok(mut g) = times.lock() {
+                                            g.push(ms);
+                                        }
+                                        rendered.fetch_add(1, Ordering::Relaxed)
+                                    }
+                                    Served::Placeholder => {
+                                        placeholders.fetch_add(1, Ordering::Relaxed)
+                                    }
+                                    Served::Failed => failed.fetch_add(1, Ordering::Relaxed),
+                                };
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                tracing::warn!("thumbs: {id}: {e}");
+                                failed.fetch_add(1, Ordering::Relaxed);
+                            }
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!("thumbs: {id}: {e}"),
+            }
+            let done = visited.fetch_add(1, Ordering::SeqCst) + 1;
+            let due = last_progress.lock().is_ok_and(|mut g| {
+                if g.elapsed() >= Duration::from_millis(100) {
+                    *g = Instant::now();
+                    true
+                } else {
+                    false
+                }
+            });
+            if due {
+                progress(&Progress {
+                    job: "thumbs".into(),
+                    stage: "render".into(),
+                    pack: None,
+                    done: done as u64,
+                    total: total as u64,
+                });
+            }
+        };
+        std::thread::scope(|s| {
+            for _ in 1..threads {
+                let _ = std::thread::Builder::new()
+                    .stack_size(16 * 1024 * 1024)
+                    .spawn_scoped(s, work);
+            }
+            work();
+        });
+        let done = visited.load(Ordering::SeqCst);
+        progress(&Progress {
+            job: "thumbs".into(),
+            stage: "render".into(),
+            pack: None,
+            done: done as u64,
+            total: total as u64,
+        });
+        let mut t = times.into_inner().unwrap_or_default();
+        t.sort_by(|a, b| a.total_cmp(b));
+        let pct = |q: f64| -> f64 {
+            if t.is_empty() {
+                0.0
+            } else {
+                t[((q * t.len() as f64).ceil() as usize).clamp(1, t.len()) - 1]
+            }
+        };
+        Ok(ThumbsReport {
+            complete: done >= total,
+            assets: done as u64,
+            rendered: rendered.load(Ordering::Relaxed),
+            cached: cached.load(Ordering::Relaxed),
+            placeholders: placeholders.load(Ordering::Relaxed),
+            failed: failed.load(Ordering::Relaxed),
+            bytes_written: bytes.load(Ordering::Relaxed),
+            p50_ms: pct(0.50),
+            p95_ms: pct(0.95),
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        })
     }
 }
