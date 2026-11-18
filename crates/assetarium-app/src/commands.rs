@@ -57,13 +57,15 @@ pub const COMMANDS: [&str; 19] = [
 /// Commands that need a window; [`dispatch`] answers `unsupported`.
 pub const WINDOW_ONLY: [&str; 3] = ["pick_catalog", "start_drag", "reveal"];
 
-/// Commands that write files (config, settings, a project, the catalog's tag files). The bridge
-/// serves them only with `--allow-writes`.
-pub const WRITE_COMMANDS: [&str; 4] = [
+/// Commands that write files (config, settings, a project, the catalog's tag files, and through
+/// the `analyze` / `thumbs` jobs the analysis cache, the thumbnail cache and the index). The bridge
+/// serves them only with `--allow-writes`; the app is not affected (WP-65 L5).
+pub const WRITE_COMMANDS: [&str; 5] = [
     "set_catalog",
     "import_into_project",
     "tag_assets",
     "update_settings",
+    "start_job",
 ];
 
 /// Gallery card windows are 200 rows; anything far beyond that is a client bug.
@@ -76,6 +78,9 @@ const MAX_FOLDER_ASSETS: usize = 500;
 const MAX_IDS: usize = 500;
 /// Background index refresh (the reader's throttle, §6).
 const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
+/// Background refresh while a job runs (WP-65 H1): `analyze` commits every 256 files, and each
+/// refresh that sees a new generation makes the UI search again. The job's end still refreshes.
+pub const JOB_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 /// One budgeted call of `analyze` / `warm` inside a job: the cancellation granularity.
 const JOB_CHUNK: Duration = Duration::from_secs(2);
 /// Events kept for the bridge's long-poll.
@@ -102,7 +107,8 @@ pub struct Hooks {
     pub analysis: Option<AnalysisFn>,
     /// Job runner (default: chunked `analysis::analyze` / `PreviewService::warm`).
     pub job_runner: Option<JobRunner>,
-    /// Background index refresh period (default 2 s); `Some(Duration::ZERO)` turns it off.
+    /// Background index refresh period (default 2 s; at least [`JOB_REFRESH_INTERVAL`] while a
+    /// job runs); `Some(Duration::ZERO)` turns it off.
     pub refresh_interval: Option<Duration>,
     /// Thumbnail workers (default `max(1, cores - 1)`).
     pub thumb_workers: Option<usize>,
@@ -116,6 +122,24 @@ pub(crate) struct Session {
     flags: Mutex<Option<Arc<FlagSets>>>,
     /// A background computation of `flags` is running (rapid searches start only one).
     warming: AtomicBool,
+    /// Rig signature -> assets of this snapshot (M3), built on the first rig lookup.
+    rigs: Mutex<Option<Arc<RigIndex>>>,
+    /// Held while `rigs` is built, so concurrent lookups build it once.
+    rigs_build: Mutex<()>,
+}
+
+/// Active rigged or animated assets of one snapshot by rig signature (from the cached analysis),
+/// so a selection does not scan up to [`MAX_CLIP_CANDIDATES`] analyses each time (WP-65 M3).
+struct RigIndex {
+    epoch: String,
+    generation: i64,
+    by_rig: HashMap<String, Vec<Arc<RigMember>>>,
+}
+
+/// One asset of a [`RigIndex`]: its detail and the clip names of each representation.
+struct RigMember {
+    detail: asset_catalog::dto::AssetDetail,
+    clips: Vec<(String, Vec<String>)>,
 }
 
 /// Per-row `rigged` / `animated` of one snapshot (the core's `AssetHit` does not carry them).
@@ -288,19 +312,24 @@ pub fn start_with(
 }
 
 fn refresher(w: Weak<AppCore>, interval: Duration) {
+    let tick = Duration::from_millis(50).min(interval);
+    let mut last = Instant::now();
     loop {
-        let start = Instant::now();
-        while start.elapsed() < interval {
-            std::thread::sleep(Duration::from_millis(50).min(interval));
-            match w.upgrade() {
-                Some(c) if !c.inner.stop.load(Ordering::Relaxed) => {}
-                _ => return,
-            }
-        }
+        std::thread::sleep(tick);
         let Some(core) = w.upgrade() else { return };
         if core.inner.stop.load(Ordering::Relaxed) {
             return;
         }
+        // While a job runs, at most every 30 s (H1); the job refreshes once more when it ends.
+        let due = if core.inner.jobs.any_running() {
+            interval.max(JOB_REFRESH_INTERVAL)
+        } else {
+            interval
+        };
+        if last.elapsed() < due {
+            continue;
+        }
+        last = Instant::now();
         if let Err(e) = core.refresh_now() {
             tracing::warn!("index refresh failed: {e}");
         }
@@ -376,6 +405,8 @@ impl Inner {
             thumbs,
             flags: Mutex::new(None),
             warming: AtomicBool::new(false),
+            rigs: Mutex::new(None),
+            rigs_build: Mutex::new(()),
         }))
     }
 
@@ -1008,16 +1039,15 @@ fn pack_file(pack: &str, f: &ResolvedFile) -> PackFile {
     }
 }
 
-/// Representation order the viewers prefer per media (glTF first for models, §19.5.6).
-fn viewer_order(media: &str) -> Option<(&'static str, &'static [&'static str])> {
+/// Representation order the viewers prefer per media (glTF first for models, §19.5.6). Only
+/// formats a viewer can decode are listed: TGA (no browser decodes it) and BMFont `.fnt` (a glyph
+/// atlas description, not a font face) are shown by their thumbnail only (WP-65 L10).
+pub fn viewer_order(media: &str) -> Option<(&'static str, &'static [&'static str])> {
     Some(match media {
         "model" => ("model", &["glb", "gltf", "fbx", "obj"][..]),
-        "image" => (
-            "image",
-            &["png", "jpg", "jpeg", "webp", "gif", "bmp", "tga"][..],
-        ),
+        "image" => ("image", &["png", "jpg", "jpeg", "webp", "gif", "bmp"][..]),
         "audio" => ("audio", &["ogg", "wav", "mp3", "flac"][..]),
-        "font" => ("font", &["ttf", "otf", "woff2", "woff", "fnt"][..]),
+        "font" => ("font", &["ttf", "otf", "woff2", "woff"][..]),
         _ => return None,
     })
 }
@@ -1061,13 +1091,20 @@ fn viewer_source(
         return none_view(format!("no viewer for {} assets", detail.media));
     };
     let formats = sorted_formats(detail);
+    if formats.is_empty() {
+        return none_view("the asset has no representation");
+    }
     let Some(format) = order
         .iter()
         .find(|f| formats.iter().any(|x| x == *f))
         .map(|f| (*f).to_owned())
-        .or_else(|| formats.first().cloned())
     else {
-        return none_view("the asset has no representation");
+        let shown = formats
+            .iter()
+            .map(|f| f.chars().take(12).collect::<String>().to_uppercase())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return none_view(format!("no viewer for {shown}; showing the thumbnail"));
     };
     let resolved = match s.reader.resolve_files(&detail.id, Some(&format), false) {
         Ok(r) => r,
@@ -1167,22 +1204,23 @@ fn related_by_rig(
     let detail = s.reader.asset(id).map_err(cat_err)?;
     let mut related = Vec::new();
     if let Some(rig) = core.inner.analysis(s, &detail.id).as_ref().and_then(rig_of) {
-        for (d, _) in same_rig(core, s, &detail.id, &rig) {
+        for m in same_rig(core, s, &detail.id, &rig) {
+            let d = &m.detail;
             let mut tags: Vec<String> = d.tags.iter().map(|t| t.tag.clone()).collect();
             tags.dedup();
             related.push(asset_catalog::dto::RelatedAsset {
                 hit: asset_catalog::dto::AssetHit {
-                    formats: sorted_formats(&d),
-                    id: d.id,
-                    handle: d.handle,
-                    name: d.name,
-                    kind: d.kind,
-                    media: d.media,
-                    pack: d.pack,
-                    subpack: d.subpack,
-                    category: d.category,
+                    formats: sorted_formats(d),
+                    id: d.id.clone(),
+                    handle: d.handle.clone(),
+                    name: d.name.clone(),
+                    kind: d.kind.clone(),
+                    media: d.media.clone(),
+                    pack: d.pack.clone(),
+                    subpack: d.subpack.clone(),
+                    category: d.category.clone(),
                     tags,
-                    status: d.status,
+                    status: d.status.clone(),
                     matched: None,
                 },
                 why: format!("rig {}", rig.chars().take(24).collect::<String>()),
@@ -1202,62 +1240,92 @@ fn related_by_rig(
     })
 }
 
-/// Active assets other than `id` whose cached analysis carries the rig signature `rig`, with
-/// that analysis. Candidates come from `find_related` mode `rig`; while the core does not offer
-/// that mode, from the snapshot's rigged and animated assets (at most [`MAX_CLIP_CANDIDATES`]).
-fn same_rig(
-    core: &AppCore,
-    s: &Session,
-    id: &str,
-    rig: &str,
-) -> Vec<(asset_catalog::dto::AssetDetail, AssetAnalysis)> {
-    let candidates: Vec<String> = match s.reader.related(id, RelatedMode::Rig, 200) {
-        Ok(r) => r.related.into_iter().map(|r| r.hit.id).collect(),
-        Err(_) => {
-            let snap = s.reader.snapshot();
-            let mut rows: Vec<u32> = Vec::new();
-            for f in [
-                Filters {
-                    animated: Some(true),
-                    ..Default::default()
-                },
-                Filters {
-                    rigged: Some(true),
-                    ..Default::default()
-                },
-            ] {
-                rows.extend(snap.ranked_rows("", &f).map(|r| r.rows).unwrap_or_default());
-            }
-            rows.sort_unstable();
-            rows.dedup();
-            rows.truncate(MAX_CLIP_CANDIDATES);
-            snap.hits_for_rows(&rows, None)
-                .into_iter()
-                .flatten()
-                .map(|h| h.id)
-                .collect()
-        }
-    };
-    let mut out = Vec::new();
-    for cid in candidates {
-        if cid == id {
-            continue;
-        }
-        let Ok(d) = s.reader.asset(&cid) else {
-            continue;
-        };
-        if d.status != "active" {
-            continue;
-        }
-        let Some(analysis) = core.inner.analysis(s, &d.id) else {
-            continue;
-        };
-        if rig_of(&analysis).as_deref() != Some(rig) {
-            continue;
-        }
-        out.push((d, analysis));
+/// The index entry of asset `id` when it is active and its cached analysis has a rig signature.
+fn rig_member(core: &AppCore, s: &Session, id: &str) -> Option<(String, RigMember)> {
+    let detail = s.reader.asset(id).ok()?;
+    if detail.status != "active" {
+        return None;
     }
-    out
+    let analysis = core.inner.analysis(s, &detail.id)?;
+    let rig = rig_of(&analysis)?;
+    let clips = analysis
+        .reps
+        .iter()
+        .map(|r| (r.format.clone(), clip_names(r)))
+        .collect();
+    Some((rig, RigMember { detail, clips }))
+}
+
+impl Session {
+    /// The [`RigIndex`] of the current snapshot, built on first use: the snapshot's rigged and
+    /// animated assets (at most [`MAX_CLIP_CANDIDATES`]) with their cached analysis, read once per
+    /// generation instead of once per selection.
+    fn rig_index(&self, core: &AppCore) -> Arc<RigIndex> {
+        let snap = self.reader.snapshot();
+        let current = |slot: &Option<Arc<RigIndex>>| {
+            slot.as_ref()
+                .filter(|r| r.epoch == snap.epoch() && r.generation == snap.generation())
+                .cloned()
+        };
+        if let Some(r) = current(&self.rigs.lock()) {
+            return r;
+        }
+        let _building = self.rigs_build.lock();
+        if let Some(r) = current(&self.rigs.lock()) {
+            return r;
+        }
+        let mut rows: Vec<u32> = Vec::new();
+        for f in [
+            Filters {
+                animated: Some(true),
+                ..Default::default()
+            },
+            Filters {
+                rigged: Some(true),
+                ..Default::default()
+            },
+        ] {
+            rows.extend(snap.ranked_rows("", &f).map(|r| r.rows).unwrap_or_default());
+        }
+        rows.sort_unstable();
+        rows.dedup();
+        rows.truncate(MAX_CLIP_CANDIDATES);
+        let mut by_rig: HashMap<String, Vec<Arc<RigMember>>> = HashMap::new();
+        for h in snap.hits_for_rows(&rows, None).into_iter().flatten() {
+            if let Some((rig, m)) = rig_member(core, self, &h.id) {
+                by_rig.entry(rig).or_default().push(Arc::new(m));
+            }
+        }
+        let idx = Arc::new(RigIndex {
+            epoch: snap.epoch().to_owned(),
+            generation: snap.generation(),
+            by_rig,
+        });
+        *self.rigs.lock() = Some(idx.clone());
+        idx
+    }
+}
+
+/// Active assets other than `id` whose cached analysis carries the rig signature `rig`. Candidates
+/// come from `find_related` mode `rig`; while the core does not offer that mode, from the
+/// session's [`RigIndex`] (built once per generation).
+fn same_rig(core: &AppCore, s: &Session, id: &str, rig: &str) -> Vec<Arc<RigMember>> {
+    match s.reader.related(id, RelatedMode::Rig, 200) {
+        Ok(r) => r
+            .related
+            .into_iter()
+            .filter(|r| r.hit.id != id)
+            .filter_map(|r| rig_member(core, s, &r.hit.id))
+            .filter(|(r, _)| r == rig)
+            .map(|(_, m)| Arc::new(m))
+            .collect(),
+        Err(_) => s
+            .rig_index(core)
+            .by_rig
+            .get(rig)
+            .map(|v| v.iter().filter(|m| m.detail.id != id).cloned().collect())
+            .unwrap_or_default(),
+    }
 }
 
 /// Rig signature of an asset from its cached analysis (`index.rig` of any representation).
@@ -1267,14 +1335,14 @@ fn rig_of(a: &AssetAnalysis) -> Option<String> {
         .find_map(|r| fact(r, "rig").and_then(Value::as_str).map(str::to_owned))
 }
 
-/// At most this many candidates are checked by the scan fallback of [`compatible_clips`].
+/// At most this many candidates go into a [`RigIndex`].
 const MAX_CLIP_CANDIDATES: usize = 2_000;
 
 /// Clips whose rig signature equals the asset's (for the 3D viewer's clip picker).
 ///
 /// Candidates come from `find_related` mode `rig`; while the core does not offer that mode, from
-/// the snapshot's rigged and animated assets. Either way a candidate is kept only when its cached
-/// analysis has the same rig signature and at least one clip.
+/// the session's rig index. Either way a candidate is kept only when its cached analysis has the
+/// same rig signature and at least one clip.
 pub fn compatible_clips(core: &AppCore, id: &str) -> Result<Vec<ClipSource>, AppError> {
     let s = core.inner.need_session()?;
     let detail = s.reader.asset(id).map_err(cat_err)?;
@@ -1287,19 +1355,20 @@ pub fn compatible_clips(core: &AppCore, id: &str) -> Result<Vec<ClipSource>, App
         return Ok(Vec::new()); // not analyzed or not rigged
     };
     let mut out = Vec::new();
-    for (d, analysis) in same_rig(core, &s, &detail.id, &rig) {
-        let formats = sorted_formats(&d);
+    for m in same_rig(core, &s, &detail.id, &rig) {
+        let d = &m.detail;
+        let formats = sorted_formats(d);
         let Some(format) = ["glb", "gltf", "fbx"]
             .iter()
             .find(|f| formats.iter().any(|x| x == *f))
         else {
             continue;
         };
-        let clips = analysis
-            .reps
+        let clips = m
+            .clips
             .iter()
-            .find(|r| r.format == *format)
-            .map(clip_names)
+            .find(|(f, _)| f == format)
+            .map(|(_, c)| c.clone())
             .unwrap_or_default();
         if clips.is_empty() {
             continue;

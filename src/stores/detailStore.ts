@@ -83,6 +83,14 @@ export const useDetail = create<DetailStore>((set, get) => ({
       .getAssetView(id)
       .then((view) => {
         if (my !== seq) return;
+        const cur = get().view;
+        // Unchanged (most refreshes during a job): keep the same object, so the viewer, the
+        // related list and the tag editor do not reload (WP-65 H1).
+        if (cur && cur.detail.id === id && sameView(cur, view)) {
+          cache.set(id, cur);
+          if (get().loading || get().error) set({ loading: false, error: null });
+          return;
+        }
         cache.set(id, view);
         set({ view, loading: false, error: null });
         void loadRelated(id, get().relatedMode);
@@ -99,6 +107,11 @@ export const useDetail = create<DetailStore>((set, get) => ({
     set({ id: null, view: null, loading: false, error: null, related: null });
   },
 }));
+
+/** Same content (the views are plain JSON from the backend). */
+export function sameView(a: AssetView, b: AssetView): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
 
 async function loadRelated(id: AssetId, mode: RelatedResponse["mode"]): Promise<void> {
   const my = ++relSeq;

@@ -37,7 +37,8 @@ export function FontViewer({ view }: { view: AssetView }) {
 
   const style = { fontFamily: family ? `"${family}", sans-serif` : "sans-serif", fontSize: size };
   return (
-    <div className="absolute inset-0 flex flex-col gap-2 overflow-hidden p-3" data-viewer="font" data-family={family ?? ""}>
+    // pt-10: the detail panel's kind badge sits in the top-left corner; the sample input starts below it.
+    <div className="absolute inset-0 flex flex-col gap-2 overflow-hidden p-3 pt-10" data-viewer="font" data-family={family ?? ""}>
       <input value={text} onChange={(e) => setText(e.target.value.slice(0, 200))} aria-label="Sample text" className="focus-ring h-7 shrink-0 rounded-[6px] border border-line bg-surface-2 px-2 text-[12px] text-fg" />
       <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto text-fg" style={style}>
         <div className="leading-tight break-words" data-testid="font-sample">{text || " "}</div>

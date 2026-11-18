@@ -4,7 +4,10 @@
 import type * as THREE from "three";
 import type { AssetView } from "../../api/types";
 import type { Backend } from "../../api/backend";
+import { buildGlb, glbToEmbeddedGltf } from "../fixtures/glb";
+import { disposeObject } from "../model/dispose";
 import { ModelEngine } from "../model/engine";
+import { parseModel } from "../model/parsers";
 import { PROBES, UNKNOWN_PACK_PROBE, probeBase, probeUrl } from "./probes";
 import { viewerUrl } from "../urls";
 
@@ -52,7 +55,7 @@ async function findSamples(b: Backend): Promise<{ model?: AssetView; rigged?: As
       if (!want || out[want]) continue;
       const v = await b.getAssetView(c.id);
       if (v.viewer.kind !== "none" && v.viewer.main) out[want] = v;
-      if (out.model && out.rigged && out.image && out.sheet && out.audio) return out;
+      if (out.model && out.rigged && out.image && out.sheet && out.audio && out.font) return out;
     }
   }
   return out;
@@ -201,6 +204,33 @@ export async function runSelfTest(b: Backend, host: HTMLElement, onUpdate: (c: C
     } finally {
       void ctx.close();
     }
+  });
+
+  // M2: a glTF whose buffer is a `data:` URI (the desktop CSP needs `data:` in connect-src).
+  await add("embedded glTF loads", async () => {
+    const url = URL.createObjectURL(new Blob([glbToEmbeddedGltf(buildGlb({ clips: ["Sway"] }))], { type: "model/gltf+json" }));
+    try {
+      const r = await parseModel("gltf", url);
+      let tris = 0;
+      r.root.traverse((o) => {
+        const g = (o as THREE.Mesh).geometry;
+        if (g) tris += (g.index?.count ?? g.attributes.position?.count ?? 0) / 3;
+      });
+      disposeObject(r.root);
+      return { status: tris > 0 && r.failed.length === 0 ? "pass" : "fail", detail: `${tris} tris, ${r.animations.length} clips, ${r.failed.length} failed companions` };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  });
+
+  // M1: a font face from the pack protocol (the desktop CSP needs pack in font-src).
+  await add("font loads", async () => {
+    const v = samples.font;
+    if (!v?.viewer.main) return { status: "skip", detail: "no font asset" };
+    if (b.kind === "mock") return { status: "skip", detail: "the mock backend has no pack protocol" };
+    const face = new FontFace("assetarium-selftest-font", `url("${b.packUrl(v.viewer.main)}")`);
+    await face.load();
+    return { status: face.status === "loaded" ? "pass" : "fail", detail: `${v.detail.name}: ${face.status}` };
   });
 
   const first = Object.values(samples).find((v) => v?.viewer.main)?.viewer.main;

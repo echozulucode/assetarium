@@ -14,3 +14,13 @@ export function viewerUrl(file: PackFile, role: FixtureRole): string {
 export function modelFormat(v: Pick<ViewerSource, "format">): string {
   return backend().kind === "mock" ? "glb" : (v.format ?? "glb").toLowerCase();
 }
+
+/** The URL prefix every pack file of the active backend starts with (`http://pack.localhost/`,
+ *  `pack://localhost/`, `<bridge>/pack/`); empty before the backend is set. */
+export function packBase(): string {
+  try {
+    return backend().packUrl({ rel: "", packPath: "", size: 0 });
+  } catch {
+    return "";
+  }
+}

@@ -140,7 +140,7 @@ fn bridge_routes() {
             addr,
             "POST",
             "/api/get_app_state",
-            &[("Content-Type", "application/json")],
+            &[("Origin", ORIGIN), ("Content-Type", "application/json")],
             b""
         )
         .status,
@@ -323,7 +323,11 @@ fn bridge_routes() {
             addr,
             "POST",
             "/api/get_app_state",
-            &[("Host", &host), ("Content-Type", "application/json")],
+            &[
+                ("Host", &host),
+                ("Origin", ORIGIN),
+                ("Content-Type", "application/json")
+            ],
             b"{}"
         )
         .status,
@@ -352,7 +356,13 @@ fn bridge_routes() {
         add_pack(&fx_cfg, "more", &src, "1.0.0", 5);
         c2.refresh_now().unwrap();
     });
-    let r = http(addr, "GET", &format!("/api/events?after={next}"), &[], b"");
+    let r = http(
+        addr,
+        "GET",
+        &format!("/api/events?after={next}"),
+        &[("Origin", ORIGIN)],
+        b"",
+    );
     t.join().unwrap();
     let ev = r.json();
     assert!(ev["next"].as_u64().unwrap() > next);

@@ -1,12 +1,14 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { backend } from "../app/backendRef";
 import { gridRef } from "../app/focus";
 import { useElementSize } from "../hooks/useElementSize";
 import { useGalleryKeyboard } from "../hooks/useGalleryKeyboard";
 import { clampCell, computeGrid, pageRows as computePageRows, rowCount, rowOfIndex, rowsToIndexRange } from "../lib/gridMath";
+import { viewportLists } from "../lib/viewport";
 import { useApp } from "../stores/appStore";
 import { cardCache } from "../stores/cardCache";
+import { useDetail } from "../stores/detailStore";
 import { setAnchorProbe, useSearch } from "../stores/searchStore";
 import { useSelection } from "../stores/selectionStore";
 import { useUi } from "../stores/uiStore";
@@ -68,14 +70,19 @@ export function AssetGrid() {
     return () => setAnchorProbe(null);
   }, [virtualizer, layout, results]);
 
-  useEffect(() => {
-    if (!scrollTo) return;
-    virtualizer.scrollToIndex(rowOfIndex(scrollTo.pos, layout.columns), { align: "start" });
+  // The anchor asset moved in a refreshed result list: scroll by the rows it moved, so the view
+  // keeps its offset inside the row (no snap), before the new list is painted.
+  useLayoutEffect(() => {
+    if (!scrollTo || !scrollRef.current) return;
+    const rows = rowOfIndex(scrollTo.pos, layout.columns) - rowOfIndex(scrollTo.from, layout.columns);
+    if (rows !== 0) scrollRef.current.scrollTop += rows * layout.rowHeight;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollTo?.tick]);
 
   // Tell the backend what is visible (P0) and nearby (P1) so it renders those thumbnails first.
+  // The asset in the detail panel counts as visible: its 512 px thumbnail is on screen (L2).
   const scrollTop = virtualizer.scrollOffset ?? 0;
+  const shownId = useDetail((s) => s.id);
   useEffect(() => {
     const t = setTimeout(() => {
       if (results.length === 0) return;
@@ -93,12 +100,13 @@ export function AssetGrid() {
         }
         return out;
       };
+      const { visible, nearby } = viewportLists(idsOf(vs, ve), [...idsOf(ns, vs), ...idsOf(ve, ne)], shownId);
       backend()
-        .setViewport(idsOf(vs, ve), [...idsOf(ns, vs), ...idsOf(ve, ne)])
+        .setViewport(visible, nearby)
         .catch(() => {});
     }, VIEWPORT_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [scrollTop, height, layout, results, version]);
+  }, [scrollTop, height, layout, results, version, shownId]);
 
   // Keyboard focus -> scroll into view.
   const revealTick = useSelection((s) => s.revealTick);

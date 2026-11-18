@@ -11,7 +11,10 @@
 //! Errors are `{kind, message}` JSON with a status per kind (400 invalid, 403 denied, 404
 //! not_found, 409 stale, 415 a POST without `Content-Type: application/json`, 501 unsupported, 503 no_catalog/unavailable, 500 otherwise). A request
 //! whose `Host` is not this loopback address (DNS rebinding) or whose `Origin` is not the allowed
-//! one gets 403 before anything else runs.
+//! one gets 403 before anything else runs, and so does (WP-65 L4) a browser request marked
+//! `Sec-Fetch-Site: cross-site` without the allowed `Origin` (a foreign page's `<img>` or
+//! `<audio>`), and any `/api/*` request without the allowed `Origin` (the UI's `fetch` always
+//! sends it: the dev page and the bridge are different origins). `/pack` forwards `Range`.
 
 use std::io::{Cursor, Read};
 use std::net::{IpAddr, SocketAddr};
@@ -249,13 +252,16 @@ fn proto_request(
     method: &tiny_http::Method,
     host: &str,
     rest: &str,
+    range: Option<&str>,
 ) -> Option<http::Request<Vec<u8>>> {
     let m = http::Method::from_bytes(method.as_str().as_bytes()).ok()?;
-    http::Request::builder()
+    let mut b = http::Request::builder()
         .method(m)
-        .uri(format!("http://{host}/{rest}"))
-        .body(Vec::new())
-        .ok()
+        .uri(format!("http://{host}/{rest}"));
+    if let Some(r) = range {
+        b = b.header(http::header::RANGE, r);
+    }
+    b.body(Vec::new()).ok()
 }
 
 fn handle(ctx: &Ctx, mut rq: tiny_http::Request) {
@@ -280,6 +286,27 @@ fn handle(ctx: &Ctx, mut rq: tiny_http::Request) {
         Some((p, q)) => (p.to_owned(), Some(q.to_owned())),
         None => (url.clone(), None),
     };
+    // Past the check above, an `Origin` header is the allowed one.
+    let cross_site =
+        header(&rq, "Sec-Fetch-Site").is_some_and(|v| v.trim().eq_ignore_ascii_case("cross-site"));
+    if cross_site && origin.is_none() {
+        return send(
+            rq,
+            simple(403, "text/plain", b"cross-site request refused".to_vec()),
+            None,
+        );
+    }
+    if path.starts_with("/api/") && origin.is_none() {
+        return send(
+            rq,
+            simple(
+                403,
+                "text/plain",
+                b"/api needs the Origin header of the allowed page".to_vec(),
+            ),
+            None,
+        );
+    }
 
     if method == tiny_http::Method::Options {
         let mut r = simple(204, "text/plain", Vec::new());
@@ -390,7 +417,8 @@ fn handle(ctx: &Ctx, mut rq: tiny_http::Request) {
             Some(q) => format!("{rest}?{q}"),
             None => rest.to_owned(),
         };
-        let resp = match proto_request(&method, "pack.localhost", &full) {
+        let range = header(&rq, "Range");
+        let resp = match proto_request(&method, "pack.localhost", &full, range.as_deref()) {
             Some(req) => crate::protocol::serve_pack(&ctx.core, &ctx.opts.allow_origin, req),
             None => simple(400, "text/plain", b"bad request".to_vec()),
         };
@@ -402,7 +430,7 @@ fn handle(ctx: &Ctx, mut rq: tiny_http::Request) {
             Some(q) => format!("{rest}?{q}"),
             None => rest.to_owned(),
         };
-        let Some(req) = proto_request(&method, "thumb.localhost", &full) else {
+        let Some(req) = proto_request(&method, "thumb.localhost", &full, None) else {
             return send(rq, simple(400, "text/plain", b"bad request".to_vec()), cors);
         };
         let cors = cors.map(str::to_owned);

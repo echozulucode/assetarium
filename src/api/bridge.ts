@@ -5,7 +5,21 @@ import { BackendFault, normalizeError } from "./errors";
 import { thumbPath } from "./tauri";
 import type { AppEvent, AppState, AssetView, CardsResponse, ClipSource, FacetCounts, FolderListing, JobStatus, KitsResponse, ProjectDto, SearchRows, Settings, SyncResult, TagResult, TaxonomyResponse } from "./types";
 
-const BASE = (import.meta.env.VITE_BRIDGE_URL as string | undefined) ?? "http://127.0.0.1:1430";
+/** The bridge URL on the page's own loopback name. `localhost` and `127.0.0.1` are different
+ *  sites, and the bridge refuses a cross-site request that carries no Origin, such as the grid's
+ *  <img> thumbnails (WP-65 L4); the bridge accepts both names in `Host`. */
+export function bridgeBase(configured: string, pageHost: string | undefined): string {
+  try {
+    const u = new URL(configured);
+    const loopback = (h: string) => h === "localhost" || h === "127.0.0.1";
+    if (pageHost && loopback(pageHost) && loopback(u.hostname)) u.hostname = pageHost;
+    return u.href.replace(/\/$/, "");
+  } catch {
+    return configured;
+  }
+}
+
+const BASE = bridgeBase((import.meta.env.VITE_BRIDGE_URL as string | undefined) ?? "http://127.0.0.1:1430", typeof location === "undefined" ? undefined : location.hostname);
 
 async function failure(res: Response): Promise<BackendFault> {
   try {

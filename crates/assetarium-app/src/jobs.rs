@@ -112,6 +112,14 @@ impl Jobs {
         JOB_NAMES.iter().map(|j| s[j].status.clone()).collect()
     }
 
+    /// A job is running (the background refresher slows down then, WP-65 H1).
+    pub fn any_running(&self) -> bool {
+        self.slots
+            .lock()
+            .values()
+            .any(|s| s.status.state == "running")
+    }
+
     pub fn get(&self, job: &str) -> Result<JobStatus, AppError> {
         let j = job_name(job)?;
         Ok(self.slots.lock()[j].status.clone())

@@ -3,7 +3,10 @@
 ;
 ; * An MCP client (Claude Desktop, Claude Code, VS Code…) may be running assetarium-cli.exe,
 ;   and Windows can't replace or delete a running executable, so the hooks end those
-;   processes first. Clients restart MCP servers on demand.
+;   processes first. Clients restart MCP servers on demand. Only processes whose image is
+;   under $INSTDIR are ended: a dev build or a job of a CLI elsewhere keeps running. The
+;   folder reaches PowerShell through an environment variable, so no quote in it can break
+;   the command.
 ; * The install folder is added to the user's PATH so `assetarium-cli` works in terminals,
 ;   and removed again on uninstall (see assetarium-path.ps1). If that fails (e.g. a
 ;   PowerShell execution policy set by Group Policy), the install still succeeds and the
@@ -13,7 +16,8 @@
 
 !macro ASSETARIUM_STOP_CLI
   Push $0
-  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /T /IM assetarium-cli.exe'
+  System::Call 'Kernel32::SetEnvironmentVariable(t "ASSETARIUM_INSTDIR", t "$INSTDIR")'
+  nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$d = [IO.Path]::GetFullPath($$env:ASSETARIUM_INSTDIR).TrimEnd([char]92) + [char]92; Get-Process -Name assetarium-cli -ErrorAction SilentlyContinue | Where-Object { $$_.Path -and $$_.Path.StartsWith($$d, [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue"`
   Pop $0
   ; The image file can stay locked for a moment after the process ends.
   Sleep 500
