@@ -225,9 +225,11 @@ pub fn analyze_image(
                 name,
             };
             f.grid = crate::sheet::detect_grid(&rgba, w, h, &hints);
-            if let Some(g) = &f.grid {
+            // The index sees a grid only at confidence >= 0.9 (WP-44's sheet rule); weaker
+            // grids stay in `facts.grid` with their `confidence`.
+            if let Some(g) = f.grid.as_ref().filter(|g| g.confidence >= 0.9) {
                 index.cells = Some(g.cols.saturating_mul(g.rows));
-                if g.confidence >= 0.9 && g.tile_w == g.tile_h {
+                if g.tile_w == g.tile_h {
                     index.tile_size = Some(g.tile_w);
                 }
             }
