@@ -1,0 +1,81 @@
+// Real backend: Tauri IPC commands + events + custom URI protocols (`thumb`, `pack`).
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { decodeRows, type Backend, type Unlisten } from "./backend";
+import { normalizeError } from "./errors";
+import type { AppEvent, AppState, AssetCard, AssetView, CardsResponse, ClipSource, FacetCounts, FolderListing, JobStatus, KitsResponse, PackFile, ProjectDto, RelatedResponse, SearchQuery, SearchRows, Settings, SyncResult, TagResult, TaxonomyResponse } from "./types";
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw normalizeError(e);
+  }
+}
+
+function isWindows(): boolean {
+  return typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+}
+
+/** Custom protocol URL: `http://{scheme}.localhost/...` on Windows (WebView2), `{scheme}://localhost/...` elsewhere. */
+export function protocolUrl(scheme: "thumb" | "pack", path: string, windows = isWindows()): string {
+  return windows ? `http://${scheme}.localhost/${path}` : `${scheme}://localhost/${path}`;
+}
+
+/** Normalize what `invoke` hands back for a binary reply into an ArrayBuffer. */
+export function toArrayBuffer(raw: unknown): ArrayBuffer {
+  if (raw instanceof ArrayBuffer) return raw;
+  if (ArrayBuffer.isView(raw)) {
+    const v = raw as ArrayBufferView;
+    return v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) as ArrayBuffer;
+  }
+  if (Array.isArray(raw)) return Uint8Array.from(raw as number[]).buffer;
+  throw normalizeError({ kind: "error", message: "unexpected search reply" });
+}
+
+export function thumbPath(card: { id: string; thumbVersion: string }, size: number): string {
+  return `${card.id}/${size}?v=${encodeURIComponent(card.thumbVersion)}`;
+}
+
+export function createTauriBackend(): Backend {
+  return {
+    kind: "tauri",
+
+    getAppState: () => call<AppState>("get_app_state"),
+    setCatalog: (dir) => call<AppState>("set_catalog", { dir }),
+    pickCatalog: () => call<AppState | null>("pick_catalog"),
+    updateSettings: (patch: Partial<Settings>) => call<Settings>("update_settings", { patch }),
+
+    search: async (q: SearchQuery): Promise<SearchRows> => decodeRows(toArrayBuffer(await call<unknown>("search", { q }))),
+    facetCounts: (q) => call<FacetCounts>("facet_counts", { q }),
+    getCards: (generation, rows, query) => call<CardsResponse>("get_cards", { generation, rows, query: query && query.trim() ? query : null }),
+    getAssetView: (id) => call<AssetView>("get_asset_view", { id }),
+    listRelated: (id, mode, limit) => call<RelatedResponse>("list_related", { id, mode, limit: limit ?? null }),
+    compatibleClips: (id) => call<ClipSource[]>("compatible_clips", { id }),
+    listTaxonomy: () => call<TaxonomyResponse>("list_taxonomy"),
+    listKits: (pack) => call<KitsResponse>("list_kits", { pack: pack ?? null }),
+    listFolders: (pack, folder) => call<FolderListing>("list_folders", { pack, folder: folder ?? null }),
+    setViewport: (visible, nearby) => call<void>("set_viewport", { visible, nearby }),
+
+    thumbnailUrl: (card: Pick<AssetCard, "id" | "thumbVersion">, size: number) => protocolUrl("thumb", thumbPath(card, size)),
+    packUrl: (file: PackFile) => protocolUrl("pack", file.packPath),
+
+    copyPaths: (ids, format) => call<string>("copy_paths", { ids, format: format ?? null }),
+    startDrag: (ids, format) => call<void>("start_drag", { ids, format: format ?? null }),
+    reveal: (id, format) => call<void>("reveal", { id, format: format ?? null }),
+    listProjects: () => call<ProjectDto[]>("list_projects"),
+    importIntoProject: (project, items) => call<SyncResult>("import_into_project", { project, items }),
+    tagAssets: (req) => call<TagResult>("tag_assets", { req }),
+    startJob: (job) => call<JobStatus>("start_job", { job }),
+    cancelJob: (job) => call<JobStatus>("cancel_job", { job }),
+
+    async onEvent(cb: (e: AppEvent) => void): Promise<Unlisten> {
+      const a = await listen<AppEvent>("catalog-changed", (e) => cb(e.payload));
+      const b = await listen<AppEvent>("job-progress", (e) => cb(e.payload));
+      return () => {
+        a();
+        b();
+      };
+    },
+  };
+}

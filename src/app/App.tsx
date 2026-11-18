@@ -1,0 +1,103 @@
+import { useEffect } from "react";
+import { AssetContextMenu } from "../components/AssetContextMenu";
+import { AssetGrid } from "../components/AssetGrid";
+import { DetailPanel } from "../components/DetailPanel";
+import { EmptyCatalog, NoResults, Searching, SetupScreen } from "../components/EmptyState";
+import { FacetsPanel } from "../components/FacetsPanel";
+import { FilterChips } from "../components/FilterChips";
+import { MultiSelectionToolbar } from "../components/MultiSelectionToolbar";
+import { StatusBar } from "../components/StatusBar";
+import { Toasts } from "../components/Toasts";
+import { TopBar } from "../components/TopBar";
+import { useApp } from "../stores/appStore";
+import { useDetail } from "../stores/detailStore";
+import { useSearch } from "../stores/searchStore";
+import { useSelection } from "../stores/selectionStore";
+import { useUi } from "../stores/uiStore";
+import { backend } from "./backendRef";
+
+export function App() {
+  const ready = useApp((s) => s.ready);
+  const catalogPath = useApp((s) => s.state?.catalog?.path ?? null);
+
+  // Bootstrap + backend events (catalog moved, job progress).
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let cancelled = false;
+    void backend()
+      .onEvent((e) => {
+        useApp.getState().onEvent(e);
+        if (e.type === "catalog-changed") useSearch.getState().refresh();
+      })
+      .then((u) => (cancelled ? u() : (off = u)));
+    void useApp.getState().init();
+    return () => {
+      cancelled = true;
+      off?.();
+    };
+  }, []);
+
+  // A catalog was opened (or the app started with one): start from a clean slate and search.
+  useEffect(() => {
+    if (!ready) return;
+    useSelection.getState().reset();
+    useDetail.getState().reset();
+    useSearch.getState().reset();
+    if (catalogPath !== null) void useSearch.getState().runNow();
+  }, [ready, catalogPath]);
+
+  // Ctrl+B toggles the filters panel.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        const ui = useUi.getState();
+        ui.setFacetsOpen(!ui.facetsOpen);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div className="flex h-full flex-col bg-bg text-fg">
+      <TopBar />
+      <main className="relative flex min-h-0 flex-1">{ready && <Main />}</main>
+      <StatusBar />
+      <AssetContextMenu />
+      <Toasts />
+    </div>
+  );
+}
+
+function Main() {
+  const catalog = useApp((s) => s.state?.catalog ?? null);
+  const facetsOpen = useUi((s) => s.facetsOpen);
+  if (!catalog) return <SetupScreen />;
+  return (
+    <>
+      {facetsOpen && <FacetsPanel />}
+      <section className="relative flex min-w-0 flex-1 flex-col">
+        <FilterChips />
+        <div className="relative min-h-0 flex-1">
+          <Center path={catalog.path} total={catalog.assets} />
+        </div>
+      </section>
+      <DetailPanel />
+    </>
+  );
+}
+
+function Center({ path, total }: { path: string; total: number }) {
+  const loaded = useSearch((s) => s.loaded);
+  const count = useSearch((s) => s.results.length);
+  if (total === 0) return <EmptyCatalog path={path} />;
+  if (!loaded) return <Searching />;
+  if (count === 0) return <NoResults />;
+  return (
+    <>
+      <AssetGrid />
+      <MultiSelectionToolbar />
+    </>
+  );
+}

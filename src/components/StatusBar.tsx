@@ -1,0 +1,65 @@
+import { Check, LoaderCircle, X } from "lucide-react";
+import type { JobStatus } from "../api/types";
+import { formatCount, plural } from "../lib/format";
+import { useApp } from "../stores/appStore";
+import { useSearch } from "../stores/searchStore";
+import { useSelection } from "../stores/selectionStore";
+
+const JOB_LABEL: Record<JobStatus["job"], string> = { analyze: "Analyzing", thumbs: "Rendering thumbnails" };
+
+export function StatusBar() {
+  const catalog = useApp((s) => s.state?.catalog);
+  const kind = useApp((s) => s.state?.platform);
+  const jobs = useApp((s) => s.jobs);
+  const results = useSearch((s) => s.results.length);
+  const hasFilter = useSearch((s) => s.resultsQuery.trim().length > 0 || Object.keys(s.filters).length > 0);
+  const ms = useSearch((s) => s.lastMs);
+  const selected = useSelection((s) => s.selected.size);
+
+  if (!catalog) return <footer className="h-7 shrink-0 border-t border-line bg-surface" />;
+  const running = jobs.filter((j) => j.state === "running");
+  const failed = jobs.find((j) => j.state === "failed");
+
+  return (
+    <footer className="grid h-7 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-t border-line bg-surface px-3 text-[12px] text-fg-muted tnum">
+      <div className="flex min-w-0 items-center gap-2">
+        {hasFilter ? (
+          <span className="truncate">
+            <span className="text-fg">{plural(results, "asset")}</span>
+            <span className="text-fg-subtle"> of {formatCount(catalog.assets)}</span>
+            {ms !== null && <span className="text-fg-subtle"> in {ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms</span>}
+          </span>
+        ) : (
+          <span className="truncate">{plural(catalog.assets, "asset")} in {plural(catalog.packs.length, "pack")}</span>
+        )}
+      </div>
+      <div className="flex items-center justify-center gap-3" role="status" aria-live="polite">
+        {running.length === 0 ? (
+          <span className="flex items-center gap-1.5 text-fg-subtle">
+            {failed ? <span className="text-danger">{failed.message ?? `${failed.job} failed`}</span> : <><Check size={13} strokeWidth={2.4} className="text-success" /> Ready</>}
+          </span>
+        ) : (
+          running.map((j) => (
+            <span key={j.job} className="flex items-center gap-1.5" data-job={j.job}>
+              <LoaderCircle size={12} className="spin text-accent" />
+              {JOB_LABEL[j.job]}
+              {j.pack ? <span className="text-fg-subtle">{j.pack}</span> : null}
+              <span>{formatCount(j.done)} / {formatCount(j.total)}</span>
+              <span className="h-1 w-20 overflow-hidden rounded-full bg-tile">
+                <span className="block h-full rounded-full bg-accent transition-[width] duration-200" style={{ width: `${j.total > 0 ? Math.round((j.done / j.total) * 100) : 0}%` }} />
+              </span>
+              <button type="button" aria-label={`Cancel ${j.job}`} title="Cancel" onClick={() => void useApp.getState().cancelJob(j.job)} className="focus-ring flex h-4 w-4 items-center justify-center rounded-full text-fg-subtle hover:text-fg">
+                <X size={11} />
+              </button>
+            </span>
+          ))
+        )}
+      </div>
+      <div className="flex items-center justify-end gap-3">
+        {selected > 0 && <span className="text-fg">{formatCount(selected)} selected</span>}
+        {(kind === "mock" || kind === "bridge") && <span className="rounded-[4px] border border-line px-1.5 text-[10.5px] tracking-wide text-fg-subtle uppercase">{kind} data</span>}
+        <span className="text-fg-subtle">gen {catalog.generation}</span>
+      </div>
+    </footer>
+  );
+}
