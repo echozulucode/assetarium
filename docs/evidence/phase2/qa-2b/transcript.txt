@@ -1,0 +1,79 @@
+# QA-2b transcript (condensed by the verifier). Binary: $HOME/qa4/assetarium-cli (a9c7989). Projects under $HOME/qa4/<name>.
+# The full per-command log is at $HOME/qa4/transcript.txt on the VM (about 88 KB; not relayed). Prompts shown as "$".
+# Every project below is a git clone of the demo (committed baseline) unless noted; "ci" = git check-ignore on every file under assets/.
+
+## 2 regression (fresh clone of godot-demo, p: clone2)
+$ sync                       -> 22 files written, same set as demo; diff -r demo/assets clone2/assets: identical; assets.lock identical
+$ sync --check               -> ok [exit 0];  sync --check --files -> ok [exit 0]
+$ git status --porcelain -uall -> " M .gitignore" only (block gained /.assetarium/ and .*.assetarium-*.tmp lines vs QA-2 binary); ci: 22 files, 0 not ignored
+MCP tools/list --allow-import: find_related get_asset import_assets list_folders list_kits list_packs list_taxonomy resolve_asset_files search_assets (9); without: same minus import_assets (8); client aborts on non-JSON stdout: none, stderr lines 0
+annotations: import_assets readOnlyHint false, destructiveHint true, idempotentHint false; the other 8 readOnly true, idempotent true
+
+## 3a remove dest entry (rug, dest=assets/rugs)
+ with rug_rectangle_A.gltf hand-edited:  sync -> removed texture+bin, "kept assets/rugs/rug_rectangle_A.gltf (edited since sync wrote it; left in place)"; git status: M .gitignore, M assets.lock, M assets.toml; ci 20/0 bad; block has /assets/rugs/rug_rectangle_A.gltf; sync --check ok
+ pristine: sync -> removed all 3, dir gone; git status clean of assets; ci 19/0 bad
+
+## 3b re-import with a different dest (QA-2 repro)
+$ import ast_dsnm8xy0 --dest 'assets/ #lead' -> wrote 3 files; ci 25/0
+$ import ast_dsnm8xy0 --dest assets/other     -> wrote 3 files; kept 'assets/ #lead/*' "(no longer in the lock; an import never deletes, run `sync` to remove it)"
+  git status: M .gitignore, M assets.lock, M assets.toml only; ci 28/0 bad; block has /assets/ \#lead/... and /assets/other/...; sync --check ok
+$ sync (after import)  -> prints nothing, exit 0; the 3 old files are STILL on disk (N1). sync --update: same. They stay ignored. After I rm -rf the orphan dir by hand and run sync, their ignore lines drop.
+ by hand (edit dest in assets.toml, then sync): old copies removed, new written (H1 moved dest); with one old file hand-edited: it is kept and still ignored (ci 23/0)
+
+## 3c rename vendor_dir assets/vendor -> assets/third_party, sync
+ wrote 19 files under third_party, removed 19 under vendor; git status: M .gitignore, M assets.lock, M assets.toml; block has /assets/third_party/; ci 22/0; sync --check ok
+
+## 3d remove last asset
+ all but the rug removed -> 3 files remain, status clean of assets
+ last (rug) removed with one edited file -> removed 2, kept the edited .bin; block still has /assets/vendor/ and the kept file; ci 1/0
+ last asset removed, all pristine -> every file removed, assets/ gone, block KEPT with /assets/vendor/ /.assetarium/ tmp pattern; sync --check ok
+
+## 3e sync --check against a damaged .gitignore (project p3e)
+ removed /assets/vendor/ -> "gitignore mismatch (run `sync`)" exit 4; removed a dest line -> exit 4; removed /.assetarium/ -> exit 4;
+ changed /assets/vendor/ to /assets/vendor -> exit 4; deleted .gitignore -> "gitignore missing" exit 4
+ appended "!/assets/rugs/rug_rectangle_A.bin" AFTER the block -> sync --check "ok" exit 0, but git check-ignore exits 1 and git status shows "?? assets/rugs/rug_rectangle_A.bin" (N3)
+
+## 4 H1
+ removed chair entry: chair.bin/.gltf removed, shared dungeon_texture.png kept (other assets use it); sync --check --files ok
+ two assets in dest assets/crates sharing the texture: removing one removes only its files; removing the other removes the texture and the dir
+ non-lock file assets/rugs/mine.txt in a removed dest: kept (shows as ?? assets/rugs/mine.txt)
+
+## 5 H2
+5a clean clone, lock hash of wall_doorway.gltf made wrong: sync exit 4 "lock out of date ... run `assetarium-cli sync --update`; this run had written: <20 paths>; rolled back (removed): <same 20 paths>"; 0 files on disk afterwards; no *.tmp
+5c 3 files deleted (barrel_large.*, wall_doorway.gltf) + wrong lock hash on wall_doorway.gltf: exit 4; error lists barrel_large.bin/.gltf as written and rolled back; barrel files absent; the other 19 files byte-identical (sha256 diff empty)
+5d dest dir chmod 555 (uid 1019): exit 1 "Permission denied (os error 13); this run had written: assets/rugs/rug_rectangle_A.bin; rolled back (removed): assets/rugs/rug_rectangle_A.bin"
+5e new project, import into a read-only dest: exit 1 "Permission denied (os error 13)" (no path named); assets.toml has no [[asset]]; no lock; .gitignore block present with the 3 would-be lines; next sync after chmod: ok
+5g sync --update with two new entries, the second unwritable: exit 1 with written+rolled back lists for assets/aaa/*; assets/aaa/ left as an empty dir; lock unchanged; after chmod, plain sync wrote 6 files, exit 0; sync --check --files ok
+(5f: sync --update with a roots file lacking furniture exited 0 with nothing to do; not a valid failure test; ignore)
+
+## 6 concurrency
+ 3 x "import <id> -q &" + wait, 4 rounds on fresh clones: all exit 0 each round, 13 entries in assets.toml and 13 in assets.lock, sync --check --files ok every round
+ 2 x "sync -q &" + wait on a project with no assets dir: both exit 0, 19 files, ok
+ lock held externally with flock(2) for 25 s: import exit 5 after ~10 s: "error: denied: catalog is locked by another writer" (wording says catalog, not project)
+ lock held with fcntl.lockf (POSIX lock): import not blocked (exit 0 after 0 s)
+
+## 7 MCP import_assets, overwrite scope
+ chair + rug files hand-edited, barrel entry removed from assets.toml (not synced); import_assets {crate, overwrite:true}:
+   isError true "conflict: dest_exists: assets/rugs/rug_rectangle_A.gltf exists with different content that Assetarium did not write; move it away or pass overwrite" (overwrite WAS passed)
+   chair/rug unchanged, barrel files still on disk, crate not recorded (assets.toml has 0 crate entries)
+ project where the crate (requested) and chair (not requested) are edited, overwrite:true: isError true naming chair; chair edit intact; crate edit also left in place (call aborted)
+ only the crate edited, overwrite:true: isError false, written crate_large.gltf, restored; sync --check --files ok
+
+## 8 D2
+ chair.gltf edited; barrel_large.*, wall.bin, rug bin deleted; sync: exit 5 "dest_exists: 1 exist(s) ... assets/vendor/kaykit-dungeon/Assets/gltf/chair.gltf. Everything else was restored (4 file(s) written). Move the file(s) away, or run `assetarium-cli import <id> --overwrite` to replace them"; chair edit kept; 4 files back; sync --check --files exit 4 "modified ..."
+ import ast_8kf5tyce --overwrite: wrote chair.gltf (edit gone); sync and sync --check --files ok; sync --overwrite also works
+
+## 9
+ relative project "p8", "./p8", "../qa4/p8", "~/qa4/p8": all isError true "invalid: project must be an absolute path, got ..."
+ --allow-import <catalog> / <catalog>/../ variants / symlink to catalog: exit 2 "is inside the catalog folder"; <pack root> and <pack>/Assets: exit 2 "is inside a pack folder"; nonexistent: exit 2
+ --allow-import <parent of the pack roots>: accepted (server starts); import_assets with project = pack root or catalog gives "not found: no assets.toml in ..." and writes nothing
+ search_assets limit 0: returned 1, warnings ["limit 0 clamped to 1"], total 12; limit 101: 12 returned + "limit 101 clamped to 100"
+ >200-char path (dest of 204 chars): import --json has warnings ["3 file(s) have paths over 200 characters ..."]; CLI text mode prints no warning (N4)
+
+## 10 break attempts (new project p10; all import --dest; sync --check ok at the end; ci 33 files / 0 not ignored; git status: only the 4 project files untracked)
+ 'assets/sp ace' ok; 'assets/!bang' ok (escaped \!); 'assets/[x]' ok (escaped); 'assets/#hash' ok (escaped); 'assets/café' ok; 'assets/trail ' stored/written as assets/trail
+ 'assets/[br]*?' exit 5 Reserved('*'); 'assets/\back' exit 5; 'assets/trailing.' exit 5; 'assets/./dot', 'assets//double', '.', '' exit 5; 'assets/CON' exit 5; 'assets/new<LF>line' exit 5
+ 'assets/Vendor' ok on Linux (explicit dest lines); 'Assets/Vendor' then collides with it: exit 5 dest_collision "same destination with different spelling"; 'assets/vendor' (dest == vendor_dir) after 'assets/Vendor': exit 5 dest_collision; 'ASSETS/VENDOR/x' ok, listed exactly
+ 'assets/vendor/inside' ok (covered by /assets/vendor/); '.GIT/hooks', '.Godot/x' exit 5 denied; nested 'assets/nested/a/b/c', 'assets/nested/a', 'assets/nested' all ok and all ignored
+ dest 'assets' (parent of vendor_dir) ok; dest '.gitattributes' accepted as a directory name (files land in ./.gitattributes/...)
+ dest through a symlink (outside or in-project): exit 5 "passes through a link; assets are never written through links"; nothing written

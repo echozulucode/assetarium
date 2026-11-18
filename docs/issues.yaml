@@ -240,7 +240,7 @@ issues:
       WP-25 ruling: import never deletes, and it rewrites the lock, so a later sync no longer knows the old
       copy came from Assetarium. The file stays ignored (safe) but clutters the project.
     attempts: []
-    resolution: "Candidate for Phase 3: record replaced dests in the lock (or a `sync --prune` that removes ignored, hash-matching files listed in the block) — decide with Eric"
+    resolution: "Candidate for Phase 3: record replaced dests in the lock (or a `sync --prune` that removes ignored, hash-matching files listed in the block) — decide with Eric. QA-2b N1 confirmed it, and the import output wrongly says `sync` will remove the old copy"
     lesson: ""
 
   - id: 19
@@ -252,4 +252,21 @@ issues:
       The 8.3 case only exists on Windows and has no cfg(windows) test.
     attempts: []
     resolution: "Add a cfg(windows) test in the Windows pass (`dir /x` shows whether 8.3 names are on for the volume)"
+    lesson: ""
+
+  - id: 20
+    date: 2026-11-17
+    title: "Phase 2 low findings from QA-2b (N2-N5)"
+    status: open
+    description: |
+      N2: with overwrite, an unrelated hand-edited file still aborts the whole import; the error says "or pass
+      overwrite" without saying overwrite covers only the requested assets.
+      N3: `sync --check` checks the block text only; a user negation after the block un-ignores a file and check
+      still passes (needs a ruling: may check run `git check-ignore` when git is present?).
+      N4: the >200-character path warning is missing in CLI text mode.
+      N5: project-lock refusal wording says "catalog"; a failed first import prints "Permission denied" without a
+      path; a dest folder named `.gitattributes` is accepted; a rolled-back run leaves an empty dest folder;
+      `--allow-import` on an ancestor of pack roots is accepted.
+    attempts: []
+    resolution: "Small surface WP at the start of Phase 3, together with issue 18 (N1)"
     lesson: ""
