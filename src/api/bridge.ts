@@ -1,0 +1,94 @@
+// Dev bridge backend (§19.5.9): the app's commands over HTTP on 127.0.0.1:1430
+// (`POST /api/<name>`, `GET /api/events?after=N`, `GET /thumb/..`, `GET /pack/..`).
+import { decodeRows, type Backend, type Unlisten } from "./backend";
+import { BackendFault, normalizeError } from "./errors";
+import { thumbPath } from "./tauri";
+import type { AppEvent, AppState, AssetView, CardsResponse, ClipSource, FacetCounts, FolderListing, JobStatus, KitsResponse, ProjectDto, SearchRows, Settings, SyncResult, TagResult, TaxonomyResponse } from "./types";
+
+const BASE = (import.meta.env.VITE_BRIDGE_URL as string | undefined) ?? "http://127.0.0.1:1430";
+
+async function failure(res: Response): Promise<BackendFault> {
+  try {
+    return normalizeError(await res.json());
+  } catch {
+    return new BackendFault(res.status === 503 ? "unavailable" : "error", `bridge answered ${res.status}`);
+  }
+}
+
+async function post(cmd: string, args: Record<string, unknown> = {}): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api/${cmd}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
+  } catch {
+    throw new BackendFault("unavailable", `Can't reach the bridge at ${BASE}. Run \`just bridge\` first.`);
+  }
+  if (!res.ok) throw await failure(res);
+  return res;
+}
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const res = await post(cmd, args);
+  const text = await res.text();
+  return (text ? JSON.parse(text) : null) as T;
+}
+
+export function createBridgeBackend(): Backend {
+  return {
+    kind: "bridge",
+
+    getAppState: () => call<AppState>("get_app_state"),
+    setCatalog: (dir) => call<AppState>("set_catalog", { dir }),
+    pickCatalog: async () => {
+      throw new BackendFault("unsupported", "The folder picker is only available in the desktop app. Type the catalog path instead.");
+    },
+    updateSettings: (patch: Partial<Settings>) => call<Settings>("update_settings", { patch }),
+
+    search: async (q): Promise<SearchRows> => decodeRows(await (await post("search", { q })).arrayBuffer()),
+    facetCounts: (q) => call<FacetCounts>("facet_counts", { q }),
+    getCards: (generation, rows, query) => call<CardsResponse>("get_cards", { generation, rows, query: query && query.trim() ? query : null }),
+    getAssetView: (id) => call<AssetView>("get_asset_view", { id }),
+    listRelated: (id, mode, limit) => call("list_related", { id, mode, limit: limit ?? null }),
+    compatibleClips: (id) => call<ClipSource[]>("compatible_clips", { id }),
+    listTaxonomy: () => call<TaxonomyResponse>("list_taxonomy"),
+    listKits: (pack) => call<KitsResponse>("list_kits", { pack: pack ?? null }),
+    listFolders: (pack, folder) => call<FolderListing>("list_folders", { pack, folder: folder ?? null }),
+    setViewport: (visible, nearby) => call<void>("set_viewport", { visible, nearby }),
+
+    thumbnailUrl: (card, size) => `${BASE}/thumb/${thumbPath(card, size)}`,
+    packUrl: (file) => `${BASE}/pack/${file.packPath}`,
+
+    copyPaths: async (ids, format) => (await (await post("copy_paths", { ids, format: format ?? null })).json()) as string,
+    startDrag: async () => {
+      throw new BackendFault("unsupported", "Drag-out is only available in the desktop app.");
+    },
+    reveal: async () => {
+      throw new BackendFault("unsupported", "Show in Explorer is only available in the desktop app.");
+    },
+    listProjects: () => call<ProjectDto[]>("list_projects"),
+    importIntoProject: (project, items) => call<SyncResult>("import_into_project", { project, items }),
+    tagAssets: (req) => call<TagResult>("tag_assets", { req }),
+    startJob: (job) => call<JobStatus>("start_job", { job }),
+    cancelJob: (job) => call<JobStatus>("cancel_job", { job }),
+
+    async onEvent(cb: (e: AppEvent) => void): Promise<Unlisten> {
+      let stop = false;
+      let after = 0;
+      (async () => {
+        while (!stop) {
+          try {
+            const res = await fetch(`${BASE}/api/events?after=${after}`);
+            if (!res.ok) throw new Error(String(res.status));
+            const body = (await res.json()) as { next: number; events: AppEvent[] };
+            after = body.next;
+            for (const e of body.events) cb(e);
+          } catch {
+            await new Promise((r) => setTimeout(r, 2000));
+          }
+        }
+      })();
+      return () => {
+        stop = true;
+      };
+    },
+  };
+}

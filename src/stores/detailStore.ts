@@ -1,0 +1,91 @@
+// The asset shown in the detail panel: `get_asset_view` for the selection's primary asset, with
+// a small LRU so moving the cursor back and forth does not re-fetch.
+import { create } from "zustand";
+import type { AssetId, AssetView, RelatedResponse } from "../api/types";
+import { errorMessage } from "../api/errors";
+import { backend } from "../app/backendRef";
+
+interface DetailStore {
+  id: AssetId | null;
+  view: AssetView | null;
+  loading: boolean;
+  error: string | null;
+  related: RelatedResponse | null;
+  relatedMode: RelatedResponse["mode"];
+  relatedLoading: boolean;
+
+  show(id: AssetId | null): void;
+  setRelatedMode(mode: RelatedResponse["mode"]): void;
+  reset(): void;
+}
+
+const LRU = 24;
+const cache = new Map<AssetId, AssetView>();
+let seq = 0;
+let relSeq = 0;
+
+export const useDetail = create<DetailStore>((set, get) => ({
+  id: null,
+  view: null,
+  loading: false,
+  error: null,
+  related: null,
+  relatedMode: "family",
+  relatedLoading: false,
+
+  show(id) {
+    if (id === get().id && (get().view || get().loading)) return;
+    const my = ++seq;
+    if (id === null) {
+      set({ id: null, view: null, loading: false, error: null, related: null });
+      return;
+    }
+    const hit = cache.get(id);
+    if (hit) {
+      cache.delete(id);
+      cache.set(id, hit);
+      set({ id, view: hit, loading: false, error: null });
+      void loadRelated(id, get().relatedMode);
+      return;
+    }
+    // Keep the previous view on screen until the new one arrives (no flicker while arrowing).
+    set({ id, loading: true, error: null });
+    backend()
+      .getAssetView(id)
+      .then((view) => {
+        if (my !== seq) return;
+        cache.set(id, view);
+        if (cache.size > LRU) cache.delete(cache.keys().next().value!);
+        set({ view, loading: false });
+        void loadRelated(id, get().relatedMode);
+      })
+      .catch((e) => {
+        if (my !== seq) return;
+        set({ view: null, loading: false, error: errorMessage(e) });
+      });
+  },
+
+  setRelatedMode(mode) {
+    set({ relatedMode: mode });
+    const id = get().id;
+    if (id) void loadRelated(id, mode);
+  },
+
+  reset() {
+    seq++;
+    relSeq++;
+    cache.clear();
+    set({ id: null, view: null, loading: false, error: null, related: null });
+  },
+}));
+
+async function loadRelated(id: AssetId, mode: RelatedResponse["mode"]): Promise<void> {
+  const my = ++relSeq;
+  useDetail.setState({ relatedLoading: true });
+  try {
+    const related = await backend().listRelated(id, mode, 12);
+    if (my === relSeq) useDetail.setState({ related, relatedLoading: false });
+  } catch {
+    if (my === relSeq) useDetail.setState({ related: null, relatedLoading: false });
+  }
+}
