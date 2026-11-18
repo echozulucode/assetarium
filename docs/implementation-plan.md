@@ -1502,3 +1502,16 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 19.4 | Public additions accepted: `tagfile::{TAGS_FORMAT, Dropped, drop_out_of_taxonomy}`, `KitMember.{tile, note}`, `Engine::tokens()` | WP-51 |
 | 19.4.10 | Rule-pack engine conventions: regex-keyed maps match first in sorted key order; `folder_roles`, `mixed_folders`, `ground_folders` are exact lower-case names; rules emit no `rigged`/`animated`/`style`/`perspective` facets | WP-52, WP-51 |
 | 19.5 | `thumbVersion` = hash of render key and thumbnail bytes; placeholders with a temporary problem are never cacheable; long jobs (`analyze`, `warm`) cancel between 2 s chunks; `compatible_clips` scans rig signatures while `find_related` mode `rig` is unavailable | WP-61 |
+
+### 19.15 WP-45 changes (FE-4 fixes, lead, 2026-11-18)
+
+| § | Change |
+|---|---|
+| 19.3.3 | A companion that cannot be read for a passing reason (missing, locked, offline, changed) means the thumbnail is shown with problem `unavailable:companion` but not stored, and no failure is recorded. `thumbs --force` (`ThumbsRequest.force`) forgets remembered failures and retries them |
+| 19.3.2 | A BMFont `.fnt` thumbnail is keyed `rk:` over the descriptor and its page images. A cached thumbnail that is truncated or does not decode is deleted and drawn again |
+| 19.3.1 | The renderer resolves references with `refs::resolve_target` rules relative to the rendered file and caps fetch calls at 4,096, `mtllib` at 16, material groups at 4,096 and warnings at 32. Glyphs whose pixel box exceeds twice the cell are skipped |
+| 19.3 | Thumbnail decode limit 32 Mpx; decodes above 8 Mpx run one at a time per process; render and read failures are stored and shown as fixed codes (`limit`, `malformed`, `unsupported`, `empty`, `panic`, `io_error`, `refused`, `render_failed`, …) |
+| 19.2.2 | A fetcher serves each file once per run (memoized by resolved key, 64 MiB memo), at most 4,096 calls; no analysis row is written when a companion read failed transiently; a non-regular file is refused before opening |
+| 19.2.3 | Audio decode is capped at `max_audio_seconds` × the declared rate clamped to 8–192 kHz; waveform peaks halve resolution beyond columns × 64 blocks |
+| 19.2.6 | The analysis marker is the row count plus (sum of versions << 40 \| newest `created_at`), so `analyze --force` rewrites reach the index (1 s granularity) |
+| 19.5 | Facet counts for `rigged` and `animated` cover models only |

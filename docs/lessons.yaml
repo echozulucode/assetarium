@@ -174,3 +174,32 @@ lessons:
       Tool annotations are a contract with the agent: an MCP write tool that can overwrite or delete must say
       destructive, and its scope must be limited to what the caller asked for.
     applied: true
+
+  - id: 20
+    date: 2026-11-18
+    source: "phase-4"
+    category: process
+    lesson: |
+      Lesson 15 again: WP-45 added a field to a request struct and WP-61 built that struct; each was green
+      alone, the merge did not compile. Run the full gate on main after every merge, and do it before
+      branching the next wave from that commit.
+    applied: true
+
+  - id: 21
+    date: 2026-11-18
+    source: "phase-4"
+    category: tooling
+    lesson: |
+      Full debug info made each worker's Rust test build 15 GB and filled the container disk twice.
+      `debug = "line-tables-only"` for the workspace and `debug = false` for dependencies keeps backtraces
+      and cuts the build several-fold; set it at scaffold time.
+    applied: true
+
+  - id: 22
+    date: 2026-11-18
+    source: "issue-23"
+    category: architecture
+    lesson: |
+      Every phase of a budgeted command must check the deadline, including "cheap" preparatory passes:
+      a re-stat of 28k files is cheap on a local disk and 150 s on a network mount.
+    applied: false

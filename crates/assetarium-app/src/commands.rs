@@ -1538,6 +1538,7 @@ fn default_runner(core: &AppCore, job: &str, ctx: &JobCtx) -> Result<Option<Stri
                                 sizes: Vec::new(),
                                 budget: Some(JOB_CHUNK),
                                 threads,
+                                force: false,
                             },
                             &progress,
                         )
