@@ -6,11 +6,13 @@ Status: Phases 0-5 done and Phase 6 (desktop app) through its container gate, 20
 
 ## Commands
 
-- `just ci`: the gate (`cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace`). Run it before every hand-back and after every merge.
-- `just test-core`, `just cli <args>`, `just fmt`, `just install-cli`.
+- `just ci`: the full gate on Windows (`cargo fmt --check`, `tsc -b`, `clippy -D warnings`, all Rust and UI tests, including the Tauri crate). Run it before every hand-back and after every merge.
+- Without WebKitGTK (Linux containers): `just ci-core` (Rust minus the Tauri crate) plus `just ci-ui` (TypeScript and vitest).
+- `just dev` (desktop app), `just dev-ui` (UI on mock data), `just bridge` + `just dev-ui-bridge` (UI on a real catalog in a browser), `just build` (unsigned NSIS installer).
+- `just test-core`, `just cli <args>`, `just fmt`, `just install-cli`, `just replay-s1 DIR`, `just replay-s1-core DIR`.
 - `just oracle-kaykit <KayKit v6.1 folder> <okf-kaykit-assets folder>`: Phase 1 acceptance against real files; not in `ci`.
 - Toolchain pinned to 1.97.0 in `rust-toolchain.toml`. Where rustup cannot download (offline sandboxes), set `RUSTUP_TOOLCHAIN=stable` if the installed stable is 1.97.0; never edit the pin to work around it.
-- Only the lead edits `Cargo.toml` files, `crates/*/src/lib.rs`, `crates/assetarium-cli/src/main.rs`, `commands/mod.rs` and the `mod.rs` files that declare submodules (implementation-plan §13). When the workspace exists, `just ci` is the gate and this file gets the real commands.
+- Only the lead edits `Cargo.toml` files, `crates/*/src/lib.rs`, `crates/assetarium-cli/src/main.rs`, `commands/mod.rs` and the `mod.rs` files that declare submodules (implementation-plan §13).
 
 ## Decided
 
