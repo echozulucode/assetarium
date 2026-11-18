@@ -305,3 +305,16 @@ issues:
         outcome: "§18.10 numbers exactly"
     resolution: "Use the listing route; ask Eric whether the folder is mislabelled or a copy he wants removed (never touched by Assetarium)"
     lesson: ""
+
+  - id: 23
+    date: 2026-11-18
+    title: "Resumed hashing re-stats the whole saved walk before checking the deadline (VM route unusable on a slow mount)"
+    status: open
+    description: |
+      QA-3b D10. After WP-33 H1, a resumed `pack update`/`pack add --from` re-stats every saved walk entry
+      (twice) before the deadline is checked; at about 340 stats/s on the VM mount, a 28k-file walk takes
+      about 150 s per round, so each round hashes one 256-file block. `--budget-secs 10` never returned
+      within 180 s. Native Windows disks are far faster, but §18.6 promises bounded rounds.
+    attempts: []
+    resolution: "WP-34: stat once, lazily when a cache line is about to be reused, inside the deadline loop"
+    lesson: ""

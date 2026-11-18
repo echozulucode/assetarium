@@ -1,0 +1,236 @@
+cargo run -q --release -p asset-catalog --example replay_s1 -- "/work/replay-data" 
+v5 listing: 27801 files; references for 9231 contents (0 not in v6.1)
+{
+  "catalog": null,
+  "checks": [
+    {
+      "check": "v5 files",
+      "got": 27801,
+      "ok": true,
+      "want": 27801
+    },
+    {
+      "check": "v5 assets",
+      "got": 5512,
+      "ok": true,
+      "want": 5512
+    },
+    {
+      "check": "v5 refs_missing warnings",
+      "got": 0,
+      "ok": true,
+      "want": 0
+    },
+    {
+      "check": "v5 model assets",
+      "got": 4715,
+      "ok": true,
+      "want": 4715
+    },
+    {
+      "check": "v6.1 listing files",
+      "got": 28220,
+      "ok": true,
+      "want": 28220
+    },
+    {
+      "check": "files unchanged",
+      "got": 25102,
+      "ok": true,
+      "want": 25102
+    },
+    {
+      "check": "files moved_same_key",
+      "got": 2678,
+      "ok": true,
+      "want": 2678
+    },
+    {
+      "check": "files moved_blob_only",
+      "got": 1,
+      "ok": true,
+      "want": 1
+    },
+    {
+      "check": "files changed",
+      "got": 6,
+      "ok": true,
+      "want": 6
+    },
+    {
+      "check": "files new",
+      "got": 423,
+      "ok": true,
+      "want": 423
+    },
+    {
+      "check": "files removed",
+      "got": 14,
+      "ok": true,
+      "want": 14
+    },
+    {
+      "check": "files ignored",
+      "got": 10,
+      "ok": true,
+      "want": 10
+    },
+    {
+      "check": "files unindexable",
+      "got": 0,
+      "ok": true,
+      "want": 0
+    },
+    {
+      "check": "files key_collision",
+      "got": 0,
+      "ok": true,
+      "want": 0
+    },
+    {
+      "check": "files refs_missing",
+      "got": 0,
+      "ok": true,
+      "want": 0
+    },
+    {
+      "check": "assets unchanged",
+      "got": 4854,
+      "ok": true,
+      "want": 4854
+    },
+    {
+      "check": "assets moved",
+      "got": 638,
+      "ok": true,
+      "want": 638
+    },
+    {
+      "check": "assets changed",
+      "got": 6,
+      "ok": true,
+      "want": 6
+    },
+    {
+      "check": "assets new",
+      "got": 168,
+      "ok": true,
+      "want": 168
+    },
+    {
+      "check": "assets tombstoned",
+      "got": 14,
+      "ok": true,
+      "want": 14
+    },
+    {
+      "check": "assets revived",
+      "got": 0,
+      "ok": true,
+      "want": 0
+    },
+    {
+      "check": "sub-pack lines",
+      "got": 23,
+      "ok": true,
+      "want": 23
+    },
+    {
+      "check": "reclassify",
+      "got": 174,
+      "ok": true,
+      "want": 174
+    },
+    {
+      "check": "blocking items",
+      "got": 0,
+      "ok": true,
+      "want": 0
+    },
+    {
+      "check": "refs_missing items",
+      "got": 0,
+      "ok": true,
+      "want": 0
+    },
+    {
+      "check": "applied release",
+      "got": "6.1.0",
+      "ok": true,
+      "want": "6.1.0"
+    },
+    {
+      "check": "apply warnings (index sync)",
+      "got": 0,
+      "ok": true,
+      "want": 0
+    },
+    {
+      "check": "ledger lines",
+      "got": 5680,
+      "ok": true,
+      "want": 5680
+    },
+    {
+      "check": "ledger active",
+      "got": 5666,
+      "ok": true,
+      "want": 5666
+    },
+    {
+      "check": "ledger tombstoned",
+      "got": 14,
+      "ok": true,
+      "want": 14
+    },
+    {
+      "check": "ledger release",
+      "got": "6.1.0",
+      "ok": true,
+      "want": "6.1.0"
+    },
+    {
+      "check": "index release",
+      "got": "6.1.0",
+      "ok": true,
+      "want": "6.1.0"
+    },
+    {
+      "check": "index active assets",
+      "got": 5666,
+      "ok": true,
+      "want": 5666
+    },
+    {
+      "check": "diff assets (new, changed, tombstoned, carried)",
+      "got": [
+        168,
+        6,
+        14,
+        5492
+      ],
+      "ok": true,
+      "want": [
+        168,
+        6,
+        14,
+        5492
+      ]
+    },
+    {
+      "check": "second apply is StaleReport{prev_ledger}",
+      "got": true,
+      "ok": true,
+      "want": true
+    }
+  ],
+  "failed": 0,
+  "ok": true,
+  "timings": {
+    "apply": "1.8s",
+    "diff": "0.3s",
+    "pack_add_listed": "1.8s",
+    "stage_update": "1.4s"
+  }
+}
+EXIT=0
