@@ -2,7 +2,7 @@
 type: plan
 project: "Assetarium"
 status: active
-version: 3
+version: 4
 updated: 2026-11-17
 phases:
   - id: 0
@@ -16,7 +16,7 @@ phases:
     status: complete
   - id: 2
     name: "MCP and project import"
-    status: in_progress
+    status: complete
   - id: 3
     name: "Pack update"
     status: pending
@@ -32,7 +32,7 @@ phases:
   - id: 7
     name: "Release and operations"
     status: pending
-current_phase: 2
+current_phase: 3
 ---
 
 # Assetarium — High-Level Plan
@@ -292,7 +292,7 @@ CLI commands mirror the tools and add the operations agents should not improvise
 | 0. Spikes | S1 identity replay, S2 headless 3D thumbnail, S3 three.js viewer in Tauri, S4 rule coverage, S5 scale | Done 2026-11-17; numbers and decisions in `docs/status.md`. Still owed on Windows: S3 Tauri selftest, S5 `walk` |
 | 0b. Contracts | Core types, manifest and ledger, SQLite schema, search API, CLI and MCP schemas, pack paths, taxonomy v1 | `docs/implementation-plan.md` contract v1 frozen 2026-11-17 after a fresh-eyes review (33 findings, all applied); Eric's approval pending |
 | 1. Core and CLI | Scan, hash, manifests, pack registry, logical grouping, ledger, SQLite, search; `scan`, `search`, `show`, `resolve`, `doctor` | Reproduces the OKF repo's 4,778 logical assets and 18,219 companion links on KayKit. `resolve` still works after the pack folder is moved to another drive Done 2026-11-17: oracle match, moved-root pass, 238 tests (`docs/status.md`) |
-| 2. MCP and project import | Read tools, `resolve_asset_files`, `assets.toml`, `assets.lock`, `sync` | An agent in a Godot test project finds and imports ten assets; no absolute path and no asset binary is committed In progress from 2026-11-17 (WP-21, WP-22, WP-23) |
+| 2. MCP and project import | Read tools, `resolve_asset_files`, `assets.toml`, `assets.lock`, `sync` | An agent in a Godot test project finds and imports ten assets; no absolute path and no asset binary is committed Done 2026-11-17: QA-2 on real KayKit packs, FE-2 review fixed in WP-25, QA-2b re-verified at `a9c7989`, 325 tests (`docs/evidence/phase2/`) |
 | 3. Pack update | `pack update`, `pack diff`, carry-forward, tombstones, impact report | Replay v5 → v6.1 from manifests reproduces S1 exactly (implementation-plan §5.6: unchanged 25,102, moved 2,679, changed 6, new 423, removed 14; 0 old IDs on two paths) and only new or changed payloads are queued |
 | 4. Analyzers and previews | glTF, OBJ, PNG, sheet, audio and font metadata; thumbnails; contact sheets; `preview_assets` | 48-cell sheet in under 2 s warm; pathological dataset passes without a crash |
 | 5. Classification | Taxonomy, rule packs for KayKit, Kenney and LimeZu, `classify`, audit queue, kits migrated from `asset-index/curated` | Rule coverage and model residual measured per pack; audit accuracy recorded |
@@ -344,6 +344,7 @@ Phases 1 to 3 deliver your stated top priority without any UI work. Phase 6 can 
 | 12 | Phase 1 review outcome | Contract v2 (implementation-plan §16): 16 FE-1 findings fixed; sibling companions capped at 64 FBX per folder; refs cache self-heals from roots (lead, 2026-11-17) |
 | 13 | Repository license | Still open; workspace `publish = false` until Eric chooses (contracts open question 16) |
 | 14 | Start Phase 2 | Eric, 2026-11-17 evening: "plan the next work package and assign to the team and begin" while he is away for a day |
+| 15 | Phase 2 review outcome | Contract v3 (implementation-plan §17): `tag_assets` moves to Phase 5; the managed `.gitignore` block is computed from disk plus lock; import never deletes; project lock; rollback on failure (lead, 2026-11-17). Phase 3 waits for Eric |
 
 ## Errors encountered
 
@@ -356,3 +357,5 @@ Phases 1 to 3 deliver your stated top priority without any UI work. Phase 6 can 
 | 2026-11-17 | Container disk filled to 100% by per-worktree build caches during WP-16 | Deleted merged worktrees' target dirs; workers told to rerun; lesson 5 |
 | 2026-11-17 | Delete permission on the repo folder lost after session restarts; git left lock files and a half-applied fast-forward | Re-requested permission, verified stray files against the incoming commit, retried (lesson 4) |
 | 2026-11-17 | Session restarts stopped background agents mid-task twice | Agents resumed from transcripts; worktrees and caches survived |
+| 2026-11-17 | WP-21 and WP-22 merged cleanly but did not compile together (status type, logging signature) | Lead fixed at merge; lesson 15 |
+| 2026-11-17 | The harness refused QA-2's write of its own report file | Lead wrote `report.md` from the verifier's hand-back |

@@ -1,12 +1,14 @@
 ---
 type: status
 updated: 2026-11-17
-current_phase: "2 — MCP and project import (in progress)"
+current_phase: "2 — MCP and project import (complete; Phase 3 waits for Eric)"
 blockers:
+  - "Phase 3 (pack update) starts only with Eric's approval"
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
-  - "Phase 2: WP-23 and WP-22 in parallel, then WP-21; QA-2 and FE-2; stop for Eric"
-  - "Eric on Windows: `just ci`, `pack add` of the whole KayKit v6.1 folder, cold-open re-measure (issue 13), long paths and junctions"
+  - "Eric: approve Phase 3 (WP-31 reconcile and sub-packs, WP-32 update/diff CLI, then QA-3 and FE-3), and the start-of-Phase-3 fix WP for issues 18 and 20"
+  - "Eric: rule on issue 18 (old copies after `import --dest` moves) and issue 20 N3 (may `sync --check` run git?)"
+  - "Eric on Windows: `just ci`; Godot 4 import of a textured .glb with --dest, then `git status` (issue 17); 8.3 short names (issue 19); `pack add` of the whole KayKit folder; cold-open re-measure (issue 13); long paths and junctions"
   - "Eric: pick the repository license (implementation-plan open question 16)"
   - "Eric, on Windows: s5-bench walk on the KayKit folder; S3 tauri-shell selftest"
 ---
@@ -14,6 +16,39 @@ next_actions:
 # Status Log
 
 Newest session first.
+
+## Phase 2 done: MCP and project import (2026-11-17, late evening)
+
+`main` at the docs commit after `a9c7989`, fast-forwarded to your repo through a git bundle; nothing pushed. Eric is away; this is the gate where the session stops.
+
+**Delivered:** WP-23 core read API (lists, related); WP-22 project import and sync (`init`, `import`, `sync`, `sync --check`, `assets.toml`, `assets.lock`, the managed `.gitignore` block, Godot 4 conventions, `datasets/godot-demo/`); WP-21 MCP server (eight read tools over rmcp stdio, list commands, logging; issues 10-12 and 14 closed); WP-24 `import_assets` behind `--allow-import`; WP-25 fixes for the FE-2 review and QA-2 defects.
+
+**Exit evidence (plan §8 Phase 2):**
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| An agent in a Godot test project finds and imports ten assets | A JSON-RPC client acting as the agent searched, inspected and imported ten real KayKit assets (door, torch, table, chair, barrel, chest, banner, bookcase, rug, wall) into the demo: 22 files, all byte-identical to the packs | `docs/evidence/phase2/qa-2/report.md` |
+| No absolute path committed | None in `assets.toml`, `assets.lock` or `.gitignore` | QA-2 check 4 |
+| No asset binary committed | `git check-ignore` matched every copied file; after WP-25 also after removing, moving and renaming (QA-2b check 3) | `qa-2/`, `qa-2b/report.md` |
+| A fresh clone restores the files | `sync` wrote the same 22 files; `sync --check` works with no catalog and no packs | QA-2 check 5, QA-2b check 2 |
+| `just ci` | 325 tests, fmt and clippy clean at `a9c7989` | `qa-2b/just-ci.log` |
+
+**Review:** FE-2 found 1 Critical, 2 High, 5 Medium and 6 Low problems, almost all in project sync. The Critical one (files left on disk dropped out of the ignore block, so a commercial binary could be committed) was also found independently by QA-2 as D1. WP-25 fixed all of them except M5 (Godot behaviour, issue 17) and the Windows-only test of M1 (issue 19). QA-2b re-verified at `a9c7989`: 10 of 10 checks pass, five low or cosmetic findings left for a small WP at the start of Phase 3 (issues 18, 20). Contract v3 (`docs/implementation-plan.md` §17) records every behaviour change.
+
+**Choices made under ambiguity:**
+- `tag_assets` is listed for Phase 2 in contract §10, but it needs the overlay-tag writer, which is Phase 5, and plan §8 does not list it for Phase 2. I moved it to Phase 5 (contract v3).
+- After `import --dest` moves an asset, the old unedited copy stays on disk, ignored, because import never deletes (FE-2 M4). This is safe but leaves clutter; a fix needs your call (issue 18).
+- The log file goes to the platform data folder, as Iconarium does (QA-2 D3).
+- A project synced before WP-25 gets two new lines in its block on the next `sync`; until then `sync --check` reports the block as out of date. Nothing is released, so there is no migration step.
+- Low findings went to Phase 3 rather than another fix round now, since none affects the exit criteria.
+
+**Screenshots:** `p2-mcp.png` (an agent finds, inspects and imports an asset over MCP; tool annotations) and `p2-sync.png` (a fresh clone restores ten assets; git sees no asset file), taken with the `a9c7989` build on the VM.
+
+**Not run (Windows or later phases):** Godot editor import and `.import` sidecars; Windows paths, 8.3 names, junctions; `commit_assets = true`; concurrent MCP calls; pack-side control-file names (no fixture pack).
+
+**Process notes:** WP-21 edited a lead-owned `Cargo.toml` to turn on a feature; accepted as its own commit, and the role rule stands. WP-21 and WP-22 merged without textual conflicts but did not compile together; fixed at merge (lesson 15). The harness refused QA-2's write of its own report; the lead wrote it from the hand-back.
+
+**Proposed next (needs Eric):** Phase 3, pack update, as in contracts §13: WP-31 (`ledger/reconcile`, `subpack`) and WP-32 (`update/*`, `pack update`, `pack diff`, `pack regroup`, `projects`), then QA-3 replaying KayKit v5 → v6.1 against S1's numbers, and FE-3. A small surface WP for issues 18 and 20 runs alongside WP-31.
 
 ## Session: 2026-11-17 (evening) — Eric away for a day; Phase 2 started
 
