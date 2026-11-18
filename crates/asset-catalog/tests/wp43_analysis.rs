@@ -65,7 +65,10 @@ fn analyze_fills_cache_once_per_blob() {
 #[test]
 fn analyze_changed_on_disk() {
     let e = Env::new();
-    e.add_pack("pk", &[("a.png", synth::swatch(1)), ("b.png", synth::swatch(2))]);
+    e.add_pack(
+        "pk",
+        &[("a.png", synth::swatch(1)), ("b.png", synth::swatch(2))],
+    );
     // Same size, different bytes: only the hash can tell.
     let mut edited = synth::swatch(1);
     let last = edited.len() - 1;
@@ -107,7 +110,10 @@ fn analyze_unknown_pack_is_not_found() {
     let e = Env::new();
     e.add_pack("pk", &[("a.png", synth::swatch(1))]);
     let err = analyze(&e.cfg, &req(&["nope"]), &quiet).unwrap_err();
-    assert!(matches!(err, asset_catalog::CatalogError::NotFound(_)), "{err}");
+    assert!(
+        matches!(err, asset_catalog::CatalogError::NotFound(_)),
+        "{err}"
+    );
 }
 
 #[test]
@@ -135,7 +141,11 @@ fn analyze_triggers_index_sync() {
     assert_eq!(rigged(&reader), 0, "no facts before analyze");
     analyze(&e.cfg, &req(&[]), &quiet).unwrap();
     reader.refresh_now().unwrap();
-    assert_eq!(rigged(&reader), 1, "analyze synced the facts into the index");
+    assert_eq!(
+        rigged(&reader),
+        1,
+        "analyze synced the facts into the index"
+    );
 }
 
 #[test]
@@ -153,9 +163,15 @@ fn show_analysis_reads_the_cache_and_marks_missing() {
     let a = asset_analysis(&reader, &id).unwrap();
     assert!(!a.truncated);
     let rep = &a.reps[0];
-    assert_eq!((rep.format.as_str(), rep.analyzer.as_str()), ("glb", "gltf"));
+    assert_eq!(
+        (rep.format.as_str(), rep.analyzer.as_str()),
+        ("glb", "gltf")
+    );
     assert_eq!(rep.status, "ok", "{rep:?}");
-    assert!(rep.facts["index"]["rig"].as_str().unwrap().starts_with("rig:"));
+    assert!(rep.facts["index"]["rig"]
+        .as_str()
+        .unwrap()
+        .starts_with("rig:"));
     assert_eq!(rep.facts["facts"]["triangles"], 12);
     assert_eq!(rep.facts["facts"]["joints"].as_array().unwrap().len(), 3);
 }
@@ -181,11 +197,18 @@ fn analyzer_failures_are_rows_and_do_not_stop_the_run() {
     bad.truncate(40); // a truncated GLB
     e.add_pack(
         "pk",
-        &[("bad.glb", bad), ("good.png", synth::swatch(3)), ("notes.json", b"{\"a\":1}".to_vec())],
+        &[
+            ("bad.glb", bad),
+            ("good.png", synth::swatch(3)),
+            ("notes.json", b"{\"a\":1}".to_vec()),
+        ],
     );
     let r = analyze(&e.cfg, &req(&[]), &quiet).unwrap();
     assert!(r.complete);
     let p = &r.packs[0];
     assert_eq!(p.analyzed, 3, "{p:?}");
-    assert_eq!(p.failed, 2, "truncated GLB and a JSON that is no atlas: {p:?}");
+    assert_eq!(
+        p.failed, 2,
+        "truncated GLB and a JSON that is no atlas: {p:?}"
+    );
 }

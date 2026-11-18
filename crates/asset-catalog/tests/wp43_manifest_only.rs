@@ -19,7 +19,9 @@ static LOCK: Mutex<()> = Mutex::new(());
 fn logged() -> Arc<Mutex<Vec<PathBuf>>> {
     let log: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
     let l = log.clone();
-    set_read_hook(Some(Arc::new(move |p| l.lock().unwrap().push(p.to_path_buf()))));
+    set_read_hook(Some(Arc::new(move |p| {
+        l.lock().unwrap().push(p.to_path_buf())
+    })));
     log
 }
 
@@ -37,7 +39,10 @@ fn req() -> AnalyzeRequest {
 fn analyze_reads_only_manifest_files() {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let e = Env::new();
-    e.add_pack("pk", &[("a.png", synth::swatch(1)), ("b.png", synth::swatch(2))]);
+    e.add_pack(
+        "pk",
+        &[("a.png", synth::swatch(1)), ("b.png", synth::swatch(2))],
+    );
     // Added after `pack add`: not in the manifest.
     e.write("pk", "late.png", &synth::swatch(3));
     e.write("pk", "sub/late2.glb", &synth::model_glb("late", 0));
@@ -48,7 +53,10 @@ fn analyze_reads_only_manifest_files() {
     assert_eq!(r.packs[0].analyzed, 2);
     let read = log.lock().unwrap().clone();
     assert_eq!(read.len(), 2, "{read:?}");
-    assert!(read.iter().all(|p| !p.to_string_lossy().contains("late")), "{read:?}");
+    assert!(
+        read.iter().all(|p| !p.to_string_lossy().contains("late")),
+        "{read:?}"
+    );
 }
 
 #[test]
@@ -96,5 +104,8 @@ fn fetch_refuses_outside_manifest() {
         assert!(!s.contains("outside"), "read {s}");
         assert!(!s.contains("other-pack"), "read {s}");
     }
-    assert!(read.len() >= 3, "the manifest files themselves are read: {read:?}");
+    assert!(
+        read.len() >= 3,
+        "the manifest files themselves are read: {read:?}"
+    );
 }

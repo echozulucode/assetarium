@@ -2,8 +2,6 @@
 //! constants (nothing is copied from the commercial packs). Shared by the catalog and CLI tests.
 #![allow(dead_code)]
 
-use asset_render::Raster;
-
 /// Unit box: 24 vertices (position + normal), 36 u16 indices.
 pub fn cube() -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u16>) {
     let faces: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
@@ -35,7 +33,7 @@ pub fn cube_bin() -> Vec<u8> {
     let mut b: Vec<u8> = pos.iter().flatten().flat_map(|f| f.to_le_bytes()).collect();
     b.extend(nrm.iter().flatten().flat_map(|f| f.to_le_bytes()));
     b.extend(idx.iter().flat_map(|i| i.to_le_bytes()));
-    while b.len() % 4 != 0 {
+    while !b.len().is_multiple_of(4) {
         b.push(0);
     }
     b
@@ -95,7 +93,11 @@ pub fn gltf_json(g: &Gltf) -> String {
         }
         skins = format!(r#","skins":[{{"joints":[{}]}}]"#, ids.join(","));
     }
-    let count = if g.hostile_count { 2_147_483_648u64 } else { 24 };
+    let count = if g.hostile_count {
+        2_147_483_648u64
+    } else {
+        24
+    };
     format!(
         r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[{scene}]}}],"nodes":[{nodes}]{skins},
 "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":1}},"indices":2,"material":0}}]}}],
@@ -109,11 +111,11 @@ pub fn gltf_json(g: &Gltf) -> String {
 
 pub fn glb(json: &str, bin: &[u8]) -> Vec<u8> {
     let mut j = json.as_bytes().to_vec();
-    while j.len() % 4 != 0 {
+    while !j.len().is_multiple_of(4) {
         j.push(b' ');
     }
     let mut b = bin.to_vec();
-    while b.len() % 4 != 0 {
+    while !b.len().is_multiple_of(4) {
         b.push(0);
     }
     let total = 12 + 8 + j.len() + 8 + b.len();
@@ -143,16 +145,61 @@ pub fn model_glb(material: &str, joints: usize) -> Vec<u8> {
     )
 }
 
-/// PNG of `w` x `h`, each pixel from `f(x, y)`.
-pub fn png(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
-    let mut r = Raster::new(w, h);
-    for y in 0..h {
-        for x in 0..w {
-            let o = ((y * w + x) * 4) as usize;
-            r.rgba[o..o + 4].copy_from_slice(&f(x, y));
+fn crc32(data: &[u8]) -> u32 {
+    let mut c = 0xFFFF_FFFFu32;
+    for &b in data {
+        c ^= u32::from(b);
+        for _ in 0..8 {
+            c = if c & 1 != 0 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
         }
     }
-    asset_render::encode::encode_png(&r)
+    !c
+}
+
+fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
+    out.extend((body.len() as u32).to_be_bytes());
+    let mut t = kind.to_vec();
+    t.extend(body);
+    out.extend(&t);
+    out.extend(crc32(&t).to_be_bytes());
+}
+
+/// PNG of `w` x `h` (RGBA, stored deflate blocks), each pixel from `f(x, y)`.
+pub fn png(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
+    let mut raw = Vec::new();
+    for y in 0..h {
+        raw.push(0);
+        for x in 0..w {
+            raw.extend(f(x, y));
+        }
+    }
+    let mut z = vec![0x78, 0x01];
+    let mut chunks = raw.chunks(65535).peekable();
+    while let Some(c) = chunks.next() {
+        z.push(u8::from(chunks.peek().is_none()));
+        z.extend((c.len() as u16).to_le_bytes());
+        z.extend((!(c.len() as u16)).to_le_bytes());
+        z.extend(c);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &v in &raw {
+        a = (a + u32::from(v)) % 65521;
+        b = (b + a) % 65521;
+    }
+    z.extend(((b << 16) | a).to_be_bytes());
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut ihdr = Vec::new();
+    ihdr.extend(w.to_be_bytes());
+    ihdr.extend(h.to_be_bytes());
+    ihdr.extend([8, 6, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IEND", &[]);
+    out
 }
 
 /// A flat-colour PNG; `n` picks the colour so 48 of them are all different files.
@@ -163,7 +210,13 @@ pub fn swatch(n: u32) -> Vec<u8> {
         (n * 53 % 256) as u8,
         255,
     ];
-    png(16, 16, move |x, y| if (x / 4 + y / 4) % 2 == 0 { c } else { [30, 30, 30, 255] })
+    png(16, 16, move |x, y| {
+        if (x / 4 + y / 4) % 2 == 0 {
+            c
+        } else {
+            [30, 30, 30, 255]
+        }
+    })
 }
 
 /// Mono 16-bit PCM WAV, 8 kHz sine.

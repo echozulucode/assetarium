@@ -169,7 +169,9 @@ pub(crate) fn read_entry(
         std::io::ErrorKind::NotFound => ReadFail::Unavailable("file not found".into()),
         _ => ReadFail::Io(err.to_string()),
     })?;
-    let meta = file.metadata().map_err(|err| ReadFail::Io(err.to_string()))?;
+    let meta = file
+        .metadata()
+        .map_err(|err| ReadFail::Io(err.to_string()))?;
     if !meta.is_file() {
         return Err(ReadFail::Io("not a regular file".into()));
     }
@@ -345,13 +347,16 @@ enum ItemResult {
     Changed,
 }
 
+/// Packs with an available root, and the slugs of those without.
+type Selected = (Vec<(String, PackId)>, Vec<String>);
+
 /// Packs to run: the requested ones (every one must exist in the catalog), or all; split into
 /// those whose root is available here and those that are not.
 fn select_packs(
     catalog: &Path,
     roots: &Roots,
     requested: &[String],
-) -> Result<(Vec<(String, PackId)>, Vec<String>), CatalogError> {
+) -> Result<Selected, CatalogError> {
     let all = build::list_pack_slugs(catalog).map_err(map_data)?;
     let wanted: Vec<String> = if requested.is_empty() {
         all
@@ -359,7 +364,9 @@ fn select_packs(
         let mut v: Vec<String> = Vec::new();
         for p in requested {
             if !all.contains(p) {
-                return Err(CatalogError::NotFound(format!("no pack {p} in the catalog")));
+                return Err(CatalogError::NotFound(format!(
+                    "no pack {p} in the catalog"
+                )));
             }
             if !v.contains(p) {
                 v.push(p.clone());
@@ -388,8 +395,7 @@ fn plan_pack(
     force: bool,
 ) -> Result<Option<PackPlan>, CatalogError> {
     let dir = build::packs_dir(catalog).join(slug);
-    let Some((version, _seq)) = committed_release(&dir.join(LEDGER_NAME)).map_err(map_data)?
-    else {
+    let Some((version, _seq)) = committed_release(&dir.join(LEDGER_NAME)).map_err(map_data)? else {
         return Ok(None);
     };
     let manifest = Manifest::read(&manifest_path(&dir, &version)).map_err(map_data)?;
@@ -781,7 +787,13 @@ pub fn asset_analysis(reader: &CatalogReader, id: &str) -> Result<AssetAnalysis,
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
         if let Some((analyzer, version)) = analyzer_for(&ext) {
-            wanted.push((r.format.clone(), r.rel.clone(), analyzer, version, r.hash.clone()));
+            wanted.push((
+                r.format.clone(),
+                r.rel.clone(),
+                analyzer,
+                version,
+                r.hash.clone(),
+            ));
         }
     }
     let pairs: Vec<(String, String)> = wanted

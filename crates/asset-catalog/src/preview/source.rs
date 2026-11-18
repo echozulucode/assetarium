@@ -217,7 +217,11 @@ mod tests {
         assert!(k1.starts_with("rk:") && k1 != k2);
         assert_eq!(k1, render_key_with(&d, &s, &|_| Some("b3:t1".into())));
         // glb beats gltf
-        let d = detail("model", &[("gltf", "a.gltf", "b3:01"), ("glb", "a.glb", "b3:03")], &[]);
+        let d = detail(
+            "model",
+            &[("gltf", "a.gltf", "b3:01"), ("glb", "a.glb", "b3:03")],
+            &[],
+        );
         assert!(matches!(choose(&d), PreviewSource::Model { ref format, .. } if format == "glb"));
         // FBX only: a placeholder keyed by media and badge
         let d = detail("model", &[("fbx-unity", "a.fbx", "b3:02")], &[]);

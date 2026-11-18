@@ -34,7 +34,10 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             packs: args.packs,
             sizes: args.sizes,
             budget: args.budget_secs.map(Duration::from_secs),
-            threads: args.threads.filter(|n| *n > 0).unwrap_or_else(default_threads),
+            threads: args
+                .threads
+                .filter(|n| *n > 0)
+                .unwrap_or_else(default_threads),
         };
         let progress = throttled_progress(global);
         let r = svc.warm(&reader, &req, &progress)?;

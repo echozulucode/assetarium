@@ -87,7 +87,10 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
         let req = AnalyzeRequest {
             packs: args.packs,
             budget: args.budget_secs.map(Duration::from_secs),
-            threads: args.threads.filter(|n| *n > 0).unwrap_or_else(default_threads),
+            threads: args
+                .threads
+                .filter(|n| *n > 0)
+                .unwrap_or_else(default_threads),
             force: args.force,
             limits: Default::default(),
         };

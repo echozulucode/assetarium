@@ -187,7 +187,9 @@ pub(super) async fn read_thumb(
         other => ErrorData::internal_error(other.to_string(), None),
     })?;
     let blob = base64::engine::general_purpose::STANDARD.encode(png);
-    Ok(ReadResourceResult::new(vec![
-        ResourceContents::blob(blob, uri.to_owned()).with_mime_type("image/png"),
-    ]))
+    Ok(ReadResourceResult::new(vec![ResourceContents::blob(
+        blob,
+        uri.to_owned(),
+    )
+    .with_mime_type("image/png")]))
 }

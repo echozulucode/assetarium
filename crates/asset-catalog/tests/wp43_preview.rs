@@ -69,7 +69,10 @@ fn thumb_cache_layout_and_reuse() {
     let r = e.reader();
     let svc = PreviewService::new(&e.cfg).unwrap();
     let id = e.id_of(&r, "pk", "tile");
-    assert!(svc.cached(&r, &id, 128).unwrap().is_none(), "nothing cached yet");
+    assert!(
+        svc.cached(&r, &id, 128).unwrap().is_none(),
+        "nothing cached yet"
+    );
     let first = svc.thumb(&r, &id, 100).unwrap(); // snaps up to 128
     let h = blake3::hash(first.key.as_bytes()).to_hex().to_string();
     let file = e
@@ -78,7 +81,10 @@ fn thumb_cache_layout_and_reuse() {
         .join(format!("{h}-r1-s128.webp"));
     assert!(file.is_file(), "{}", file.display());
     assert_eq!(
-        e.cache_count("SELECT count(*) FROM thumbs WHERE blob = ?1", Some(&first.key)),
+        e.cache_count(
+            "SELECT count(*) FROM thumbs WHERE blob = ?1",
+            Some(&first.key)
+        ),
         1
     );
     // The folder disappears: the cached bytes are still served without reading the pack.
@@ -102,7 +108,10 @@ fn failed_render_is_remembered() {
     let reason = first.problem.clone().unwrap();
     assert!(!reason.is_empty() && reason != "unavailable", "{reason}");
     assert_eq!(
-        e.cache_count("SELECT count(*) FROM thumb_failures WHERE key = ?1", Some(&first.key)),
+        e.cache_count(
+            "SELECT count(*) FROM thumb_failures WHERE key = ?1",
+            Some(&first.key)
+        ),
         1
     );
     // Without the pack a re-render could only say "unavailable": the remembered reason proves
@@ -125,7 +134,10 @@ fn unavailable_pack_is_a_placeholder_and_not_remembered() {
     let t = svc.thumb(&r, &id, 128).unwrap();
     assert!(t.placeholder);
     assert_eq!(t.problem.as_deref(), Some("unavailable"));
-    assert_eq!(e.cache_count("SELECT count(*) FROM thumb_failures", None), 0);
+    assert_eq!(
+        e.cache_count("SELECT count(*) FROM thumb_failures", None),
+        0
+    );
 }
 
 #[test]
@@ -144,16 +156,25 @@ fn legend_missing_and_problems() {
     let s = svc.sheet(&r, &ids, &PreviewOptions::default()).unwrap();
     let l = &s.legend;
     assert_eq!(&s.png[1..4], b"PNG");
-    assert_eq!(l.missing, vec!["ast_zzzzzzzz".to_owned(), "not an id".to_owned()]);
+    assert_eq!(
+        l.missing,
+        vec!["ast_zzzzzzzz".to_owned(), "not an id".to_owned()]
+    );
     assert_eq!(l.cells.len(), 3);
-    assert_eq!(l.cells.iter().map(|c| c.cell).collect::<Vec<_>>(), vec![1, 2, 3]);
+    assert_eq!(
+        l.cells.iter().map(|c| c.cell).collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
     assert!(l.cells[0].problem.is_none() && l.cells[0].shown.as_deref() == Some("png"));
     assert_eq!(l.cells[1].problem.as_deref(), Some("no_preview:fbx"));
     assert!(l.cells[1].shown.is_none());
     assert_eq!(l.cells[2].shown.as_deref(), Some("glb"));
     // nothing resolves: not found; too many or none: usage
     let none = svc.sheet(&r, &["ast_zzzzzzzz".to_owned()], &PreviewOptions::default());
-    assert!(matches!(none, Err(asset_catalog::CatalogError::NotFound(_))));
+    assert!(matches!(
+        none,
+        Err(asset_catalog::CatalogError::NotFound(_))
+    ));
     assert!(matches!(
         svc.sheet(&r, &[], &PreviewOptions::default()),
         Err(asset_catalog::CatalogError::Invalid(_))
@@ -189,7 +210,16 @@ fn warm_reports_budget_and_resumes() {
     assert!(a.bytes_written > 0 && a.p95_ms >= a.p50_ms);
     let b = svc.warm(&r, &req, &|_| {}).unwrap();
     assert_eq!((b.rendered, b.cached), (0, 8), "{b:?}");
-    assert!(svc.warm(&r, &ThumbsRequest { packs: vec!["nope".into()], ..req }, &|_| {}).is_err());
+    assert!(svc
+        .warm(
+            &r,
+            &ThumbsRequest {
+                packs: vec!["nope".into()],
+                ..req
+            },
+            &|_| {}
+        )
+        .is_err());
 }
 
 #[test]
@@ -204,8 +234,16 @@ fn sheet_48_under_2s_warm() {
     let svc = PreviewService::new(&e.cfg).unwrap();
     let ids: Vec<String> = e.assets(&r, "pk").into_iter().map(|a| a.0).collect();
     assert_eq!(ids.len(), 48);
-    svc.warm(&r, &ThumbsRequest { sizes: vec![128], threads: 2, ..Default::default() }, &|_| {})
-        .unwrap();
+    svc.warm(
+        &r,
+        &ThumbsRequest {
+            sizes: vec![128],
+            threads: 2,
+            ..Default::default()
+        },
+        &|_| {},
+    )
+    .unwrap();
     let t = Instant::now();
     let s = svc.sheet(&r, &ids, &PreviewOptions::default()).unwrap();
     let took = t.elapsed();

@@ -46,8 +46,8 @@ pub(crate) fn failure_get(
     renderer_version: u32,
 ) -> Result<Option<String>, CoreError> {
     let conn = schema::open_cache(cache)?;
-    let mut st = conn
-        .prepare("SELECT reason FROM thumb_failures WHERE key = ?1 AND renderer_version = ?2")?;
+    let mut st =
+        conn.prepare("SELECT reason FROM thumb_failures WHERE key = ?1 AND renderer_version = ?2")?;
     let mut rows = st.query_map([key.to_owned(), renderer_version.to_string()], |r| {
         r.get::<_, String>(0)
     })?;
@@ -104,7 +104,8 @@ pub(crate) fn thumb_put(
 /// `(blob, analyzer) -> version` of every non-`refs` analysis row.
 pub(crate) fn analysis_versions(cache: &Path) -> Result<HashMap<(String, String), i64>, CoreError> {
     let conn = schema::open_cache(cache)?;
-    let mut st = conn.prepare("SELECT blob, analyzer, version FROM analysis WHERE analyzer <> ?1")?;
+    let mut st =
+        conn.prepare("SELECT blob, analyzer, version FROM analysis WHERE analyzer <> ?1")?;
     let rows = st.query_map([schema::REFS_ANALYZER.to_owned()], |r| {
         Ok((
             r.get::<_, String>(0)?,

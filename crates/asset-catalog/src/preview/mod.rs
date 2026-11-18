@@ -365,11 +365,15 @@ fn render_source(
             Ok(waveform::render_waveform(&peaks, size, (size / 2).max(1)))
         }
         S::Font { .. } if ext == "fnt" => {
-            let page = fnt_page(&bytes)
-                .ok_or_else(|| Fail::Render("fnt: no page image named".into()))?;
+            let page =
+                fnt_page(&bytes).ok_or_else(|| Fail::Render("fnt: no page image named".into()))?;
             let fetch = view.fetcher(&main.rel, UriMode::AsIs, limits.max_fetch_bytes);
             let img = fetch(&page).map_err(|e| Fail::Render(format!("fnt page: {e}")))?;
-            let page_ext = page.rsplit('.').next().unwrap_or("png").to_ascii_lowercase();
+            let page_ext = page
+                .rsplit('.')
+                .next()
+                .unwrap_or("png")
+                .to_ascii_lowercase();
             image2d::thumb_image(&img, &page_ext, size, limits.max_pixels)
         }
         S::Font { .. } => font_sample::render_font_sample(&bytes, size),
@@ -457,7 +461,13 @@ impl PreviewService {
         true
     }
 
-    fn make_thumb(&self, p: &Prepared, bytes: Vec<u8>, placeholder: bool, problem: Option<String>) -> Thumb {
+    fn make_thumb(
+        &self,
+        p: &Prepared,
+        bytes: Vec<u8>,
+        placeholder: bool,
+        problem: Option<String>,
+    ) -> Thumb {
         Thumb {
             bytes,
             mime: encode::THUMB_FORMAT.mime(),
@@ -519,7 +529,11 @@ impl PreviewService {
         }
         let (Some(roots), Some(pack), Some(main)) = (roots, p.pack_id.as_ref(), p.main.as_ref())
         else {
-            let why = if p.main.is_none() { "no_hash" } else { "unavailable" };
+            let why = if p.main.is_none() {
+                "no_hash"
+            } else {
+                "unavailable"
+            };
             return Ok(Some((
                 self.err_thumb(p, size, why.to_owned()),
                 Served::Placeholder,
@@ -551,7 +565,10 @@ impl PreviewService {
         };
         if remember {
             if let Err(e) = cache::failure_put(&self.cache, &p.key, RENDERER_VERSION, &reason) {
-                tracing::warn!("thumbnail cache: cannot record the failure of {}: {e}", p.key);
+                tracing::warn!(
+                    "thumbnail cache: cannot record the failure of {}: {e}",
+                    p.key
+                );
             }
         }
         let served = if remember {
@@ -733,7 +750,9 @@ impl PreviewService {
             let mut v = Vec::new();
             for want in &req.packs {
                 let Some(p) = packs.iter().find(|p| &p.pack == want) else {
-                    return Err(CatalogError::NotFound(format!("no pack {want} in the catalog")));
+                    return Err(CatalogError::NotFound(format!(
+                        "no pack {want} in the catalog"
+                    )));
                 };
                 if !p.available {
                     tracing::warn!("thumbs: the folder of pack {want} is not on this machine");
