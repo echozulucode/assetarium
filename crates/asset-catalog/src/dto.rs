@@ -149,6 +149,9 @@ pub struct AssetDetail {
     pub changed_in: Option<String>,
     pub reps: Vec<RepDto>,
     pub companions: BTreeMap<String, Vec<CompanionDto>>,
+    /// True when some format has more than 200 companions and the list above is cut at 200.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub companions_truncated: bool,
     pub tags: Vec<TagDto>,
     pub facets: BTreeMap<String, Vec<String>>,
     pub kits: Vec<KitMembership>,
@@ -178,6 +181,9 @@ pub struct ResolvedFile {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedFiles {
+    /// True when the asset has more than 200 companions in this format and `files` is cut.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub truncated: bool,
     pub id: String,
     pub handle: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

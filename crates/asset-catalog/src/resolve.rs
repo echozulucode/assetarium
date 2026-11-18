@@ -16,6 +16,9 @@ use crate::CatalogError;
 /// Preferred representation order when no format is asked for (§10).
 pub const FORMAT_ORDER: [&str; 4] = ["gltf", "glb", "fbx", "obj"];
 
+/// At most this many companions of one format are returned by `get_asset` and `resolve_asset_files`.
+pub const MAX_COMPANIONS: usize = 200;
+
 /// `verify` hashes at most this many bytes (§10).
 pub const VERIFY_LIMIT_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -83,7 +86,12 @@ impl CatalogReader {
         for r in rows.reps.iter().filter(|r| r.format == format) {
             entries.push(("representation", &r.rel, r.size, &r.hash));
         }
+        let mut truncated = false;
         for c in rows.companions.iter().filter(|c| c.format == format) {
+            if entries.iter().filter(|e| e.0 == "companion").count() >= MAX_COMPANIONS {
+                truncated = true;
+                break;
+            }
             entries.push(("companion", &c.rel, c.size, &c.hash));
         }
         if verify {
@@ -123,6 +131,7 @@ impl CatalogReader {
             });
         }
         Ok(ResolvedFiles {
+            truncated,
             id: rows.id,
             handle: rows.handle,
             redirected_from: rows.redirected_from,

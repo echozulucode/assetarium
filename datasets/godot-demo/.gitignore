@@ -1,0 +1,5 @@
+# >>> assetarium (managed)
+/assets/vendor/
+/.assetarium/
+.*.assetarium-*.tmp
+# <<< assetarium

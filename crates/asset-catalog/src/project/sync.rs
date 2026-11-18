@@ -16,13 +16,14 @@
 //! * Asset names, paths and hashes come from third-party files: they are data; every one is
 //!   re-validated as a `RelPath` before it becomes a path.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs::{self, TryLockError};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use asset_core::error::CoreError;
 use asset_core::lock::hash_file;
@@ -43,8 +44,30 @@ use crate::CatalogError;
 /// `import_assets` handles at most this many files per call (§10).
 pub const MAX_IMPORT_FILES: usize = 200;
 
-/// Names `sync` never writes into the project root (the project's own files).
-const RESERVED_ROOT_FILES: [&str; 4] = [TOML_FILE, LOCK_FILE, gitignore::FILE, "project.godot"];
+/// A path longer than this (project root included) is warned about (§14 #10, Godot on Windows).
+const LONG_PATH_CHARS: usize = 200;
+
+/// Pack files that are never copied into a project, wherever they would land (L2): they would
+/// change how git, Godot or Assetarium itself treat the folder.
+fn forbidden_name(dest: &RelPath) -> Option<String> {
+    let name = dest.file_name().to_lowercase();
+    let bad = matches!(
+        name.as_str(),
+        ".gitignore"
+            | ".gitattributes"
+            | ".gitmodules"
+            | ".gdignore"
+            | "project.godot"
+            | ".git"
+            | ".godot"
+    ) || name.ends_with(".import");
+    bad.then(|| {
+        format!(
+            "{} is a project or tool file (git, Godot or Assetarium read it); it is never copied from a pack",
+            dest.file_name()
+        )
+    })
+}
 
 // ---------------------------------------------------------------------------------------------
 // Errors
@@ -124,6 +147,9 @@ pub struct SyncResult {
     pub lock_updated: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub dry_run: bool,
+    /// Things worth knowing that did not stop the run (paths over 200 characters).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,6 +238,30 @@ pub trait Source {
     fn commit_allowed(&self, pack: &str) -> Result<bool, CatalogError>;
     /// The file on this machine, canonical and inside the pack root; `None` when it is not there.
     fn locate(&self, pack: &str, src: &RelPath) -> Result<Option<PathBuf>, CatalogError>;
+    /// Every path named by the pack's committed manifests (all releases), or `None` when the
+    /// catalog cannot be read here. `sync` deletes a file only when its lock `src` is in this set.
+    fn pack_sources(&self, _pack: &str) -> Result<Option<HashSet<String>>, CatalogError> {
+        Ok(None)
+    }
+}
+
+/// Paths of every `<catalog>/packs/<pack>/releases/*.manifest.ndjson`.
+fn manifest_paths(catalog: &Path, pack: &str) -> Result<Option<HashSet<String>>, CatalogError> {
+    let dir = catalog.join("packs").join(pack).join("releases");
+    let rd = match fs::read_dir(&dir) {
+        Ok(r) => r,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let mut out = HashSet::new();
+    for e in rd {
+        let p = e?.path();
+        if p.to_string_lossy().ends_with(".manifest.ndjson") {
+            let m = asset_core::manifest::Manifest::read(&p).map_err(map_data)?;
+            out.extend(m.entries.iter().map(|e| e.path.as_str().to_owned()));
+        }
+    }
+    Ok(Some(out))
 }
 
 fn locate_in(roots: &Roots, pack: &str, src: &RelPath) -> Result<Option<PathBuf>, CatalogError> {
@@ -294,6 +344,9 @@ impl Source for CatalogReader {
     fn locate(&self, pack: &str, src: &RelPath) -> Result<Option<PathBuf>, CatalogError> {
         locate_in(&self.roots(), pack, src)
     }
+    fn pack_sources(&self, pack: &str) -> Result<Option<HashSet<String>>, CatalogError> {
+        manifest_paths(self.catalog_dir(), pack)
+    }
 }
 
 /// A [`Source`] that opens the catalog only when something needs it: restoring an up-to-date
@@ -338,6 +391,12 @@ impl Source for LazySource<'_> {
     }
     fn locate(&self, pack: &str, src: &RelPath) -> Result<Option<PathBuf>, CatalogError> {
         locate_in(&self.roots, pack, src)
+    }
+    fn pack_sources(&self, pack: &str) -> Result<Option<HashSet<String>>, CatalogError> {
+        match self.cfg.catalog.as_deref() {
+            Some(c) => manifest_paths(c, pack),
+            None => Ok(None),
+        }
     }
 }
 
@@ -424,14 +483,62 @@ fn walk_dir(root: &Path, rel: &RelPath, create: bool) -> Result<PathBuf, Catalog
     }
     if !missing {
         let canon = cur.canonicalize()?;
-        if !canon.starts_with(root) {
-            return Err(CatalogError::Denied(format!(
-                "{} resolves outside the project",
-                rel.as_str()
-            )));
-        }
+        check_canonical(root, &canon, rel)?;
     }
     Ok(cur)
+}
+
+/// The canonical form of a folder must lie inside the project and have no `.git` or `.godot`
+/// component below the root (M1): canonicalization resolves Windows 8.3 short names such as
+/// `GIT~1`, so a differently spelled path to those folders is caught here.
+fn check_canonical(root: &Path, canon: &Path, rel: &RelPath) -> Result<(), CatalogError> {
+    let Ok(below) = canon.strip_prefix(root) else {
+        return Err(CatalogError::Denied(format!(
+            "{} resolves outside the project",
+            rel.as_str()
+        )));
+    };
+    for c in below.components() {
+        if let std::path::Component::Normal(n) = c {
+            let l = n.to_string_lossy().to_lowercase();
+            if l == ".git" || l == ".godot" {
+                return Err(CatalogError::Denied(format!(
+                    "{} resolves into {l}: assets are never written into .git or .godot",
+                    rel.as_str()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Exclusive lock on `<project>/.assetarium/lock`, held from planning to the last write (M3).
+struct ProjectLock {
+    _file: fs::File,
+}
+
+fn lock_project(root: &Path) -> Result<ProjectLock, CatalogError> {
+    let state = RelPath::parse(".assetarium").expect("valid");
+    let dir = walk_dir(root, &state, true)?;
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join("lock"))?;
+    let deadline = Instant::now() + asset_core::lock::DEFAULT_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(ProjectLock { _file: file }),
+            Err(TryLockError::WouldBlock) => {
+                if Instant::now() >= deadline {
+                    return Err(map_core(asset_core::error::GuardError::Locked.into()));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(TryLockError::Error(e)) => return Err(e.into()),
+        }
+    }
 }
 
 /// The file path for project-relative `dest`: its folder is walked (and created with `create`)
@@ -458,12 +565,6 @@ fn file_target(root: &Path, dest: &RelPath, create: bool) -> Result<PathBuf, Cat
         }
     }
     Ok(target)
-}
-
-fn under(dir: &RelPath, file: &RelPath) -> bool {
-    let d = dir.key();
-    let f = file.key();
-    f.len() > d.len() && f.starts_with(&d) && f.as_bytes()[d.len()] == b'/'
 }
 
 fn denied_layout(e: PathError, what: &str) -> CatalogError {
@@ -541,9 +642,10 @@ fn stale_reason(cfg: &AssetsToml, entry: &Entry, la: &LockAsset) -> Option<Strin
     }
 }
 
-/// The `.gitignore` lines the lock requires; `None` when no block is wanted.
+/// The `.gitignore` lines the lock requires; `None` only with `commit_assets = true`. While
+/// assets are not committed the block is always there (C1), even for an empty lock.
 fn required_gitignore(cfg: &AssetsToml, lock: &LockFile) -> Option<Vec<String>> {
-    if cfg.project.commit_assets || lock.assets.is_empty() {
+    if cfg.project.commit_assets {
         return None;
     }
     Some(gitignore::expected_lines(
@@ -631,6 +733,11 @@ fn resolve_entry(
     }
     let srcs: Vec<(Role, &RelPath)> = r.files.iter().map(|f| (f.role, &f.src)).collect();
     let dests = layout(&cfg.project.vendor_dir, entry.dest.as_ref(), &r.pack, &srcs)?;
+    for d in &dests {
+        if let Some(why) = forbidden_name(d) {
+            return Err(CatalogError::Invalid(why));
+        }
+    }
     let files = r
         .files
         .iter()
@@ -718,14 +825,8 @@ fn make_plan(
     for a in &lock.assets {
         for f in &a.files {
             let key = f.dest.key();
-            if !f.dest.as_str().contains('/')
-                && RESERVED_ROOT_FILES.iter().any(|r| r.to_lowercase() == key)
-            {
-                return Err(CatalogError::Denied(format!(
-                    "{} is a project file; assets are never written there",
-                    f.dest.as_str()
-                ))
-                .into());
+            if let Some(why) = forbidden_name(&f.dest) {
+                return Err(CatalogError::Denied(why).into());
             }
             if let Some((prev, who)) = seen.get(&key) {
                 if prev.h != f.h || prev.dest != f.dest {
@@ -886,21 +987,130 @@ fn copy_verified(
 struct Job<'a> {
     file: &'a LockFileEntry,
     pack: &'a str,
+    selector: &'a str,
     restored: bool,
     prev: Option<BlobHash>,
     write: bool,
+}
+
+/// Which existing files with other content may be replaced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Overwrite {
+    No,
+    All,
+    /// Only files of these selectors (an import replaces what it asked for, nothing else).
+    Only(BTreeSet<String>),
+}
+
+impl Overwrite {
+    fn allows(&self, selector: &str) -> bool {
+        match self {
+            Overwrite::No => false,
+            Overwrite::All => true,
+            Overwrite::Only(s) => s.contains(selector),
+        }
+    }
+}
+
+struct ApplyOpts {
+    dry_run: bool,
+    overwrite: Overwrite,
+    /// Run the deletion pass (`sync` only; an import never deletes). A sync also restores
+    /// everything else when one file was edited by hand, then reports it (exit 5); an import
+    /// refuses before writing anything.
+    deletions: bool,
+}
+
+/// Add what a failed run did to the error text: written, rolled back, left alone.
+fn annotate(e: SyncError, note: &str) -> SyncError {
+    if note.is_empty() {
+        return e;
+    }
+    match e {
+        SyncError::OutOfDate(m) => SyncError::OutOfDate(format!("{m}{note}")),
+        SyncError::Catalog(c) => SyncError::Catalog(match c {
+            CatalogError::Denied(m) => CatalogError::Denied(format!("{m}{note}")),
+            CatalogError::Conflict(m) => CatalogError::Conflict(format!("{m}{note}")),
+            CatalogError::NotFound(m) => CatalogError::NotFound(format!("{m}{note}")),
+            CatalogError::Invalid(m) => CatalogError::Invalid(format!("{m}{note}")),
+            CatalogError::Unavailable(m) => CatalogError::Unavailable(format!("{m}{note}")),
+            other => CatalogError::Core(CoreError::Other(format!("{other}{note}"))),
+        }),
+    }
+}
+
+/// Does `dir` (project-relative, a block line naming a folder) still hold any file that is not
+/// about to be deleted? Bounded walk.
+fn dir_has_files(root: &Path, rel: &str, exclude: &BTreeSet<String>) -> bool {
+    let mut stack = vec![(root.join(rel), rel.to_owned())];
+    let mut seen = 0usize;
+    while let Some((p, r)) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&p) else { continue };
+        for e in rd.flatten() {
+            seen += 1;
+            if seen > 20_000 {
+                return true;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rr = format!("{r}/{name}");
+            match e.file_type() {
+                Ok(t) if t.is_dir() => stack.push((e.path(), rr)),
+                _ => {
+                    if !exclude.contains(&rr) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Lines of the current block that are not required any more but still name something on disk
+/// (a kept file, an old vendor folder with files in it): they stay, so nothing sync ever wrote
+/// becomes visible to git (C1).
+fn preserved_lines(
+    root: &Path,
+    required: &[String],
+    exclude: &BTreeSet<String>,
+) -> Result<Vec<String>, CatalogError> {
+    let text = crate::project::toml::read_text(&root.join(gitignore::FILE))?.unwrap_or_default();
+    let Some(have) = gitignore::find_block(&text)? else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for line in have {
+        if required.contains(&line) {
+            continue;
+        }
+        let Some((path, is_dir)) = gitignore::unescape_line(&line) else {
+            continue;
+        };
+        if RelPath::parse(&path).is_err() {
+            continue;
+        }
+        let alive = if is_dir {
+            dir_has_files(root, &path, exclude)
+        } else {
+            !exclude.contains(&path) && fs::symlink_metadata(root.join(&path)).is_ok()
+        };
+        if alive {
+            out.push(line);
+        }
+    }
+    Ok(out)
 }
 
 fn apply(
     source: &dyn Source,
     ctx: &Ctx,
     plan: &Plan,
-    dry_run: bool,
-    overwrite: bool,
+    o: &ApplyOpts,
     after_files: &mut dyn FnMut() -> Result<(), CatalogError>,
 ) -> Result<SyncResult, SyncError> {
     let root = &ctx.root;
     let cfg = &ctx.config;
+    let dry_run = o.dry_run;
     let mut result = SyncResult {
         skipped: plan.skipped.clone(),
         dry_run,
@@ -914,6 +1124,7 @@ fn apply(
             jobs.entry(f.dest.key()).or_insert_with(|| Job {
                 file: f,
                 pack: &a.pack,
+                selector: &a.selector,
                 restored: plan.restored.contains(&a.id),
                 prev: None,
                 write: false,
@@ -927,6 +1138,7 @@ fn apply(
         .flat_map(|a| a.files.iter())
         .map(|f| (f.dest.key(), &f.h))
         .collect();
+    let mut edited: Vec<String> = Vec::new();
     for job in jobs.values_mut() {
         let target = file_target(root, &job.file.dest, false)?;
         job.prev = hash_file(&target).map_err(map_core)?;
@@ -936,13 +1148,17 @@ fn apply(
                 let ours = old_by_key
                     .get(&job.file.dest.key())
                     .is_some_and(|o| *o == h);
-                if !ours && !overwrite {
-                    return Err(CatalogError::Conflict(format!(
-                        "dest_exists: {} exists with different content that sync did not write; \
-                         move it away or pass overwrite",
-                        job.file.dest.as_str()
-                    ))
-                    .into());
+                if !ours && !o.overwrite.allows(job.selector) {
+                    if !o.deletions {
+                        return Err(CatalogError::Conflict(format!(
+                            "dest_exists: {} exists with different content that Assetarium did not write; \
+                             move it away or pass overwrite",
+                            job.file.dest.as_str()
+                        ))
+                        .into());
+                    }
+                    edited.push(job.file.dest.as_str().to_owned());
+                    continue;
                 }
                 job.write = true;
             }
@@ -962,124 +1178,227 @@ fn apply(
         }
     }
 
-    // The managed block first: no asset byte exists without being excluded.
-    let required = required_gitignore(cfg, &plan.lock);
-    if !dry_run {
-        gitignore::update_file(root, required.as_deref())?;
-    }
-
-    // Copy.
-    for job in jobs.values() {
-        if !job.write {
-            continue;
-        }
-        if !dry_run {
-            let target = file_target(root, &job.file.dest, true)?;
-            let src = source
-                .locate(job.pack, &job.file.src)?
-                .ok_or_else(|| CatalogError::NotFound(job.file.src.as_str().to_owned()))?;
-            match copy_verified(&src, &target, &job.file.h, job.prev.as_ref())? {
-                Copied::Done => {}
-                Copied::SourceDiffers(got) => {
-                    return Err(SyncError::OutOfDate(if job.restored {
-                        format!(
-                            "lock out of date: {} in pack {} is {got}, the lock says {}; run `assetarium-cli sync --update`",
-                            job.file.src.as_str(),
-                            job.pack,
-                            job.file.h
-                        )
-                    } else {
-                        format!(
-                            "{} in pack {} is {got}, the catalog says {}; the pack folder changed since it was scanned (run `assetarium-cli scan --verify`)",
-                            job.file.src.as_str(),
-                            job.pack,
-                            job.file.h
-                        )
-                    }))
-                }
-            }
-        }
-        result.written.push(WrittenFile {
-            dest: job.file.dest.as_str().to_owned(),
-            hash: job.file.h.to_string(),
-        });
-    }
-
-    // assets.toml (import) and then the lock.
-    if !dry_run {
-        after_files()?;
-    }
-    let text = plan.lock.render();
-    let changed = ctx.lock_hash != Some(BlobHash::of(text.as_bytes()));
-    if changed && !dry_run {
-        plan.lock.write(&root.join(LOCK_FILE), ctx.lock_hash)?;
-    }
-    result.lock_updated = changed;
-
-    // Deletions: only files sync wrote, unchanged, below vendor_dir or a current dest.
+    // Files of the old lock that the new lock no longer names: delete the ones sync wrote and
+    // can still prove (hash unchanged, source in the pack's manifests); keep the rest, ignored.
     let keep: BTreeSet<String> = jobs.keys().cloned().collect();
-    let mut roots: Vec<&RelPath> = vec![&cfg.project.vendor_dir];
-    roots.extend(cfg.assets.iter().filter_map(|e| e.dest.as_ref()));
-    let mut gone: BTreeMap<String, &LockFileEntry> = BTreeMap::new();
+    let mut gone: BTreeMap<String, (&LockFileEntry, &str)> = BTreeMap::new();
     for a in &ctx.lock.assets {
         for f in &a.files {
             let key = f.dest.key();
             if !keep.contains(&key) {
-                gone.entry(key).or_insert(f);
+                gone.entry(key).or_insert((f, a.pack.as_str()));
             }
         }
     }
-    for f in gone.values() {
-        if !roots.iter().any(|r| under(r, &f.dest)) {
+    let mut manifests: HashMap<String, Option<HashSet<String>>> = HashMap::new();
+    let mut to_delete: Vec<(PathBuf, &LockFileEntry)> = Vec::new();
+    let mut kept_files: Vec<&RelPath> = Vec::new();
+    for (f, pack) in gone.values() {
+        let kept = |result: &mut SyncResult, why: &str| {
             result.kept.push(KeptFile {
                 dest: f.dest.as_str().to_owned(),
-                reason:
-                    "outside vendor_dir and the current dest folders; sync only deletes inside them"
-                        .into(),
+                reason: why.to_owned(),
             });
-            continue;
-        }
+        };
         let target = match file_target(root, &f.dest, false) {
             Ok(t) => t,
             Err(e) => {
-                result.kept.push(KeptFile {
-                    dest: f.dest.as_str().to_owned(),
-                    reason: e.to_string(),
-                });
+                kept(&mut result, &e.to_string());
+                kept_files.push(&f.dest);
                 continue;
             }
         };
         match hash_file(&target).map_err(map_core)? {
             None => {}
             Some(h) if h == f.h => {
-                if !dry_run {
-                    fs::remove_file(&target)?;
-                    prune_empty_dirs(root, &cfg.project.vendor_dir, &f.dest);
+                if !o.deletions {
+                    kept(
+                        &mut result,
+                        "no longer in the lock; an import never deletes, run `sync` to remove it",
+                    );
+                    kept_files.push(&f.dest);
+                } else if forbidden_name(&f.dest).is_some() {
+                    kept(&mut result, "a project or tool file name; never deleted");
+                    kept_files.push(&f.dest);
+                } else {
+                    if !manifests.contains_key(*pack) {
+                        manifests.insert((*pack).to_owned(), source.pack_sources(pack)?);
+                    }
+                    match &manifests[*pack] {
+                        Some(set) if set.contains(f.src.as_str()) => to_delete.push((target, f)),
+                        Some(_) => {
+                            kept(
+                                &mut result,
+                                "its source is not in the pack's manifests; left in place",
+                            );
+                            kept_files.push(&f.dest);
+                        }
+                        None => {
+                            kept(&mut result, "cannot confirm its source in the pack (catalog not readable here); left in place");
+                            kept_files.push(&f.dest);
+                        }
+                    }
                 }
-                result.removed.push(f.dest.as_str().to_owned());
             }
-            Some(_) => result.kept.push(KeptFile {
-                dest: f.dest.as_str().to_owned(),
-                reason: "edited since sync wrote it; left in place".into(),
-            }),
+            Some(_) => {
+                kept(&mut result, "edited since sync wrote it; left in place");
+                kept_files.push(&f.dest);
+            }
         }
+    }
+
+    // The managed block first, so no asset byte exists without being excluded. It names the
+    // vendor folder, every locked file, every kept file and what earlier runs left listed.
+    let mut required = required_gitignore(cfg, &plan.lock);
+    if let Some(lines) = required.as_mut() {
+        let extra = gitignore::expected_lines(&cfg.project.vendor_dir, kept_files.iter().copied());
+        let exclude: BTreeSet<String> = to_delete
+            .iter()
+            .map(|(_, f)| f.dest.as_str().to_owned())
+            .collect();
+        for l in extra {
+            if !lines.contains(&l) {
+                lines.push(l);
+            }
+        }
+        let keepers = preserved_lines(root, lines, &exclude)?;
+        lines.extend(keepers);
+    }
+    if !dry_run {
+        gitignore::update_file(root, required.as_deref())?;
+    }
+
+    // Long paths (§14 #10).
+    let root_len = root.display().to_string().chars().count();
+    let long: Vec<&LockFileEntry> = plan
+        .lock
+        .assets
+        .iter()
+        .flat_map(|a| a.files.iter())
+        .filter(|f| root_len + 1 + f.dest.as_str().chars().count() > LONG_PATH_CHARS)
+        .collect();
+    if let Some(worst) = long.iter().max_by_key(|f| f.dest.as_str().chars().count()) {
+        result.warnings.push(format!(
+            "{} file(s) have paths over {LONG_PATH_CHARS} characters (longest: {}); Godot and Windows tools may fail on them. Use `dest` for shorter paths",
+            long.len(),
+            worst.dest.as_str()
+        ));
+    }
+
+    // Copy, then assets.toml (import) and the lock. A failure removes the files this run created.
+    let mut created: Vec<PathBuf> = Vec::new();
+    let mut replaced: Vec<String> = Vec::new();
+    let copy = (|| -> Result<(), SyncError> {
+        for job in jobs.values() {
+            if !job.write {
+                continue;
+            }
+            if !dry_run {
+                let target = file_target(root, &job.file.dest, true)?;
+                let src = source
+                    .locate(job.pack, &job.file.src)?
+                    .ok_or_else(|| CatalogError::NotFound(job.file.src.as_str().to_owned()))?;
+                match copy_verified(&src, &target, &job.file.h, job.prev.as_ref())? {
+                    Copied::Done => {
+                        if job.prev.is_none() {
+                            created.push(target);
+                        } else {
+                            replaced.push(job.file.dest.as_str().to_owned());
+                        }
+                    }
+                    Copied::SourceDiffers(got) => {
+                        return Err(SyncError::OutOfDate(if job.restored {
+                            format!(
+                                "lock out of date: {} in pack {} is {got}, the lock says {}; run `assetarium-cli sync --update`",
+                                job.file.src.as_str(),
+                                job.pack,
+                                job.file.h
+                            )
+                        } else {
+                            format!(
+                                "{} in pack {} is {got}, the catalog says {}; the pack folder changed since it was scanned (run `assetarium-cli scan --verify`)",
+                                job.file.src.as_str(),
+                                job.pack,
+                                job.file.h
+                            )
+                        }))
+                    }
+                }
+            }
+            result.written.push(WrittenFile {
+                dest: job.file.dest.as_str().to_owned(),
+                hash: job.file.h.to_string(),
+            });
+        }
+        if !dry_run {
+            after_files()?;
+        }
+        let text = plan.lock.render();
+        let changed = ctx.lock_hash != Some(BlobHash::of(text.as_bytes()));
+        if changed && !dry_run {
+            plan.lock.write(&root.join(LOCK_FILE), ctx.lock_hash)?;
+        }
+        result.lock_updated = changed;
+        Ok(())
+    })();
+    if let Err(e) = copy {
+        let mut removed = Vec::new();
+        for p in &created {
+            if fs::remove_file(p).is_ok() {
+                removed.push(p.strip_prefix(root).unwrap_or(p).display().to_string());
+            }
+        }
+        let mut note = String::new();
+        if !result.written.is_empty() {
+            note.push_str(&format!(
+                "; this run had written: {}",
+                result
+                    .written
+                    .iter()
+                    .map(|w| w.dest.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if !removed.is_empty() {
+            note.push_str(&format!("; rolled back (removed): {}", removed.join(", ")));
+        }
+        if !replaced.is_empty() {
+            note.push_str(&format!(
+                "; replaced and left as the new version: {}",
+                replaced.join(", ")
+            ));
+        }
+        return Err(annotate(e, &note));
+    }
+
+    // Deletions.
+    for (target, f) in &to_delete {
+        if !dry_run {
+            fs::remove_file(target)?;
+            prune_empty_dirs(root, &f.dest);
+        }
+        result.removed.push(f.dest.as_str().to_owned());
+    }
+    if !edited.is_empty() {
+        // Everything else was restored; the edited files were left as they are.
+        return Err(CatalogError::Conflict(format!(
+            "dest_exists: {} exist(s) with content Assetarium did not write: {}. Everything else was restored ({} file(s) written). \
+             Move the file(s) away, or run `assetarium-cli import <id> --overwrite` to replace them",
+            edited.len(),
+            edited.join(", "),
+            result.written.len()
+        ))
+        .into());
     }
     Ok(result)
 }
 
-/// Remove folders left empty below `vendor_dir` after a delete (never `vendor_dir` itself).
-fn prune_empty_dirs(root: &Path, vendor: &RelPath, dest: &RelPath) {
-    if !under(vendor, dest) {
-        return;
-    }
+/// Remove folders left empty after a delete: climbs from the file's folder while it is empty,
+/// never the project root and never `.assetarium`.
+fn prune_empty_dirs(root: &Path, dest: &RelPath) {
     let mut cur = dest.as_str();
     while let Some((parent, _)) = cur.rsplit_once('/') {
-        let Ok(rel) = RelPath::parse(parent) else {
-            return;
-        };
-        if rel.key() == vendor.key() || !under(vendor, &rel) {
-            return;
-        }
         let mut p = root.to_path_buf();
         for seg in parent.split('/') {
             p.push(seg);
@@ -1099,7 +1418,15 @@ fn prune_empty_dirs(root: &Path, vendor: &RelPath, dest: &RelPath) {
 /// folders; otherwise (and with `--update`) selectors are resolved through the catalog and the
 /// lock is rewritten. A selector that now names another asset than the locked one is refused.
 pub fn sync(source: &dyn Source, opts: &SyncOptions) -> Result<SyncResult, SyncError> {
-    let ctx = open_ctx(&opts.project)?;
+    let root = canonical_dir(&opts.project)?;
+    // Held from planning to the last write (M3); a dry run writes nothing and takes none.
+    let _lock = if opts.dry_run {
+        None
+    } else {
+        atoml::read(&root.join(TOML_FILE))?;
+        Some(lock_project(&root)?)
+    };
+    let ctx = open_ctx(&root)?;
     let plan = make_plan(
         source,
         &ctx.config,
@@ -1111,8 +1438,15 @@ pub fn sync(source: &dyn Source, opts: &SyncOptions) -> Result<SyncResult, SyncE
         source,
         &ctx,
         &plan,
-        opts.dry_run,
-        opts.overwrite,
+        &ApplyOpts {
+            dry_run: opts.dry_run,
+            overwrite: if opts.overwrite {
+                Overwrite::All
+            } else {
+                Overwrite::No
+            },
+            deletions: true,
+        },
         &mut || Ok(()),
     )
 }
@@ -1204,6 +1538,13 @@ fn import_impl(
     max_files: Option<usize>,
     req: &ImportRequest,
 ) -> Result<SyncResult, SyncError> {
+    if !Path::new(&req.project).is_absolute() {
+        return Err(CatalogError::Invalid(format!(
+            "project must be an absolute path, got {:?}",
+            req.project
+        ))
+        .into());
+    }
     let root = canonical_dir(Path::new(&req.project))?;
     if let Some(allowed) = scope {
         let inside = allowed
@@ -1249,6 +1590,8 @@ fn import_impl(
         }
     }
 
+    atoml::read(&root.join(TOML_FILE))?; // no assets.toml: refuse before creating anything
+    let _lock = lock_project(&root)?;
     let ctx = open_ctx(&root)?;
     let mut merged = ctx.config.clone();
     merged.upsert(&entries);
@@ -1268,16 +1611,23 @@ fn import_impl(
         .cloned()
         .collect();
     if let Some(max) = max_files {
-        let n: usize = plan
+        let per: Vec<(&str, usize)> = plan
             .lock
             .assets
             .iter()
             .filter(|a| accepted.iter().any(|e| e.selector == a.selector))
-            .map(|a| a.files.len())
-            .sum();
+            .map(|a| (a.selector.as_str(), a.files.len()))
+            .collect();
+        if let Some((sel, n)) = per.iter().find(|(_, n)| *n > max) {
+            return Err(CatalogError::Invalid(format!(
+                "{sel} alone has {n} files; import_assets handles at most {max} files per call, so this asset cannot be imported through it (use `assetarium-cli import`)"
+            ))
+            .into());
+        }
+        let n: usize = per.iter().map(|(_, n)| n).sum();
         if n > max {
             return Err(CatalogError::Invalid(format!(
-                "this import would copy {n} files; at most {max} per call, import fewer assets at a time"
+                "this call would copy {n} files in total; at most {max} per call, import fewer assets at a time"
             ))
             .into());
         }
@@ -1293,9 +1643,23 @@ fn import_impl(
         ..ctx
     };
     let toml_path = root.join(TOML_FILE);
-    apply(source, &ctx, &plan, false, req.overwrite, &mut || {
-        atoml::upsert(&toml_path, &accepted).map(|_| ())
-    })
+    // `overwrite` covers only the assets asked for; an import never deletes.
+    let overwrite = if req.overwrite {
+        Overwrite::Only(accepted.iter().map(|e| e.selector.clone()).collect())
+    } else {
+        Overwrite::No
+    };
+    apply(
+        source,
+        &ctx,
+        &plan,
+        &ApplyOpts {
+            dry_run: false,
+            overwrite,
+            deletions: false,
+        },
+        &mut || atoml::upsert(&toml_path, &accepted).map(|_| ()),
+    )
 }
 
 /// The `import_assets` tool core (§10): `req.project` must lie inside one of `allowed_dirs`
