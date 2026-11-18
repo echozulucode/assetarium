@@ -69,6 +69,9 @@ pub struct AuditReport {
     /// Per field (`kind`, `category`): accuracy.
     pub by_field: Vec<(String, f32)>,
     pub disagreements: Vec<AuditDisagreement>,
+    /// Verdict IDs that are not in the sample (ignored in the counts).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unknown_verdicts: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -445,16 +448,30 @@ fn build_report(audit: &str, l: &Loaded, v: &VerdictsFile) -> AuditReport {
             round4(a as f32 / b as f32)
         }
     };
+    // A dimension with no verdicts is left out rather than reported as 0.0000.
+    let mut by_field = Vec::new();
+    if kind_n > 0 {
+        by_field.push(("kind".to_owned(), ratio(kind_ok, kind_n)));
+    }
+    if cat_n > 0 {
+        by_field.push(("category".to_owned(), ratio(cat_ok, cat_n)));
+    }
+    let in_sample: std::collections::BTreeSet<&str> =
+        l.items.iter().map(|i| i.a.as_str()).collect();
+    let unknown_verdicts: Vec<String> = v
+        .verdicts
+        .keys()
+        .filter(|k| !in_sample.contains(k.as_str()))
+        .cloned()
+        .collect();
     AuditReport {
         audit: audit.to_owned(),
         judged,
         correct,
         accuracy: ratio(correct, judged),
-        by_field: vec![
-            ("kind".to_owned(), ratio(kind_ok, kind_n)),
-            ("category".to_owned(), ratio(cat_ok, cat_n)),
-        ],
+        by_field,
         disagreements: dis,
+        unknown_verdicts,
     }
 }
 
@@ -512,6 +529,11 @@ pub fn accept(
     let need = min_judged
         .unwrap_or_else(|| u32::try_from(l.items.len().min(DEFAULT_MIN_JUDGED)).unwrap_or(0))
         .max(1);
+    if r.judged == 0 {
+        return Err(CatalogError::Denied(format!(
+            "audit {audit} has no verdicts; fill in audits/{audit}.verdicts.yaml and try again"
+        )));
+    }
     if r.judged < need {
         return Err(CatalogError::Denied(format!(
             "audit {audit} has {} judged item(s); at least {need} are needed to accept \

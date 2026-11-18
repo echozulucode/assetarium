@@ -496,11 +496,13 @@ fn facet_listing(conn: &Connection, def: &FacetDef) -> Result<FacetListing, Core
             }
             let listed: HashSet<&str> = def.values.iter().map(String::as_str).collect();
             for (v, n) in &seen {
+                // `colorN` in the taxonomy stands for `color1`, `color2`, ... (as the tag writer accepts).
+                let pattern_ok = crate::classify::schema::facet_value_in(&def.values, v);
                 if !listed.contains(v.as_str()) {
                     values.push(FacetValueCount {
                         value: v.clone(),
                         count: *n,
-                        in_taxonomy: false,
+                        in_taxonomy: pattern_ok,
                     });
                 }
             }

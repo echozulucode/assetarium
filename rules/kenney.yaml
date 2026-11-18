@@ -11,7 +11,7 @@ grouping:
   standalone_overrides: []
   family: { strip_suffix_tokens: [], colour_folders: [] }
 classification:
-  version: "kenney@1"
+  version: "kenney@2"
   # Grammar: kebab-case ("tower-square"), snake_NNN ("tile_0042", "impactMetal_001"), camelCase in older
   # 2D packs ("treePineTallLarge"). Regex keys match the sub-pack folder name; maps are sorted by key when
   # merged (BTreeMap), so first-match-wins depends on key order: keys below are non-overlapping or agree.
@@ -31,6 +31,7 @@ classification:
     tiles: tile
     tile: tile
     textures: texture
+    skins: texture
     hud: ui
   # Sub-pack name regex -> kind (0.7). S4's group_kind (2D assets: sprite, UI assets: ui, Icons: icon,
   # Archive: sprite, Early access: model) has no key in the frozen schema (a group is not a sub-pack
@@ -97,6 +98,8 @@ classification:
     'xbox series': input-prompt
   dictionary_overrides:
     'Tank Pack|Topdown Tanks': {barrel: weapon}
+    # QA-5 audit: a grey rock is terrain, a ramp slab is ground (not a building part). Kenney 3D kits only (an audio pack must not see these tokens).
+    'Nature Kit|Survival Kit|Platformer Kit|Prototype Kit|Coaster Kit': {stone: terrain, stones: terrain, ramp: terrain}
   # Sorted-key first match: the Dungeon packs (Tiny, Mini, Modular) are `dungeon` here; S4 listed them as
   # `medieval` first. Platformer packs named Pirate/Nautical give `fantasy`. Facets only, not measured.
   pack_theme:
@@ -117,5 +120,8 @@ classification:
     'Letter Tiles': game-piece
   # S4's `folder_force: {hud: item-icon}` is dropped: it beat the name tokens (HUD `crosshair_outline_small`
   # became item-icon, S4 holdout); `kind_folder_roles: hud: ui` stays.
+  # QA-5 audit: Coaster Kit `coaster-*` pieces are track, whatever the rest of the name says (`hill`).
+  head_first_pack:
+    'Coaster Kit': {coaster: road-path}
   ground_folders: [ground, terrain, grass, tiles]
   ground_packs: 'Bases|Base Pack|Hexagon Base|Tiles Base'

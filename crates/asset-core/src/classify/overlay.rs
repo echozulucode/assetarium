@@ -203,8 +203,12 @@ fn apply_one(entry: &mut Map<String, Value>, e: &TagEdit, today: &str) {
         add.push(t);
     }
     for t in e.remove.iter().filter_map(|t| normalize_tag(t)) {
-        add.retain(|x| *x != t);
-        remove.push(t);
+        if add.contains(&t) {
+            // The overlay itself added it: cancel the add instead of recording a removal.
+            add.retain(|x| *x != t);
+        } else if !remove.contains(&t) {
+            remove.push(t);
+        }
     }
     set_list(&mut tags, "add", add);
     set_list(&mut tags, "remove", remove);
