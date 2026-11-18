@@ -100,8 +100,62 @@ pub struct RepFacts<'a> {
 /// Merge representation facts in preference order (glb, gltf, fbx, fbx-unity, obj, then the
 /// rest by format name). §19.2.6 rules; WP-44.
 pub fn merge_asset_facts(media: &str, reps: &[RepFacts<'_>]) -> AssetFacts {
-    let _ = (media, reps);
-    todo!("WP-44")
+    fn rank(format: &str) -> u8 {
+        match format {
+            "glb" => 0,
+            "gltf" => 1,
+            "fbx" => 2,
+            "fbx-unity" => 3,
+            "obj" => 4,
+            _ => 5,
+        }
+    }
+    let mut order: Vec<&RepFacts<'_>> = reps.iter().collect();
+    order.sort_by(|a, b| {
+        rank(a.format)
+            .cmp(&rank(b.format))
+            .then_with(|| a.format.cmp(b.format))
+    });
+    let mut out = AssetFacts::default();
+    let analysed = order.iter().any(|r| r.facts.is_some());
+
+    out.rig = order
+        .iter()
+        .filter_map(|r| r.facts)
+        .find_map(|f| f.rig.clone());
+
+    let is_gltf = |r: &RepFacts<'_>| matches!(r.format, "glb" | "gltf");
+    let gltf_with_facts = order.iter().any(|r| is_gltf(r) && r.facts.is_some());
+    let clips_of = |r: &RepFacts<'_>| r.facts.and_then(|f| f.clips).unwrap_or(0) > 0;
+    out.animated = if gltf_with_facts {
+        // The glTF rule decides whenever a glTF representation has facts.
+        order.iter().any(|r| is_gltf(r) && clips_of(r))
+    } else {
+        // FBX-only (or the glTF not analysed yet): FBX / OBJ clips.
+        order
+            .iter()
+            .any(|r| matches!(r.format, "fbx" | "fbx-unity" | "obj") && clips_of(r))
+    };
+
+    if media == "model" && analysed {
+        out.facets.push((
+            "rigged".to_owned(),
+            if out.rig.is_some() { "true" } else { "false" }.to_owned(),
+        ));
+        out.facets.push((
+            "animated".to_owned(),
+            if out.animated { "true" } else { "false" }.to_owned(),
+        ));
+    }
+    if let Some(t) = order
+        .iter()
+        .filter_map(|r| r.facts)
+        .find_map(|f| f.tile_size)
+        .filter(|t| *t > 0)
+    {
+        out.facets.push(("tile_size".to_owned(), t.to_string()));
+    }
+    out
 }
 
 /// Parse an `analysis.json` value; `None` when it is not a current envelope (expendable cache).

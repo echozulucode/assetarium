@@ -1,7 +1,13 @@
 //! 250k-file index and search bench (WP-17, implementation-plan §7 performance bars). Not in `ci`.
 //!
 //! ```text
-//! cargo run --release -p asset-core --example search_bench -- [--files 250000] [--dir DIR]
+//! cargo run --release -p asset-core --example search_bench -- [rows|facets] [--files 250000] [--dir DIR]
+//! ```
+//!
+//! `rows` / `facets` (WP-44) run only the gallery classes: `ranked_rows` per query class,
+//! `facet_counts`, `hits_for_rows(200)` (bars: contract v5 §19.5.4).
+//!
+//! ```text
 //! ```
 //! Generates a synthetic catalog (made-up names, five packs, no asset files) in a temp folder,
 //! builds the index, then reports build time, cold open (a fresh process: open, load, first page),
@@ -209,9 +215,13 @@ fn main() {
     let size = std::fs::metadata(&db).map_or(0, |m| m.len());
     println!("index.sqlite3: {:.1} MB", size as f64 / 1e6);
 
+    let only_gallery = args.iter().any(|a| a == "rows" || a == "facets");
     // cold open in fresh processes
     let exe = std::env::current_exe().unwrap();
     for mode in ["files", "assets", "both"] {
+        if only_gallery {
+            break;
+        }
         for i in 0..3 {
             let t = Instant::now();
             let out = Command::new(&exe)
@@ -323,62 +333,66 @@ fn main() {
             ],
         ),
     ];
-    println!("\nlatency (ms), 3 warm-up + 20 timed runs per query, pooled per class\n");
-    println!("| class | level | n | p50 | p95 | max | bar p95 |");
-    println!("|---|---|---|---|---|---|---|");
-    let mut worst: Vec<(String, f64, f64)> = Vec::new();
-    for level in [Level::Files, Level::Assets] {
-        for (class, qs) in &classes {
-            let mut samples: Vec<f64> = Vec::new();
-            for (q, f) in qs {
-                let r = SearchRequest {
-                    query: (*q).to_owned(),
-                    filters: f.clone(),
-                    level,
-                    limit: 50,
-                    cursor: None,
+    let classes: Vec<(&str, Vec<(&str, Filters)>)> = classes;
+    if !only_gallery {
+        println!("\nlatency (ms), 3 warm-up + 20 timed runs per query, pooled per class\n");
+        println!("| class | level | n | p50 | p95 | max | bar p95 |");
+        println!("|---|---|---|---|---|---|---|");
+        let mut worst: Vec<(String, f64, f64)> = Vec::new();
+        for level in [Level::Files, Level::Assets] {
+            for (class, qs) in &classes {
+                let mut samples: Vec<f64> = Vec::new();
+                for (q, f) in qs {
+                    let r = SearchRequest {
+                        query: (*q).to_owned(),
+                        filters: f.clone(),
+                        level,
+                        limit: 50,
+                        cursor: None,
+                    };
+                    for _ in 0..3 {
+                        c.search(&r).unwrap();
+                    }
+                    for _ in 0..20 {
+                        let t = Instant::now();
+                        let p = c.search(&r).unwrap();
+                        std::hint::black_box(&p);
+                        samples.push(t.elapsed().as_secs_f64() * 1e3);
+                    }
+                }
+                samples.sort_by(f64::total_cmp);
+                let pct = |p: f64| {
+                    samples[((samples.len() as f64 * p).ceil() as usize)
+                        .saturating_sub(1)
+                        .min(samples.len() - 1)]
                 };
-                for _ in 0..3 {
-                    c.search(&r).unwrap();
-                }
-                for _ in 0..20 {
-                    let t = Instant::now();
-                    let p = c.search(&r).unwrap();
-                    std::hint::black_box(&p);
-                    samples.push(t.elapsed().as_secs_f64() * 1e3);
-                }
+                let bar = if *class == "re:" { 200.0 } else { 50.0 };
+                let lvl = if level == Level::Files {
+                    "files"
+                } else {
+                    "assets"
+                };
+                println!(
+                    "| {class} | {lvl} | {} | {:.1} | {:.1} | {:.1} | {bar} |",
+                    samples.len(),
+                    pct(0.5),
+                    pct(0.95),
+                    samples[samples.len() - 1]
+                );
+                worst.push((format!("{class}/{lvl}"), pct(0.95), bar));
             }
-            samples.sort_by(f64::total_cmp);
-            let pct = |p: f64| {
-                samples[((samples.len() as f64 * p).ceil() as usize)
-                    .saturating_sub(1)
-                    .min(samples.len() - 1)]
-            };
-            let bar = if *class == "re:" { 200.0 } else { 50.0 };
-            let lvl = if level == Level::Files {
-                "files"
+        }
+        let fails: Vec<_> = worst.iter().filter(|(_, p, b)| p > b).collect();
+        println!(
+            "\nclasses over their p95 bar: {}",
+            if fails.is_empty() {
+                "none".to_owned()
             } else {
-                "assets"
-            };
-            println!(
-                "| {class} | {lvl} | {} | {:.1} | {:.1} | {:.1} | {bar} |",
-                samples.len(),
-                pct(0.5),
-                pct(0.95),
-                samples[samples.len() - 1]
-            );
-            worst.push((format!("{class}/{lvl}"), pct(0.95), bar));
-        }
+                format!("{fails:?}")
+            }
+        );
     }
-    let fails: Vec<_> = worst.iter().filter(|(_, p, b)| p > b).collect();
-    println!(
-        "\nclasses over their p95 bar: {}",
-        if fails.is_empty() {
-            "none".to_owned()
-        } else {
-            format!("{fails:?}")
-        }
-    );
+    gallery(&c, &classes);
     println!(
         "this process peak RSS (includes the generator): {:.0} MB",
         rss_kb("VmHWM:") as f64 / 1024.0
@@ -418,4 +432,94 @@ fn sub_filter(s: &str) -> Filters {
         subpacks: vec![s.into()],
         ..F
     }
+}
+
+fn p95(samples: &mut [f64]) -> (f64, f64, f64) {
+    samples.sort_by(f64::total_cmp);
+    let pct = |p: f64| {
+        samples[((samples.len() as f64 * p).ceil() as usize)
+            .saturating_sub(1)
+            .min(samples.len() - 1)]
+    };
+    (pct(0.5), pct(0.95), samples[samples.len() - 1])
+}
+
+/// WP-44 bars (contract v5 §19.5.4): `ranked_rows` p95 <= the class bar + 10 ms, `facet_counts`
+/// p95 <= 150 ms, `hits_for_rows(200)` <= 10 ms.
+fn gallery(c: &Catalog, classes: &[(&str, Vec<(&str, Filters)>)]) {
+    println!("\ngallery primitives (ms), 3 warm-up + 10 timed runs per query, pooled per class\n");
+    println!("| primitive | class | n | p50 | p95 | max | bar p95 |");
+    println!("|---|---|---|---|---|---|---|");
+    let mut over: Vec<String> = Vec::new();
+    for (class, qs) in classes {
+        let bar = if *class == "re:" { 210.0 } else { 60.0 };
+        let mut rows_s: Vec<f64> = Vec::new();
+        let mut facet_s: Vec<f64> = Vec::new();
+        for (q, f) in qs {
+            for _ in 0..3 {
+                c.ranked_rows(q, f).unwrap();
+            }
+            for _ in 0..10 {
+                let t = Instant::now();
+                let r = c.ranked_rows(q, f).unwrap();
+                std::hint::black_box(&r);
+                rows_s.push(t.elapsed().as_secs_f64() * 1e3);
+            }
+            for _ in 0..3 {
+                let t = Instant::now();
+                let r = c.facet_counts(q, f, 50).unwrap();
+                std::hint::black_box(&r);
+                facet_s.push(t.elapsed().as_secs_f64() * 1e3);
+            }
+        }
+        let (a, b, m) = p95(&mut rows_s);
+        println!(
+            "| ranked_rows | {class} | {} | {a:.1} | {b:.1} | {m:.1} | {bar} |",
+            rows_s.len()
+        );
+        if b > bar {
+            over.push(format!("ranked_rows/{class} {b:.1}"));
+        }
+        let (a, b, m) = p95(&mut facet_s);
+        println!(
+            "| facet_counts | {class} | {} | {a:.1} | {b:.1} | {m:.1} | 150 |",
+            facet_s.len()
+        );
+        if b > 150.0 {
+            over.push(format!("facet_counts/{class} {b:.1}"));
+        }
+    }
+    // hits_for_rows(200): a window in the middle of a broad result
+    let rr = c.ranked_rows("", &Filters::default()).unwrap();
+    let mut hs: Vec<f64> = Vec::new();
+    for k in 0..40usize {
+        let start = (k * 997) % rr.rows.len().saturating_sub(200).max(1);
+        let window = &rr.rows[start..(start + 200).min(rr.rows.len())];
+        let t = Instant::now();
+        let h = c.hits_for_rows(window, Some("wall"));
+        std::hint::black_box(&h);
+        hs.push(t.elapsed().as_secs_f64() * 1e3);
+    }
+    let (a, b, m) = p95(&mut hs);
+    println!(
+        "| hits_for_rows(200) | window | {} | {a:.2} | {b:.2} | {m:.2} | 10 |",
+        hs.len()
+    );
+    if b > 10.0 {
+        over.push(format!("hits_for_rows {b:.2}"));
+    }
+    let t = Instant::now();
+    let _ = c.row_of("ast_zzzzzzzz");
+    println!(
+        "\nrow_of (miss, full scan): {:.2} ms",
+        t.elapsed().as_secs_f64() * 1e3
+    );
+    println!(
+        "gallery classes over their bar: {}",
+        if over.is_empty() {
+            "none".to_owned()
+        } else {
+            format!("{over:?}")
+        }
+    );
 }

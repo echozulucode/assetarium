@@ -165,11 +165,14 @@ fn pack_unchanged(
     if !stored.starts_with(base) {
         return Ok(false);
     }
-    let n = match cache {
-        Some(c) => build::count_cached_refs(index, c, slug)?,
-        None => 0,
+    let (n, a) = match cache {
+        Some(c) => (
+            build::count_cached_refs(index, c, slug)?,
+            build::count_cached_analysis(index, c, slug)?,
+        ),
+        None => (0, (0, 0)),
     };
-    Ok(*stored == build::full_signature(base, n))
+    Ok(*stored == build::full_signature_v5(base, n, a))
 }
 
 fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncReport, CoreError> {
