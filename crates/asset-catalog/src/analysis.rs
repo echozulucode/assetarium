@@ -8,14 +8,29 @@
 //! per blob, whatever the number of copies. After any new row, `index::sync` runs so facts reach
 //! the index (the pack signature includes the analysis count, §19.2.6).
 
-use std::collections::BTreeMap;
-use std::time::Duration;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Read;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use asset_analyze::Limits;
+use asset_analyze::{analyzer_for, Limits};
+use asset_core::facts::{parse_envelope, AnalysisEnvelope, AnalysisStatus};
+use asset_core::index::build::{self, LEDGER_NAME};
+use asset_core::ledger::write::{committed_release, manifest_path};
+use asset_core::manifest::Manifest;
+use asset_core::paths::{self, Roots};
+use asset_core::refs;
+use asset_core::types::{BlobHash, PackId};
+use asset_core::{PathError, RelPath};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
-use crate::reader::CatalogReader;
+use crate::preview::cache;
+use crate::reader::{map_core, map_data, CatalogReader};
 use crate::CatalogError;
 
 #[derive(Clone, Debug)]
@@ -73,19 +88,621 @@ pub struct AnalyzeReport {
     pub warnings: Vec<String>,
 }
 
+// ------------------------------------------------------------------------------------------
+// Reading pack files for analyzers and renderers (I4, I5)
+// ------------------------------------------------------------------------------------------
+
+/// A file of a committed manifest (or a companion of one asset) with the size and BLAKE3 the
+/// catalog recorded. Nothing is read unless it is listed.
+#[derive(Clone, Debug)]
+pub(crate) struct FileEntry {
+    pub rel: RelPath,
+    pub size: u64,
+    pub hash: BlobHash,
+}
+
+#[derive(Debug)]
+pub(crate) enum ReadFail {
+    /// The pack root or the file is not on this machine (it may come back).
+    Unavailable(String),
+    /// Size or BLAKE3 differs from the manifest: the cache is keyed by content, so nothing from
+    /// these bytes may be stored.
+    Changed,
+    /// `resolve` refused the path (outside the root).
+    Refused(String),
+    /// The manifest size is over the limit.
+    TooLarge,
+    Io(String),
+}
+
+impl std::fmt::Display for ReadFail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ReadFail::Unavailable(m) => write!(f, "unavailable: {m}"),
+            ReadFail::Changed => f.write_str("changed_on_disk"),
+            ReadFail::Refused(m) => write!(f, "refused: {m}"),
+            ReadFail::TooLarge => f.write_str("limit:file_bytes"),
+            ReadFail::Io(m) => write!(f, "io: {m}"),
+        }
+    }
+}
+
+type ReadHook = Arc<dyn Fn(&Path) + Send + Sync>;
+static READ_HOOK: RwLock<Option<ReadHook>> = RwLock::new(None);
+
+/// Test hook: called with the canonical path of every pack file this crate's analysis and
+/// preview code is about to read. Not part of the contract; tests use it to prove that only
+/// manifest files are read.
+#[doc(hidden)]
+pub fn set_read_hook(hook: Option<ReadHook>) {
+    *READ_HOOK.write() = hook;
+}
+
+/// Read one manifest file through `resolve`: the size is checked before the read, the BLAKE3
+/// after it.
+pub(crate) fn read_entry(
+    roots: &Roots,
+    pack: &PackId,
+    e: &FileEntry,
+    max: u64,
+) -> Result<Vec<u8>, ReadFail> {
+    if e.size > max {
+        return Err(ReadFail::TooLarge);
+    }
+    let resolved = paths::resolve(roots, pack, &e.rel).map_err(|err| match err {
+        PathError::UnknownPack(_) | PathError::RootMissing(_) => {
+            ReadFail::Unavailable(err.to_string())
+        }
+        // A root that vanished makes every path "outside" it: that is unavailable, not hostile.
+        _ if roots.root(pack).map_or(true, |r| !r.exists()) => {
+            ReadFail::Unavailable("the pack folder is not there".into())
+        }
+        other => ReadFail::Refused(other.to_string()),
+    })?;
+    if !resolved.exists {
+        return Err(ReadFail::Unavailable("file not found".into()));
+    }
+    if let Some(h) = READ_HOOK.read().clone() {
+        h(&resolved.path);
+    }
+    let file = std::fs::File::open(&resolved.path).map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound => ReadFail::Unavailable("file not found".into()),
+        _ => ReadFail::Io(err.to_string()),
+    })?;
+    let meta = file.metadata().map_err(|err| ReadFail::Io(err.to_string()))?;
+    if !meta.is_file() {
+        return Err(ReadFail::Io("not a regular file".into()));
+    }
+    if meta.len() != e.size {
+        return Err(ReadFail::Changed);
+    }
+    let mut bytes = Vec::with_capacity(e.size as usize);
+    file.take(e.size + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|err| ReadFail::Io(err.to_string()))?;
+    if bytes.len() as u64 != e.size || BlobHash::of(&bytes) != e.hash {
+        return Err(ReadFail::Changed);
+    }
+    Ok(bytes)
+}
+
+/// How a reference handed to a fetch callback is spelled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UriMode {
+    /// The URI exactly as written in a glTF: `?`/`#` cut, one percent-decode (§19.2.2 step 4).
+    GltfRaw,
+    /// Already a plain relative path (OBJ and MTL names, and everything the renderer asks for,
+    /// which decodes before it calls).
+    AsIs,
+}
+
+fn percent_decode_once(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let h = (b[i + 1] as char).to_digit(16);
+            let l = (b[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (h, l) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
+fn normalize_uri(uri: &str, mode: UriMode) -> Result<String, String> {
+    let text = match mode {
+        UriMode::AsIs => uri.to_owned(),
+        UriMode::GltfRaw => {
+            if uri.len() >= 5 && uri[..5].eq_ignore_ascii_case("data:") {
+                return Err("data URI".into());
+            }
+            let cut = uri.find(['?', '#']).unwrap_or(uri.len());
+            percent_decode_once(&uri[..cut]).ok_or_else(|| "bad percent-encoding".to_owned())?
+        }
+    };
+    if text.trim().is_empty() || text.len() > 2048 || text.contains('\0') {
+        return Err("bad reference".into());
+    }
+    Ok(text)
+}
+
+/// The files an analyzer or renderer may fetch: a set of verified entries looked up by
+/// `RelPath::key()`.
+pub(crate) struct PackView<'a> {
+    roots: &'a Roots,
+    pack: &'a PackId,
+    by_key: HashMap<String, FileEntry>,
+}
+
+impl<'a> PackView<'a> {
+    pub(crate) fn new(
+        roots: &'a Roots,
+        pack: &'a PackId,
+        entries: impl IntoIterator<Item = FileEntry>,
+    ) -> Self {
+        PackView {
+            roots,
+            pack,
+            by_key: entries.into_iter().map(|e| (e.rel.key(), e)).collect(),
+        }
+    }
+
+    pub(crate) fn read(&self, e: &FileEntry, max: u64) -> Result<Vec<u8>, ReadFail> {
+        read_entry(self.roots, self.pack, e, max)
+    }
+
+    /// A fetch callback for the file `source`: the reference is resolved exactly as
+    /// `asset_core::refs` resolves references (joined to the source's folder, `..` only while
+    /// inside the pack, no absolute paths or schemes), must name a file of this view, and is
+    /// read with the size and hash check. At most `limit` bytes are served in total.
+    pub(crate) fn fetcher<'s>(
+        &'s self,
+        source: &'s RelPath,
+        mode: UriMode,
+        limit: u64,
+    ) -> impl Fn(&str) -> Result<Vec<u8>, String> + 's {
+        let used = AtomicU64::new(0);
+        move |uri: &str| {
+            let text = normalize_uri(uri, mode)?;
+            let find = |k: &str| self.by_key.get(k).map(|e| e.rel.clone());
+            let rel = refs::resolve_target(source, &text, &find)
+                .map_err(|u| format!("unresolved:{}", u.as_str()))?;
+            let entry = self
+                .by_key
+                .get(&rel.key())
+                .ok_or_else(|| "not in the manifest".to_owned())?;
+            let before = used.fetch_add(entry.size, Ordering::SeqCst);
+            if before.saturating_add(entry.size) > limit {
+                return Err("limit:fetch_bytes".into());
+            }
+            self.read(entry, limit).map_err(|e| e.to_string())
+        }
+    }
+}
+
+/// 16 MiB stack, as Iconarium's `with_render_stack`: parsers and rasterizers recurse. A panic
+/// comes back as `Err("panic")`.
+pub(crate) fn on_big_stack<T: Send>(f: impl FnOnce() -> T + Send) -> Result<T, String> {
+    std::thread::scope(|s| {
+        let handle = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn_scoped(s, move || {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+            })
+            .map_err(|e| format!("cannot start a worker thread: {e}"))?;
+        match handle.join() {
+            Ok(Ok(v)) => Ok(v),
+            _ => Err("panic".to_owned()),
+        }
+    })
+}
+
+/// Default worker count: available parallelism, at most 8.
+pub(crate) fn default_threads() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get().min(8))
+        .unwrap_or(2)
+}
+
+// ------------------------------------------------------------------------------------------
+// The analyze run
+// ------------------------------------------------------------------------------------------
+
+/// One analysis to do: a blob and the analyzer for it, with every manifest file that has these
+/// bytes (the first one that reads and verifies is used).
+struct Item {
+    blob: BlobHash,
+    analyzer: &'static str,
+    version: u32,
+    copies: Vec<FileEntry>,
+}
+
+struct PackPlan {
+    slug: String,
+    pack: PackId,
+    /// Files with an analyzer in the current release.
+    files: u64,
+    /// Distinct (blob, analyzer) pairs among them.
+    blobs: u64,
+    cached: u64,
+    by_analyzer: BTreeMap<String, u64>,
+    /// Blobs without a current row.
+    items: Vec<Item>,
+    /// Every hashed file of the manifest: what a model may fetch.
+    all: Vec<FileEntry>,
+}
+
+enum ItemResult {
+    Row { json: String, failed: bool },
+    Missing,
+    Changed,
+}
+
+/// Packs to run: the requested ones (every one must exist in the catalog), or all; split into
+/// those whose root is available here and those that are not.
+fn select_packs(
+    catalog: &Path,
+    roots: &Roots,
+    requested: &[String],
+) -> Result<(Vec<(String, PackId)>, Vec<String>), CatalogError> {
+    let all = build::list_pack_slugs(catalog).map_err(map_data)?;
+    let wanted: Vec<String> = if requested.is_empty() {
+        all
+    } else {
+        let mut v: Vec<String> = Vec::new();
+        for p in requested {
+            if !all.contains(p) {
+                return Err(CatalogError::NotFound(format!("no pack {p} in the catalog")));
+            }
+            if !v.contains(p) {
+                v.push(p.clone());
+            }
+        }
+        v
+    };
+    let (mut available, mut unavailable) = (Vec::new(), Vec::new());
+    for slug in wanted {
+        let pack: PackId = slug.parse().map_err(map_core)?;
+        if roots.root(&pack).is_ok() {
+            available.push((slug, pack));
+        } else {
+            unavailable.push(slug);
+        }
+    }
+    Ok((available, unavailable))
+}
+
+/// Read the committed manifest of a pack and decide what is to be analyzed. Reads no asset file.
+fn plan_pack(
+    catalog: &Path,
+    slug: &str,
+    pack: &PackId,
+    current: &HashMap<(String, String), i64>,
+    force: bool,
+) -> Result<Option<PackPlan>, CatalogError> {
+    let dir = build::packs_dir(catalog).join(slug);
+    let Some((version, _seq)) = committed_release(&dir.join(LEDGER_NAME)).map_err(map_data)?
+    else {
+        return Ok(None);
+    };
+    let manifest = Manifest::read(&manifest_path(&dir, &version)).map_err(map_data)?;
+    let mut plan = PackPlan {
+        slug: slug.to_owned(),
+        pack: pack.clone(),
+        files: 0,
+        blobs: 0,
+        cached: 0,
+        by_analyzer: BTreeMap::new(),
+        items: Vec::new(),
+        all: Vec::with_capacity(manifest.entries.len()),
+    };
+    let mut at: HashMap<(BlobHash, &'static str), usize> = HashMap::new();
+    let mut seen_cached: HashSet<(BlobHash, &'static str)> = HashSet::new();
+    for e in &manifest.entries {
+        let Some(hash) = e.blake3 else { continue };
+        let entry = FileEntry {
+            rel: e.path.clone(),
+            size: e.size,
+            hash,
+        };
+        plan.all.push(entry.clone());
+        let ext = e.path.ext_lower().unwrap_or_default();
+        let Some((analyzer, ver)) = analyzer_for(&ext) else {
+            continue;
+        };
+        plan.files += 1;
+        let key = (hash, analyzer);
+        if let Some(&i) = at.get(&key) {
+            plan.items[i].copies.push(entry);
+            continue;
+        }
+        if seen_cached.contains(&key) {
+            continue;
+        }
+        plan.blobs += 1;
+        let has_row = !force
+            && current.get(&(hash.to_string(), analyzer.to_owned())) == Some(&i64::from(ver));
+        if has_row {
+            plan.cached += 1;
+            *plan.by_analyzer.entry(analyzer.to_owned()).or_default() += 1;
+            seen_cached.insert(key);
+        } else {
+            at.insert(key, plan.items.len());
+            plan.items.push(Item {
+                blob: hash,
+                analyzer,
+                version: ver,
+                copies: vec![entry],
+            });
+        }
+    }
+    Ok(Some(plan))
+}
+
+/// Analyze one blob: the first copy that reads and verifies.
+fn process(view: &PackView<'_>, item: &Item, limits: &Limits) -> ItemResult {
+    let mut changed = false;
+    for e in &item.copies {
+        match view.read(e, limits.max_file_bytes) {
+            Ok(bytes) => {
+                let ext = e.rel.ext_lower().unwrap_or_default();
+                let mode = if matches!(ext.as_str(), "gltf" | "glb") {
+                    UriMode::GltfRaw
+                } else {
+                    UriMode::AsIs
+                };
+                let fetch = view.fetcher(&e.rel, mode, limits.max_fetch_bytes);
+                return match asset_analyze::analyze(&ext, e.rel.stem(), &bytes, &fetch, limits) {
+                    Some(env) => row_of(&env),
+                    None => ItemResult::Missing,
+                };
+            }
+            Err(ReadFail::TooLarge) => {
+                return row_of(&asset_analyze::failed(
+                    item.analyzer,
+                    item.version,
+                    "limit:file_bytes",
+                ));
+            }
+            Err(ReadFail::Changed) => changed = true,
+            Err(e) => tracing::debug!("analyze: {}: {e}", item.copies[0].rel),
+        }
+    }
+    if changed {
+        ItemResult::Changed
+    } else {
+        ItemResult::Missing
+    }
+}
+
+fn row_of(env: &AnalysisEnvelope) -> ItemResult {
+    match serde_json::to_string(env) {
+        Ok(json) => ItemResult::Row {
+            json,
+            failed: env.status == AnalysisStatus::Failed,
+        },
+        Err(_) => ItemResult::Missing,
+    }
+}
+
+#[derive(Default)]
+struct PackRun {
+    analyzed: u64,
+    failed: u64,
+    changed: u64,
+    missing: u64,
+    done: usize,
+    by_analyzer: BTreeMap<String, u64>,
+}
+
+/// Analyze the pending blobs of one pack on `threads` workers. No new file is started after
+/// `deadline`; rows are committed every 256 files and at the end.
+fn run_pack(
+    cfg: &Config,
+    roots: &Roots,
+    plan: &mut PackPlan,
+    req: &AnalyzeRequest,
+    deadline: Option<Instant>,
+    progress: &(dyn Fn(&Progress) + Sync),
+) -> Result<PackRun, CatalogError> {
+    let items = std::mem::take(&mut plan.items);
+    let total = items.len();
+    let view = PackView::new(roots, &plan.pack, std::mem::take(&mut plan.all));
+    let next = AtomicUsize::new(0);
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let threads = req.threads.clamp(1, total.max(1));
+    let limits = &req.limits;
+    let (tx, rx) = mpsc::channel::<(usize, ItemResult)>();
+    let mut run = PackRun::default();
+    let mut buffer: Vec<cache::AnalysisRow> = Vec::new();
+    let mut write_error: Option<CatalogError> = None;
+    let mut last_progress = Instant::now();
+    let emit = |done: usize| {
+        progress(&Progress {
+            job: "analyze".into(),
+            stage: "files".into(),
+            pack: Some(plan.slug.clone()),
+            done: done as u64,
+            total: total as u64,
+        });
+    };
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            let tx = tx.clone();
+            let (view, items, next, stop) = (&view, &items, &next, &stop);
+            let spawned = std::thread::Builder::new()
+                .stack_size(16 * 1024 * 1024)
+                .spawn_scoped(s, move || loop {
+                    if stop.load(Ordering::Relaxed) || deadline.is_some_and(|d| Instant::now() >= d)
+                    {
+                        break;
+                    }
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(item) = items.get(i) else { break };
+                    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        process(view, item, limits)
+                    }))
+                    .unwrap_or_else(|_| {
+                        row_of(&asset_analyze::failed(item.analyzer, item.version, "panic"))
+                    });
+                    if tx.send((i, res)).is_err() {
+                        break;
+                    }
+                });
+            if let Err(e) = spawned {
+                tracing::warn!("analyze: cannot start a worker: {e}");
+            }
+        }
+        drop(tx);
+        for (i, res) in rx {
+            run.done += 1;
+            let item = &items[i];
+            match res {
+                ItemResult::Row { json, failed } => {
+                    run.analyzed += 1;
+                    if failed {
+                        run.failed += 1;
+                    }
+                    *run.by_analyzer.entry(item.analyzer.to_owned()).or_default() += 1;
+                    buffer.push((
+                        item.blob.to_string(),
+                        item.analyzer.to_owned(),
+                        item.version,
+                        json,
+                    ));
+                    if buffer.len() >= 256 {
+                        if let Err(e) = cache::analysis_put_many(&cfg.cache, &buffer) {
+                            write_error.get_or_insert(map_core(e));
+                            stop.store(true, Ordering::Relaxed);
+                        }
+                        buffer.clear();
+                    }
+                }
+                ItemResult::Missing => run.missing += 1,
+                ItemResult::Changed => run.changed += 1,
+            }
+            if last_progress.elapsed() >= Duration::from_millis(100) {
+                last_progress = Instant::now();
+                emit(run.done);
+            }
+        }
+    });
+    if let Err(e) = cache::analysis_put_many(&cfg.cache, &buffer) {
+        write_error.get_or_insert(map_core(e));
+    }
+    emit(run.done);
+    match write_error {
+        Some(e) => Err(e),
+        None => Ok(run),
+    }
+}
+
+/// Analyze the files of the selected packs' current releases into `cache.sqlite3`.
+///
+/// `analyzed` counts the rows written by this run (a `failed` row is a row: `failed` says how many
+/// of them), so `analyzed + cached + changed_on_disk + missing == blobs` for a complete run.
 pub fn analyze(
     cfg: &Config,
     req: &AnalyzeRequest,
     progress: &(dyn Fn(&Progress) + Sync),
 ) -> Result<AnalyzeReport, CatalogError> {
-    let _ = (cfg, req, progress);
-    todo!("WP-43")
+    let started = Instant::now();
+    let deadline = req.budget.map(|b| started + b);
+    let catalog = cfg.catalog()?.to_path_buf();
+    cfg.ensure_dirs()?;
+    let roots = Roots::load(&cfg.roots).map_err(map_data)?;
+    let (selected, unavailable) = select_packs(&catalog, &roots, &req.packs)?;
+    let current = if req.force {
+        HashMap::new()
+    } else {
+        cache::analysis_versions(&cfg.cache).map_err(map_core)?
+    };
+    let mut warnings = Vec::new();
+    let mut plans = Vec::new();
+    for (slug, pack) in &selected {
+        match plan_pack(&catalog, slug, pack, &current, req.force) {
+            Ok(Some(p)) => plans.push(p),
+            Ok(None) => {}
+            Err(e) => warnings.push(format!("{slug}: not analyzed: {e}")),
+        }
+    }
+    let mut report = AnalyzeReport {
+        complete: true,
+        packs: Vec::new(),
+        unavailable,
+        elapsed_ms: 0,
+        warnings,
+    };
+    let mut written = 0u64;
+    for mut plan in plans {
+        let pending = plan.items.len();
+        let mut out = AnalyzePack {
+            pack: plan.slug.clone(),
+            files: plan.files,
+            blobs: plan.blobs,
+            analyzed: 0,
+            cached: plan.cached,
+            failed: 0,
+            changed_on_disk: 0,
+            missing: 0,
+            by_analyzer: std::mem::take(&mut plan.by_analyzer),
+        };
+        if pending > 0 {
+            let run = run_pack(cfg, &roots, &mut plan, req, deadline, progress)?;
+            if run.done < pending {
+                report.complete = false;
+            }
+            out.analyzed = run.analyzed;
+            out.failed = run.failed;
+            out.changed_on_disk = run.changed;
+            out.missing = run.missing;
+            for (a, n) in run.by_analyzer {
+                *out.by_analyzer.entry(a).or_default() += n;
+            }
+            written += run.analyzed;
+            if run.changed > 0 {
+                report.warnings.push(format!(
+                    "{}: {} file(s) differ from the manifest (changed on disk) and were not analyzed",
+                    out.pack, run.changed
+                ));
+            }
+        }
+        report.packs.push(out);
+    }
+    if written > 0 {
+        // Facts reach the index through the pack signature's analysis marker (§19.2.6).
+        if let Err(e) = crate::reader::sync_index(&catalog, cfg, roots.clone()) {
+            report
+                .warnings
+                .push(format!("the index sync after analyze failed: {e}"));
+        }
+    }
+    report.elapsed_ms = started.elapsed().as_millis() as u64;
+    Ok(report)
 }
 
-/// Blobs per pack still without a current analysis row (app status bar, `doctor`).
+/// Blobs per pack still without a current analysis row (app status bar, `doctor`). Only packs
+/// whose root is available on this machine are listed.
 pub fn pending(cfg: &Config) -> Result<BTreeMap<String, u64>, CatalogError> {
-    let _ = cfg;
-    todo!("WP-43")
+    let catalog = cfg.catalog()?.to_path_buf();
+    cfg.ensure_dirs()?;
+    let roots = Roots::load(&cfg.roots).map_err(map_data)?;
+    let (selected, _) = select_packs(&catalog, &roots, &[])?;
+    let current = cache::analysis_versions(&cfg.cache).map_err(map_core)?;
+    let mut out = BTreeMap::new();
+    for (slug, pack) in &selected {
+        if let Ok(Some(p)) = plan_pack(&catalog, slug, pack, &current, false) {
+            out.insert(slug.clone(), p.items.len() as u64);
+        }
+    }
+    Ok(out)
 }
 
 /// One representation's analysis for `get_asset include_analysis` and the app detail panel.
@@ -113,8 +730,118 @@ pub struct AssetAnalysis {
     pub truncated: bool,
 }
 
+/// Cut size of the analysis block of `get_asset` / `show` (§10, §19.2.9).
+pub const MAX_ANALYSIS_BYTES: usize = 20 * 1024;
+
+/// Lists longer than this are cut first; the cap halves until the block fits.
+const LIST_CAP: usize = 64;
+
+fn cap_lists(v: &mut serde_json::Value, cap: usize) -> bool {
+    use serde_json::Value;
+    match v {
+        Value::Array(a) => {
+            let mut cut = a.len() > cap;
+            a.truncate(cap);
+            for x in a.iter_mut() {
+                cut |= cap_lists(x, cap);
+            }
+            cut
+        }
+        Value::Object(m) => {
+            let mut cut = false;
+            for x in m.values_mut() {
+                cut |= cap_lists(x, cap);
+            }
+            cut
+        }
+        _ => false,
+    }
+}
+
+fn status_name(s: AnalysisStatus) -> &'static str {
+    match s {
+        AnalysisStatus::Ok => "ok",
+        AnalysisStatus::Partial => "partial",
+        AnalysisStatus::Failed => "failed",
+    }
+}
+
+fn size_of(a: &AssetAnalysis) -> usize {
+    serde_json::to_vec(a).map_or(usize::MAX, |v| v.len())
+}
+
 /// Read from the cache only; never analyzes.
 pub fn asset_analysis(reader: &CatalogReader, id: &str) -> Result<AssetAnalysis, CatalogError> {
-    let _ = (reader, id);
-    todo!("WP-43")
+    let rec = reader.asset_rows(id)?;
+    let mut wanted: Vec<(String, String, &'static str, u32, String)> = Vec::new();
+    for r in &rec.reps {
+        let ext = Path::new(&r.rel)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if let Some((analyzer, version)) = analyzer_for(&ext) {
+            wanted.push((r.format.clone(), r.rel.clone(), analyzer, version, r.hash.clone()));
+        }
+    }
+    let pairs: Vec<(String, String)> = wanted
+        .iter()
+        .map(|w| (w.4.clone(), w.2.to_owned()))
+        .collect();
+    // An unreadable cache is a miss (I6).
+    let rows = cache::analysis_get_many(&reader.config().cache, &pairs)
+        .unwrap_or_else(|_| vec![None; pairs.len()]);
+    let mut reps = Vec::with_capacity(wanted.len());
+    for ((format, path, analyzer, version, _), row) in wanted.into_iter().zip(rows) {
+        let env = row
+            .filter(|(v, _)| *v == i64::from(version))
+            .and_then(|(_, json)| parse_envelope(&json));
+        reps.push(match env {
+            Some(env) => RepAnalysis {
+                format,
+                path,
+                analyzer: analyzer.to_owned(),
+                status: status_name(env.status).to_owned(),
+                reason: env.reason,
+                facts: serde_json::json!({
+                    "index": serde_json::to_value(&env.index).unwrap_or_default(),
+                    "facts": env.facts,
+                }),
+            },
+            None => RepAnalysis {
+                format,
+                path,
+                analyzer: analyzer.to_owned(),
+                status: "missing".to_owned(),
+                reason: None,
+                facts: serde_json::Value::Null,
+            },
+        });
+    }
+    let mut out = AssetAnalysis {
+        reps,
+        truncated: false,
+    };
+    // Lists are cut at LIST_CAP; then the cap halves until the block is <= 20 KB.
+    let mut cap = LIST_CAP;
+    loop {
+        for r in &mut out.reps {
+            out.truncated |= cap_lists(&mut r.facts, cap);
+        }
+        if size_of(&out) <= MAX_ANALYSIS_BYTES || cap <= 1 {
+            break;
+        }
+        cap /= 2;
+    }
+    while size_of(&out) > MAX_ANALYSIS_BYTES && out.reps.len() > 1 {
+        out.reps.pop();
+        out.truncated = true;
+    }
+    if size_of(&out) > MAX_ANALYSIS_BYTES {
+        if let Some(r) = out.reps.first_mut() {
+            r.facts = serde_json::Value::Null;
+            out.truncated = true;
+        }
+    }
+    Ok(out)
 }

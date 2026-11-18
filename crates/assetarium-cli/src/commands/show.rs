@@ -15,12 +15,18 @@ pub struct Args {
     /// List every file (text output; `--json` always has them)
     #[arg(long)]
     pub files: bool,
+    /// Add the cached analysis (triangles, rig, clips, image size, tile grid, duration)
+    #[arg(long)]
+    pub analysis: bool,
 }
 
 pub fn run(global: &Global, args: Args) -> ExitCode {
     support::run(global, |cfg| {
         let reader = CatalogReader::open(cfg)?;
-        let d = reader.asset(&args.id)?;
+        let mut d = reader.asset(&args.id)?;
+        if args.analysis {
+            d.analysis = Some(asset_catalog::analysis::asset_analysis(&reader, &d.id)?);
+        }
         if global.json {
             support::print_json(&d);
         } else {
@@ -72,6 +78,25 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
                         .collect::<Vec<_>>()
                         .join(", ")
                 );
+            }
+            if let Some(a) = &d.analysis {
+                for r in &a.reps {
+                    let mut line = format!("  analysis {} {}", r.format, r.status);
+                    if let Some(why) = &r.reason {
+                        line.push_str(&format!(" ({why})"));
+                    }
+                    if let Some(index) = r.facts.get("index").and_then(|i| i.as_object()) {
+                        for (k, v) in index {
+                            if !v.is_null() {
+                                line.push_str(&format!("  {k}={v}"));
+                            }
+                        }
+                    }
+                    println!("{line}");
+                }
+                if a.truncated {
+                    println!("  (long lists in the analysis are cut)");
+                }
             }
             if args.files {
                 for r in &d.reps {

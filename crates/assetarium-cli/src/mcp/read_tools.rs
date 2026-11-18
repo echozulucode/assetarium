@@ -62,7 +62,7 @@ pub struct SearchParams {
 pub struct GetAssetParams {
     /// Asset ID (ast_xxxxxxxx) or handle (pack/alias/name; an old handle redirects).
     pub id: String,
-    /// Include analysis data (not available before Phase 4; ignored).
+    /// Add `analysis` from the cache: per representation, triangles, rig, clips, image size, tile grid, duration (cut at 20 KB; run `analyze` to fill it).
     #[serde(default)]
     pub include_analysis: bool,
 }
@@ -235,7 +235,15 @@ impl Server {
         };
         tracing::info!(tool = "get_asset", "call");
         let id = p.id;
-        Ok(match blocking(move || reader.asset(&id)).await {
+        let want_analysis = p.include_analysis;
+        let read = move || {
+            let mut d = reader.asset(&id)?;
+            if want_analysis {
+                d.analysis = Some(asset_catalog::analysis::asset_analysis(&reader, &d.id)?);
+            }
+            Ok(d)
+        };
+        Ok(match blocking(read).await {
             Ok(d) => {
                 let mut text = format!(
                     "{} ({}) {} {} pack {} {}\nlicence {}\nformats: {}",
@@ -255,8 +263,16 @@ impl Server {
                 if let Some(old) = &d.redirected_from {
                     text.push_str(&format!("\nnote: {old} is an old handle; use {}", d.handle));
                 }
-                if p.include_analysis {
-                    text.push_str("\nnote: analysis is not available before Phase 4");
+                if let Some(a) = &d.analysis {
+                    let missing = a.reps.iter().filter(|r| r.status == "missing").count();
+                    if missing > 0 {
+                        text.push_str(&format!(
+                            "\nnote: {missing} representation(s) are not analyzed yet (run `assetarium-cli analyze`)"
+                        ));
+                    }
+                    if a.truncated {
+                        text.push_str("\nnote: long lists in the analysis are cut");
+                    }
                 }
                 structured(&d, text)
             }
