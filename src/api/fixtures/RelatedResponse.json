@@ -1,0 +1,26 @@
+{
+  "id": "ast_4K7Q2M9T",
+  "mode": "rig",
+  "related": [
+    {
+      "formats": [
+        "glb"
+      ],
+      "handle": "dungeon/animations/run",
+      "id": "ast_6HJ0RB5N",
+      "kind": "animation",
+      "match": {
+        "field": "filename",
+        "snippet": "Run"
+      },
+      "media": "model",
+      "name": "Run",
+      "pack": "dungeon",
+      "status": "active",
+      "subpack": "animations",
+      "tags": [],
+      "why": "rig"
+    }
+  ],
+  "total": 1
+}

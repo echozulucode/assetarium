@@ -1,0 +1,26 @@
+{
+  "cols": 8,
+  "confidence": 0.949999988079071,
+  "frames": [
+    [
+      "floor_01",
+      0,
+      0,
+      16,
+      16
+    ],
+    [
+      "wall_01",
+      17,
+      0,
+      16,
+      16
+    ]
+  ],
+  "margin": 0,
+  "method": "name",
+  "rows": 4,
+  "spacing": 1,
+  "tileH": 16,
+  "tileW": 16
+}

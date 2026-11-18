@@ -1,0 +1,15 @@
+[
+  {
+    "generation": 43,
+    "type": "catalog-changed"
+  },
+  {
+    "done": 1234,
+    "job": "analyze",
+    "message": "1234 analyzed, 2 failed",
+    "pack": null,
+    "state": "done",
+    "total": 1234,
+    "type": "job-progress"
+  }
+]

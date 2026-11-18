@@ -49,19 +49,19 @@ pub struct StartOptions {
 
 /// Shared app state. Cheap to clone through `Arc`.
 pub struct AppCore {
-    _private: (),
+    /// Everything behind the commands (WP-61; defined in `commands.rs`).
+    pub(crate) inner: commands::Inner,
 }
 
 impl AppCore {
     /// Never fails on a missing or broken catalog: the app then starts in setup mode
     /// (`AppState::setup_needed`), as Iconarium starts without a library.
     pub fn start(opts: StartOptions, sink: Arc<dyn EventSink>) -> Result<Arc<AppCore>, AppError> {
-        let _ = (opts, sink);
-        todo!("WP-61")
+        commands::start_with(opts, sink, commands::Hooks::default())
     }
 
     /// Stop workers and jobs; wait at most 2 s.
     pub fn shutdown(&self) {
-        todo!("WP-61")
+        commands::shutdown(self)
     }
 }

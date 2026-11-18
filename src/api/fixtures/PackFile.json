@@ -1,0 +1,12 @@
+[
+  {
+    "packPath": "dungeon/Dungeon%20Pack/gltf/chest.bin",
+    "rel": "Dungeon Pack/gltf/chest.bin",
+    "size": 18432
+  },
+  {
+    "packPath": "dungeon/Dungeon%20Pack/gltf/dungeon_texture.png",
+    "rel": "Dungeon Pack/gltf/dungeon_texture.png",
+    "size": 65536
+  }
+]

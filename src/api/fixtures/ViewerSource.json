@@ -1,0 +1,105 @@
+[
+  {
+    "clips": [
+      "Open_Lid",
+      "Close_Lid"
+    ],
+    "durationMs": null,
+    "files": [
+      {
+        "packPath": "dungeon/Dungeon%20Pack/gltf/chest.bin",
+        "rel": "Dungeon Pack/gltf/chest.bin",
+        "size": 18432
+      },
+      {
+        "packPath": "dungeon/Dungeon%20Pack/gltf/dungeon_texture.png",
+        "rel": "Dungeon Pack/gltf/dungeon_texture.png",
+        "size": 65536
+      }
+    ],
+    "format": "gltf",
+    "grid": null,
+    "height": null,
+    "kind": "model",
+    "main": {
+      "packPath": "dungeon/Dungeon%20Pack/gltf/chest.gltf",
+      "rel": "Dungeon Pack/gltf/chest.gltf",
+      "size": 2048
+    },
+    "problem": null,
+    "rig": "rig:3f9a0c21",
+    "width": null
+  },
+  {
+    "clips": [],
+    "durationMs": null,
+    "files": [],
+    "format": "png",
+    "grid": {
+      "cols": 8,
+      "confidence": 0.949999988079071,
+      "frames": [
+        [
+          "floor_01",
+          0,
+          0,
+          16,
+          16
+        ],
+        [
+          "wall_01",
+          17,
+          0,
+          16,
+          16
+        ]
+      ],
+      "margin": 0,
+      "method": "name",
+      "rows": 4,
+      "spacing": 1,
+      "tileH": 16,
+      "tileW": 16
+    },
+    "height": 67,
+    "kind": "sheet",
+    "main": {
+      "packPath": "dungeon/Dungeon%20Pack/Sprites/tiles_16x16.png",
+      "rel": "Dungeon Pack/Sprites/tiles_16x16.png",
+      "size": 4096
+    },
+    "problem": null,
+    "rig": null,
+    "width": 135
+  },
+  {
+    "clips": [],
+    "durationMs": 1250,
+    "files": [],
+    "format": "ogg",
+    "grid": null,
+    "height": null,
+    "kind": "audio",
+    "main": {
+      "packPath": "dungeon/Dungeon%20Pack/Audio/door_open.ogg",
+      "rel": "Dungeon Pack/Audio/door_open.ogg",
+      "size": 30000
+    },
+    "problem": null,
+    "rig": null,
+    "width": null
+  },
+  {
+    "clips": [],
+    "durationMs": null,
+    "files": [],
+    "format": null,
+    "grid": null,
+    "height": null,
+    "kind": "none",
+    "main": null,
+    "problem": "tombstoned: the asset has no files in the current release",
+    "rig": null,
+    "width": null
+  }
+]

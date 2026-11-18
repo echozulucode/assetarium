@@ -1,0 +1,16 @@
+{
+  "files": [
+    "packs/dungeon/tags.yaml"
+  ],
+  "notFound": [],
+  "updated": [
+    {
+      "category": "container",
+      "id": "ast_4K7Q2M9T",
+      "tags": [
+        "chest",
+        "treasure"
+      ]
+    }
+  ]
+}

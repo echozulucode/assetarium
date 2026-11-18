@@ -1,0 +1,47 @@
+[
+  {
+    "animated": false,
+    "category": "container",
+    "formats": [
+      "gltf",
+      "obj"
+    ],
+    "handle": "dungeon/dungeon-pack/chest",
+    "id": "ast_4K7Q2M9T",
+    "kind": "prop",
+    "matchField": "filename",
+    "media": "model",
+    "name": "chest",
+    "pack": "dungeon",
+    "rigged": true,
+    "row": 0,
+    "status": "active",
+    "subpack": "dungeon-pack",
+    "tags": [
+      "dungeon"
+    ],
+    "thumbVersion": "3fa2c9e01b7d"
+  },
+  {
+    "animated": false,
+    "category": null,
+    "formats": [
+      "png"
+    ],
+    "handle": "dungeon/dungeon-pack/tiles_16x16",
+    "id": "ast_8XW3PZ1D",
+    "kind": "sheet",
+    "matchField": null,
+    "media": "image",
+    "name": "tiles_16x16",
+    "pack": "dungeon",
+    "rigged": false,
+    "row": 1,
+    "status": "active",
+    "subpack": "dungeon-pack",
+    "tags": [
+      "dungeon"
+    ],
+    "thumbVersion": ""
+  }
+]

@@ -1,0 +1,22 @@
+{
+  "kept": [
+    {
+      "dest": "assets/vendor/dungeon/readme.txt",
+      "reason": "edited by hand"
+    }
+  ],
+  "lockUpdated": true,
+  "removed": [],
+  "skipped": [
+    {
+      "id": "ast_ZZZZZZZZ",
+      "reason": "not found"
+    }
+  ],
+  "written": [
+    {
+      "dest": "assets/vendor/dungeon/Dungeon Pack/gltf/chest.gltf",
+      "hash": "b3:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

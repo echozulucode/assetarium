@@ -1,0 +1,22 @@
+[
+  {
+    "name": "pack",
+    "other": 0,
+    "values": [
+      {
+        "count": 2,
+        "value": "dungeon"
+      }
+    ]
+  },
+  {
+    "name": "tile_size",
+    "other": 0,
+    "values": [
+      {
+        "count": 1,
+        "value": "16"
+      }
+    ]
+  }
+]

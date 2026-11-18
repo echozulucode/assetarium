@@ -1,0 +1,49 @@
+{
+  "catalog": {
+    "assets": 1234,
+    "generation": 42,
+    "packs": [
+      {
+        "assets": 1234,
+        "available": true,
+        "commitToRepo": true,
+        "license": "CC0-1.0",
+        "pack": "dungeon",
+        "publisher": "Kay Lousberg",
+        "release": "1.0.0",
+        "title": "Dungeon Kit"
+      }
+    ],
+    "path": "C:\\Projects\\assetarium-catalog",
+    "warnings": []
+  },
+  "jobs": [
+    {
+      "done": 120,
+      "job": "analyze",
+      "message": null,
+      "pack": "dungeon",
+      "state": "running",
+      "total": 1234
+    },
+    {
+      "done": 0,
+      "job": "thumbs",
+      "message": null,
+      "pack": null,
+      "state": "idle",
+      "total": 0
+    }
+  ],
+  "platform": "windows",
+  "settings": {
+    "autoAnalyze": true,
+    "background": "checker",
+    "cellSize": 160,
+    "preferredFormat": "gltf",
+    "viewerGrid": true
+  },
+  "setupNeeded": false,
+  "setupProblem": null,
+  "version": "0.1.0"
+}

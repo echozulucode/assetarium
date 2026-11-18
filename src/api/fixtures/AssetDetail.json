@@ -1,0 +1,67 @@
+{
+  "category": "container",
+  "companions": {
+    "gltf": [
+      {
+        "path": "Dungeon Pack/gltf/chest.bin",
+        "via": "gltf-buffer"
+      },
+      {
+        "path": "Dungeon Pack/gltf/dungeon_texture.png",
+        "via": "gltf-image"
+      }
+    ]
+  },
+  "facets": {
+    "theme": [
+      "dungeon"
+    ],
+    "tile_size": [
+      "16"
+    ]
+  },
+  "firstSeen": "1.0.0",
+  "handle": "dungeon/dungeon-pack/chest",
+  "id": "ast_4K7Q2M9T",
+  "kind": "prop",
+  "kits": [
+    {
+      "kit": "dungeon-props",
+      "role": "member"
+    }
+  ],
+  "lastSeen": "1.0.0",
+  "license": "CC0-1.0",
+  "media": "model",
+  "name": "chest",
+  "pack": "dungeon",
+  "reps": [
+    {
+      "format": "gltf",
+      "hash": "b3:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "path": "Dungeon Pack/gltf/chest.gltf",
+      "size": 2048
+    },
+    {
+      "format": "obj",
+      "hash": "b3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "path": "Dungeon Pack/obj/chest.obj",
+      "size": 1024
+    }
+  ],
+  "status": "active",
+  "subpack": "dungeon-pack",
+  "tags": [
+    {
+      "provisional": false,
+      "source": "rules",
+      "tag": "chest"
+    },
+    {
+      "confidence": 0.82,
+      "provisional": true,
+      "source": "llm",
+      "tag": "treasure"
+    }
+  ]
+}

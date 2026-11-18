@@ -1,0 +1,7 @@
+{
+  "autoAnalyze": true,
+  "background": "checker",
+  "cellSize": 160,
+  "preferredFormat": "gltf",
+  "viewerGrid": true
+}
