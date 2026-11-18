@@ -1451,3 +1451,12 @@ Prerequisites already on Eric's machine for Iconarium: Rust (rustup, MSVC build 
 - The lead commits `package-lock.json` (`npm install` once) and generated icons (WP-70 step 1) before WP-61/62 start.
 
 Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the dev bridge are accepted. Ownership of `crates/assetarium-app/` by the ui-engineer is recorded here and in the work packages; the role file is not edited (roles are emulated in this build, and the lead passes owned paths to each worker). v5a and v5b are committed separately: v5a at the freeze, v5b (`RulePacks::embedded()` with `kenney` and `limezu`, `grouping.format_dir_ids`) as the first commit of WP-51. Open questions with Eric's defaults are in `docs/evidence/phase4-6/wp-40/open-questions.md`; nothing is submitted to a paid API and no pack is added to Eric's real catalog until he says so.
+
+### 19.11 WP-41/WP-44 clarifications (lead, 2026-11-17)
+
+| § | Clarification |
+|---|---|
+| 19.2 | Analyzer `facts` JSON in `cache.sqlite3` is snake_case (the frozen structs carry no serde rename); the envelope `index` block is unchanged. Conversion to the camelCase of the UI types (`durationS`, `tileW`, …) happens once, in `assetarium-app`'s DTO mapping (WP-61), never in the cache |
+| 19.2 | FBX outside 7000–7999 (6.x and older) is `failed` with `unsupported:version`. ASCII FBX `triangles_est` is an estimate (`n/3`) |
+| 19.2 | `facts.grid` is emitted with `confidence` for any grid at ≥ 0.5; `index.cells`/`index.tile_size` only at ≥ 0.9, which is also the index's sheet rule (cells ≥ 4) |
+| 19.2 | `analyze()` takes no tile hints; `analyze_image` does. `fbx_vs_sibling` recomputes the sibling rule from the folder listing (no catalog read) |
