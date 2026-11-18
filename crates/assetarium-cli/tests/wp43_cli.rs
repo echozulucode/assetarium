@@ -82,15 +82,16 @@ fn cli_thumbs_report() {
         assert!(j.get(k).is_some(), "missing {k}: {j}");
     }
     assert_eq!(j["assets"], 6);
-    assert_eq!(j["rendered"], 10);
-    assert_eq!(j["placeholders"], 2);
+    // one count per asset (WP-34): 5 rendered + 1 placeholder = 6 assets
+    assert_eq!(j["rendered"], 5);
+    assert_eq!(j["placeholders"], 1);
     assert_eq!(j["failed"], 0);
     let again = e
         .run(&["thumbs", "--size", "128", "--size", "256", "--json"])
         .json();
     assert_eq!(
         (again["rendered"].as_u64(), again["cached"].as_u64()),
-        (Some(0), Some(10))
+        (Some(0), Some(5))
     );
     assert_eq!(e.run(&["thumbs", "--size", "0"]).code, 2);
     assert_eq!(e.run(&["thumbs", "nope"]).code, 3);

@@ -104,4 +104,4 @@ replay-s1-core DIR *ARGS:
 # Phase 3 acceptance, end to end (WP-32): pack add --from-manifest, pack update staging, apply,
 # index, through the asset-catalog API in a temporary catalog. Same DIR, same numbers. Not in ci.
 replay-s1 DIR *ARGS:
-    cargo run -q --release -p asset-catalog --example replay_s1 -- "{{DIR}}" {{ARGS}}
+    cargo run -q --release -p asset-catalog --example replay_s1_e2e -- "{{DIR}}" {{ARGS}}

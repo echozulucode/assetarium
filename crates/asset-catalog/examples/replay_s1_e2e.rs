@@ -3,7 +3,7 @@
 //! inputs are the four derived files in DIR (`v5.okf.ndjson`, `v61.manifest.ndjson`, `refs.ndjson`,
 //! `subpacks.yaml`, the last one only by the core replay).
 //!
-//! `cargo run --release -p asset-catalog --example replay_s1 -- DIR [--keep DIR2]`
+//! `cargo run --release -p asset-catalog --example replay_s1_e2e -- DIR [--keep DIR2]`
 //! Exit 0 when every number matches, 1 otherwise. Prints a JSON check list.
 
 use std::collections::HashMap;
@@ -57,7 +57,7 @@ impl Checks {
 }
 
 fn fail(msg: impl std::fmt::Display) -> ! {
-    eprintln!("replay_s1: {msg}");
+    eprintln!("replay_s1_e2e: {msg}");
     std::process::exit(2)
 }
 
@@ -110,7 +110,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let dir = PathBuf::from(
         args.next()
-            .unwrap_or_else(|| fail("usage: replay_s1 DIR [--keep DIR2]")),
+            .unwrap_or_else(|| fail("usage: replay_s1_e2e DIR [--keep DIR2]")),
     );
     let mut keep: Option<PathBuf> = None;
     while let Some(a) = args.next() {

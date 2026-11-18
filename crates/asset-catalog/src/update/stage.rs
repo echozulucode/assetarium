@@ -11,9 +11,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
+use std::io::ErrorKind;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use asset_core::clock::Clock;
@@ -763,6 +765,10 @@ impl HashCache {
             .filter(|e| !scan::racily_clean(e.mtime_ns, e.recorded_ns))
             .filter(|e| !need_sha256 || e.sha256.is_some())
     }
+    /// The newest line for `path`, whatever its stat.
+    pub fn line(&self, path: &RelPath) -> Option<&HashCacheEntry> {
+        self.entries.get(path)
+    }
     /// Remember a hash (buffered; written by [`HashCache::flush`]).
     pub fn record(&mut self, e: HashCacheEntry) {
         self.entries.insert(e.path.clone(), e.clone());
@@ -824,6 +830,49 @@ impl Progress {
             done,
             total,
         }
+    }
+}
+
+/// Files per stat/hash chunk of the first (deadline-exempt) chunk of a round: enough to prove
+/// progress, small enough not to overshoot a tight budget on a slow mount.
+const FIRST_CHUNK: usize = 16;
+/// Worker threads for stat and hash jobs (latency-bound on a network mount).
+const STAT_THREADS: usize = 16;
+
+static NO_CACHE: AtomicBool = AtomicBool::new(false);
+
+/// `--no-cache` (WP-34 D11): hash every file regardless of the hash cache. Only lines recorded
+/// since the saved walk was made (this staging) are reused, so resumed rounds still finish.
+/// Process-wide, like the progress hook.
+pub fn set_no_cache(on: bool) {
+    NO_CACHE.store(on, Ordering::Relaxed);
+}
+
+type StatHook = std::sync::Arc<dyn Fn(&Path) + Send + Sync>;
+static STAT_HOOK: std::sync::Mutex<Option<StatHook>> = std::sync::Mutex::new(None);
+
+/// Install a function called before every cache-confirming stat (a test hook that simulates a
+/// slow mount).
+pub fn set_stat_hook(hook: Option<StatHook>) {
+    if let Ok(mut g) = STAT_HOOK.lock() {
+        *g = hook;
+    }
+}
+
+fn call_stat_hook(p: &Path) {
+    let hook = STAT_HOOK.lock().ok().and_then(|g| g.clone());
+    if let Some(h) = hook {
+        h(p);
+    }
+}
+
+fn scanned_of(c: &HashCacheEntry, sha256: bool) -> ScannedFile {
+    ScannedFile {
+        path: c.path.clone(),
+        size: c.size,
+        mtime_ns: c.mtime_ns,
+        blake3: c.blake3,
+        sha256: c.sha256.filter(|_| sha256),
     }
 }
 
@@ -895,6 +944,10 @@ struct WalkHeader {
     /// to handle. The lines are then what was found so far, and a resumed run continues the walk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cursor: Option<Vec<String>>,
+    /// Walk entries before this index were confirmed by a stat in an earlier deadline-cut round
+    /// of this staging and are not stat'ed again (WP-34 D10).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    verified: usize,
     ignore: Vec<String>,
     ignored: usize,
     skipped_links: Vec<String>,
@@ -928,6 +981,10 @@ fn dto_skipped(s: Vec<SkippedDto>) -> Vec<Skipped> {
         .collect()
 }
 
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 fn unix_secs() -> i64 {
     scan::now_ns() / 1_000_000_000
 }
@@ -939,13 +996,15 @@ fn save_walk(
     scope: &str,
     root: &Path,
     cursor: Option<&[String]>,
+    keep: Option<(i64, usize)>,
 ) -> Result<(), CatalogError> {
     let header = WalkHeader {
         format: WALK_FORMAT,
         scope: scope.to_owned(),
         source: paths::display_path(root),
-        created: unix_secs(),
+        created: keep.map_or_else(unix_secs, |k| k.0),
         cursor: cursor.map(<[String]>::to_vec),
+        verified: keep.map_or(0, |k| k.1),
         ignore: ignore.to_vec(),
         ignored: w.ignored,
         skipped_links: w.skipped_links.clone(),
@@ -976,12 +1035,7 @@ fn save_walk(
 
 /// The saved walk, if it exists, is whole, was made with the same ignore globs, for the same
 /// scope and source folder, and is not older than [`WALK_MAX_AGE_SECS`].
-fn load_walk(
-    file: &Path,
-    root: &Path,
-    ignore: &[String],
-    scope: &str,
-) -> Option<(WalkResult, Option<Vec<String>>)> {
+fn load_walk(file: &Path, root: &Path, ignore: &[String], scope: &str) -> Option<LoadedWalk> {
     let text = fs::read_to_string(file).ok()?;
     let mut lines = text.lines();
     let header: WalkHeader = serde_json::from_str(lines.next()?).ok()?;
@@ -1004,8 +1058,8 @@ fn load_walk(
             mtime_ns: w.m,
         });
     }
-    Some((
-        WalkResult {
+    Some(LoadedWalk {
+        walk: WalkResult {
             entries,
             ignored: header.ignored,
             skipped_links: header.skipped_links,
@@ -1013,8 +1067,17 @@ fn load_walk(
             unindexable: dto_skipped(header.unindexable),
             unreadable: dto_skipped(header.unreadable),
         },
-        header.cursor,
-    ))
+        cursor: header.cursor,
+        created: header.created,
+        verified: header.verified,
+    })
+}
+
+struct LoadedWalk {
+    walk: WalkResult,
+    cursor: Option<Vec<String>>,
+    created: i64,
+    verified: usize,
 }
 
 /// Walk (or reuse the saved walk `<hashcache>/<id>.walk.ndjson`), then hash every selected file
@@ -1063,25 +1126,45 @@ fn hash_folder_inner(
 
     let mut walked_now = false;
     let mut reused_walk = true;
-    let resume = match load_walk(walk_file, canon, &req.opts.ignore, req.scope) {
-        Some((w, None)) => Some((w, None)),
-        Some((w, Some(cursor))) => {
-            Some((w.clone(), Some(scan::WalkProgress { partial: w, cursor })))
-        }
-        None => None,
-    };
+    let mut walk_created = unix_secs();
+    let mut verified = 0usize;
+    let resume = load_walk(walk_file, canon, &req.opts.ignore, req.scope);
     let mut walk = match resume {
-        Some((w, None)) => w,
+        Some(LoadedWalk {
+            walk,
+            cursor: None,
+            created,
+            verified: v,
+        }) => {
+            walk_created = created;
+            verified = v;
+            walk
+        }
         other => {
-            let progress = other.and_then(|(_, p)| p);
-            // A resumed (stopped) walk continues; entries found by the earlier call are
-            // stat'ed again below like any reused walk.
+            let progress = other.map(|l| {
+                walk_created = l.created;
+                let cursor = l.cursor.unwrap_or_default();
+                scan::WalkProgress {
+                    partial: l.walk,
+                    cursor,
+                }
+            });
+            // A resumed (stopped) walk continues.
             reused_walk = progress.is_some();
             match scan::walk_tree_until(canon, req.opts, req.deadline, progress)
                 .map_err(map_core)?
             {
                 scan::WalkStep::Done(w) => {
-                    save_walk(walk_file, &w, &req.opts.ignore, req.scope, canon, None)?;
+                    save_walk(
+                        walk_file,
+                        &w,
+                        &req.opts.ignore,
+                        req.scope,
+                        canon,
+                        None,
+                        None,
+                    )?;
+                    walk_created = unix_secs();
                     walked_now = true;
                     w
                 }
@@ -1093,6 +1176,7 @@ fn hash_folder_inner(
                         req.scope,
                         canon,
                         Some(&p.cursor),
+                        walk_created_keep(walk_created, reused_walk),
                     )?;
                     report_progress(&Progress::new("walk", p.partial.entries.len(), 0));
                     return Ok(HashOutcome::Incomplete(Progress::new(
@@ -1104,123 +1188,177 @@ fn hash_folder_inner(
             }
         }
     };
-    let walked = std::mem::take(&mut walk.entries);
-    // A reused walk is stale by nature: stat every entry again. A fresh walk just did.
-    let mut unreadable: Vec<Skipped> = Vec::new();
-    let mut entries: Vec<WalkEntry> = Vec::with_capacity(walked.len());
-    for mut e in walked {
-        if reused_walk {
-            match fs::symlink_metadata(&e.abs) {
-                Ok(md) if md.is_file() => {
-                    let (size, mtime_ns, _) = scan::stat_of(&md);
-                    e.size = size;
-                    e.mtime_ns = mtime_ns;
-                }
-                Ok(_) => continue,
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(err) => {
-                    if req.only.is_none_or(|f| f(&e.path)) {
-                        unreadable.push(Skipped {
-                            path: e.path.as_str().to_owned(),
-                            reason: err.to_string(),
-                        });
-                    }
-                    continue;
-                }
-            }
-        }
-        entries.push(e);
-    }
-    let selected: Vec<&WalkEntry> = entries
+    let hash_stage = if req.scope == "refs-from" {
+        "refs"
+    } else {
+        "hash"
+    };
+    let entries = std::mem::take(&mut walk.entries);
+    let selected_idx: Vec<usize> = entries
         .iter()
-        .filter(|e| req.only.is_none_or(|f| f(&e.path)))
+        .enumerate()
+        .filter(|(_, e)| req.only.is_none_or(|f| f(&e.path)))
+        .map(|(i, _)| i)
         .collect();
-    let total = selected.len();
+    let total = selected_idx.len();
+    let no_cache = NO_CACHE.load(Ordering::Relaxed);
+    // `--no-cache`: only lines recorded since this walk was made (this staging) are trusted, so
+    // resumed rounds do not hash everything again.
+    let since_ns = if no_cache {
+        if walked_now {
+            scan::now_ns()
+        } else {
+            walk_created.saturating_mul(1_000_000_000)
+        }
+    } else {
+        0
+    };
 
     let conn = schema::open_cache(&cfg.cache).map_err(map_data)?;
-    let mut todo: Vec<usize> = Vec::new();
-    // Entries whose cached hash is reused as it stands.
+    // Jobs: files whose cache line a stat must confirm (WP-34 D10: one stat each, inside the
+    // deadline-checked loop), then files with no usable line (hashed without any stat).
+    let mut direct: Vec<usize> = Vec::new();
+    let mut checks: Vec<usize> = Vec::new();
     let mut reused: HashMap<RelPath, ScannedFile> = HashMap::new();
-    for (i, e) in selected.iter().enumerate() {
-        let st = FileStat {
-            size: e.size,
-            mtime_ns: e.mtime_ns,
-            file_id: scan::file_id_of(&e.abs),
-        };
-        match cache.get(&e.path, &st, req.sha256) {
+    for &i in &selected_idx {
+        let e = &entries[i];
+        let line = cache.line(&e.path).filter(|c| {
+            c.recorded_ns >= since_ns
+                && !scan::racily_clean(c.mtime_ns, c.recorded_ns)
+                && (!req.sha256 || c.sha256.is_some())
+        });
+        let usable = match line {
             Some(c) => {
-                // A reference-bearing file needs usable references of its own class under this
-                // hash; else it is hashed (and parsed) again from one read of its bytes.
-                let refs_ok = !is_ref_bearing(&e.path)
+                !is_ref_bearing(&e.path)
                     || schema::get_refs(&conn, &c.blake3)
                         .map_err(map_data)?
-                        .is_some_and(|r| r.is_for(&e.path));
-                if refs_ok {
-                    reused.insert(
-                        e.path.clone(),
-                        ScannedFile {
-                            path: c.path.clone(),
-                            size: c.size,
-                            mtime_ns: c.mtime_ns,
-                            blake3: c.blake3,
-                            sha256: c.sha256.filter(|_| req.sha256),
-                        },
-                    );
-                } else {
-                    todo.push(i);
-                }
+                        .is_some_and(|r| r.is_for(&e.path))
             }
-            None => todo.push(i),
+            None => false,
+        };
+        match line {
+            Some(c) if usable && i < verified => {
+                // Confirmed by a stat in an earlier, deadline-cut round of this staging.
+                reused.insert(e.path.clone(), scanned_of(c, req.sha256));
+            }
+            Some(_) if usable => checks.push(i),
+            _ => direct.push(i),
         }
     }
-    let todo_full_len = todo.len();
-    if let Some(max) = req.max_files {
-        todo.truncate(max);
-    }
+    let jobs: Vec<usize> = checks.iter().chain(direct.iter()).copied().collect();
+    let n_checks = checks.len();
+    let unresolved_at_start = jobs.len();
 
-    let mut hashed: HashMap<RelPath, ScannedFile> = HashMap::new();
-    let mut attempted = 0usize;
-
-    if todo_full_len > 0 && walked_now && past_deadline(req.deadline) {
+    if !jobs.is_empty() && walked_now && past_deadline(req.deadline) {
         // Nothing starts after the deadline; the walk (if made now) is saved.
-        let stage = if walked_now { "walk" } else { "hash" };
         return Ok(HashOutcome::Incomplete(Progress::new(
-            stage,
-            total - todo_full_len,
+            "walk",
+            total - unresolved_at_start,
             total,
         )));
     }
 
-    // Each call hashes at least one chunk, so a budget too small for anything still makes
-    // progress and repeated calls finish.
+    enum Res {
+        Hashed(scan::HashedPath),
+        Failed(String),
+        Reused(HashCacheEntry),
+        Gone,
+        Deferred,
+    }
+    let hash_cap = AtomicUsize::new(0);
+    let max_hashes = req.max_files;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(STAT_THREADS)
+        .build()
+        .map_err(|e| CatalogError::Core(CoreError::other(e.to_string())))?;
+    let sha = req.sha256;
+
+    let mut hashed: HashMap<RelPath, ScannedFile> = HashMap::new();
+    let mut unreadable: Vec<Skipped> = Vec::new();
+    // Per job position: resolved well (reused or hashed) so a stat prefix can be remembered.
+    let mut ok_prefix_end: Option<usize> = None; // walk index of the first cand that is not ok
+    let mut resolved = 0usize;
+    let mut pos = 0usize;
     let mut first_chunk = true;
-    'chunks: for chunk in todo.chunks(HASHCACHE_FLUSH_EVERY) {
+    let mut deferred = false;
+    while pos < jobs.len() {
         if !first_chunk && past_deadline(req.deadline) {
             break;
         }
+        // Each call resolves at least a few files, so a budget too small for anything still
+        // makes progress and repeated calls finish.
+        let size = if first_chunk {
+            FIRST_CHUNK
+        } else {
+            HASHCACHE_FLUSH_EVERY
+        };
+        let chunk = &jobs[pos..jobs.len().min(pos + size)];
         let deadline = if first_chunk { None } else { req.deadline };
         first_chunk = false;
-        let sha = req.sha256;
-        let results: Vec<(usize, Option<Result<scan::HashedPath, String>>)> = chunk
-            .par_iter()
-            .map(|i| {
-                if deadline.is_some_and(|d| Instant::now() >= d) {
-                    return (*i, None);
-                }
-                let e = selected[*i];
-                let r = scan::hash_path(&e.abs, &e.path, sha, true).map_err(|err| err.to_string());
-                (*i, Some(r))
-            })
-            .collect();
-        let mut deferred = false;
+        let cache_ref = &cache;
+        let results: Vec<(usize, Res)> = pool.install(|| {
+            chunk
+                .par_iter()
+                .enumerate()
+                .map(|(k, &i)| {
+                    if deadline.is_some_and(|d| Instant::now() >= d) {
+                        return (i, Res::Deferred);
+                    }
+                    let e = &entries[i];
+                    let is_check = pos + k < n_checks;
+                    if is_check {
+                        call_stat_hook(&e.abs);
+                        match fs::symlink_metadata(&e.abs) {
+                            Ok(md) if md.is_file() => {
+                                let (size, mtime_ns, file_id) = scan::stat_of(&md);
+                                let st = FileStat {
+                                    size,
+                                    mtime_ns,
+                                    file_id,
+                                };
+                                if let Some(c) = cache_ref.get(&e.path, &st, sha) {
+                                    return (i, Res::Reused(c.clone()));
+                                }
+                            }
+                            Ok(_) if reused_walk => return (i, Res::Gone),
+                            Err(err) if reused_walk && err.kind() == ErrorKind::NotFound => {
+                                return (i, Res::Gone)
+                            }
+                            Err(err) => return (i, Res::Failed(err.to_string())),
+                            Ok(_) => {}
+                        }
+                    }
+                    if max_hashes.is_some_and(|m| hash_cap.fetch_add(1, Ordering::Relaxed) >= m) {
+                        return (i, Res::Deferred);
+                    }
+                    match scan::hash_path(&e.abs, &e.path, sha, true) {
+                        Ok(h) => (i, Res::Hashed(h)),
+                        Err(err) if reused_walk && err.kind() == ErrorKind::NotFound => {
+                            (i, Res::Gone)
+                        }
+                        Err(err) => (i, Res::Failed(err.to_string())),
+                    }
+                })
+                .collect()
+        });
         conn.execute_batch("BEGIN")
             .map_err(|e| map_data(e.into()))?;
-        for (i, r) in results {
-            let e = selected[i];
+        for (k, (i, r)) in results.into_iter().enumerate() {
+            let e = &entries[i];
+            let is_check = pos + k < n_checks;
+            let good = matches!(r, Res::Hashed(_) | Res::Reused(_));
+            if is_check && !good && ok_prefix_end.is_none() {
+                ok_prefix_end = Some(i);
+            }
             match r {
-                None => deferred = true,
-                Some(Ok(h)) => {
-                    attempted += 1;
+                Res::Deferred => deferred = true,
+                Res::Gone => resolved += 1,
+                Res::Reused(c) => {
+                    resolved += 1;
+                    reused.insert(e.path.clone(), scanned_of(&c, sha));
+                }
+                Res::Hashed(h) => {
+                    resolved += 1;
                     if let Some(r) = &h.refs {
                         schema::put_refs(&conn, &h.blake3, r).map_err(map_data)?;
                     }
@@ -1240,12 +1378,12 @@ fn hash_folder_inner(
                             size: h.size,
                             mtime_ns: h.mtime_ns,
                             blake3: h.blake3,
-                            sha256: h.sha256.filter(|_| req.sha256),
+                            sha256: h.sha256.filter(|_| sha),
                         },
                     );
                 }
-                Some(Err(reason)) => {
-                    attempted += 1;
+                Res::Failed(reason) => {
+                    resolved += 1;
                     unreadable.push(Skipped {
                         path: e.path.as_str().to_owned(),
                         reason,
@@ -1256,21 +1394,44 @@ fn hash_folder_inner(
         conn.execute_batch("COMMIT")
             .map_err(|e| map_data(e.into()))?;
         cache.flush()?;
+        pos += chunk.len();
         report_progress(&Progress::new(
-            "hash",
-            total - (todo_full_len - attempted),
+            hash_stage,
+            total - (unresolved_at_start - resolved),
             total,
         ));
         if deferred {
-            break 'chunks;
+            break;
         }
     }
     cache.flush()?;
 
-    if attempted < todo_full_len {
+    if resolved < unresolved_at_start {
+        // Remember how far the stat pass got, so a budget too small to confirm every cache
+        // line still advances from round to round (the confirmed prefix is trusted for the
+        // rest of this staging; `--rescan` starts over).
+        let first_unchecked = checks.get(pos).copied();
+        let new_verified = match (ok_prefix_end, first_unchecked) {
+            (Some(a), Some(b)) => a.min(b),
+            (Some(a), None) | (None, Some(a)) => a,
+            (None, None) => entries.len(),
+        };
+        if n_checks > 0 && pos > 0 && new_verified > verified {
+            let mut w = walk.clone();
+            w.entries = entries.clone();
+            save_walk(
+                walk_file,
+                &w,
+                &req.opts.ignore,
+                req.scope,
+                canon,
+                None,
+                Some((walk_created, new_verified)),
+            )?;
+        }
         return Ok(HashOutcome::Incomplete(Progress::new(
-            "hash",
-            total - (todo_full_len - attempted),
+            hash_stage,
+            total - (unresolved_at_start - resolved),
             total,
         )));
     }
@@ -1278,7 +1439,8 @@ fn hash_folder_inner(
     // Complete: assemble the scan from this run's hashes and the reused cache lines.
     let failed: HashSet<&str> = unreadable.iter().map(|u| u.path.as_str()).collect();
     let mut files: Vec<ScannedFile> = Vec::with_capacity(total);
-    for e in &selected {
+    for &i in &selected_idx {
+        let e = &entries[i];
         if failed.contains(e.path.as_str()) {
             continue;
         }
@@ -1288,6 +1450,12 @@ fn hash_folder_inner(
     }
     let result = scan::finish_scan(walk, files, unreadable, clock);
     Ok(HashOutcome::Complete(result))
+}
+
+/// A paused walk that resumes keeps its creation time (so the 24 h expiry and `--no-cache` see
+/// the staging's start); a fresh one starts now.
+fn walk_created_keep(created: i64, resumed: bool) -> Option<(i64, usize)> {
+    resumed.then_some((created, 0))
 }
 
 /// Result of [`borrow_refs`].

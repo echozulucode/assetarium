@@ -125,6 +125,11 @@ pub struct ThumbsRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ThumbsReport {
     pub complete: bool,
+    /// Assets visited in this run. `rendered + cached + placeholders + failed` equals it: each
+    /// asset is counted once, in the first of these it qualifies for (WP-34): `failed` when any
+    /// size failed, could not be served, or the asset could not be read; else `rendered` when any
+    /// size was drawn now; else `placeholders` when it only has placeholders; else `cached`
+    /// (every size was already cached). Thumbnails (asset x size) are not counted separately.
     pub assets: u64,
     pub rendered: u64,
     pub cached: u64,
@@ -170,6 +175,8 @@ struct Prepared {
     media: String,
     formats: Vec<String>,
     source: source::PreviewSource,
+    /// The asset is tombstoned (its placeholder says so).
+    tombstoned: bool,
     /// Format of the representation the thumbnail shows.
     shown: Option<String>,
     key: String,
@@ -329,6 +336,7 @@ fn prepare(reader: &CatalogReader, asset: &str) -> Result<Prepared, CatalogError
     formats.sort();
     formats.dedup();
     Ok(Prepared {
+        tombstoned: detail.status == "tombstoned",
         id: rec.id,
         handle: rec.handle,
         name: rec.name,
@@ -585,9 +593,17 @@ impl PreviewService {
             source::PreviewSource::Placeholder { badge, .. } => Some(badge.clone()),
             _ => None,
         };
-        let ph_problem = ph_badge
-            .as_ref()
-            .map(|b| format!("no_preview:{}", b.to_ascii_lowercase()));
+        let ph_problem = ph_badge.as_ref().map(|b| {
+            // A tombstoned asset has a fixed code (WP-34); a placeholder with no format badge
+            // is plain `no_preview`.
+            if p.tombstoned {
+                "tombstoned".to_owned()
+            } else if b == "?" || b.is_empty() {
+                "no_preview".to_owned()
+            } else {
+                format!("no_preview:{}", b.to_ascii_lowercase())
+            }
+        });
         let path = self.file_of(&p.key, size);
         let hit = if how.bytes {
             match std::fs::read(&path) {
@@ -972,34 +988,46 @@ impl PreviewService {
                 let Some(id) = ids.get(i) else { break };
                 match prepare(reader, id) {
                     Ok(p) => {
+                        let (mut any_failed, mut any_rendered, mut any_cached, mut any_ph) =
+                            (false, false, false, false);
                         for &size in &sizes {
                             match self.serve(Some(&roots), &p, size, serve_how) {
-                                Ok(Some((t, served))) => {
-                                    match served {
-                                        Served::Cached => cached.fetch_add(1, Ordering::Relaxed),
-                                        Served::Rendered(ms) => {
-                                            bytes
-                                                .fetch_add(t.bytes.len() as u64, Ordering::Relaxed);
-                                            if let Ok(mut g) = times.lock() {
-                                                g.push(ms);
-                                            }
-                                            rendered.fetch_add(1, Ordering::Relaxed)
+                                Ok(Some((t, served))) => match served {
+                                    Served::Cached => any_cached = true,
+                                    Served::Rendered(ms) => {
+                                        bytes.fetch_add(t.bytes.len() as u64, Ordering::Relaxed);
+                                        if let Ok(mut g) = times.lock() {
+                                            g.push(ms);
                                         }
-                                        Served::Placeholder => {
-                                            placeholders.fetch_add(1, Ordering::Relaxed)
-                                        }
-                                        Served::Failed => failed.fetch_add(1, Ordering::Relaxed),
-                                    };
-                                }
+                                        any_rendered = true;
+                                    }
+                                    Served::Placeholder => any_ph = true,
+                                    Served::Failed => any_failed = true,
+                                },
                                 Ok(None) => {}
                                 Err(e) => {
                                     tracing::warn!("thumbs: {id}: {e}");
-                                    failed.fetch_add(1, Ordering::Relaxed);
+                                    any_failed = true;
                                 }
                             }
                         }
+                        let slot = if any_failed {
+                            &failed
+                        } else if any_rendered {
+                            &rendered
+                        } else if any_ph {
+                            &placeholders
+                        } else if any_cached {
+                            &cached
+                        } else {
+                            &failed
+                        };
+                        slot.fetch_add(1, Ordering::Relaxed);
                     }
-                    Err(e) => tracing::warn!("thumbs: {id}: {e}"),
+                    Err(e) => {
+                        tracing::warn!("thumbs: {id}: {e}");
+                        failed.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
                 let done = visited.fetch_add(1, Ordering::SeqCst) + 1;
                 let due = last_progress.lock().is_ok_and(|mut g| {

@@ -1211,11 +1211,18 @@ impl Catalog {
         if !r.tags.iter().all(|t| a.tags.contains(t)) {
             return false;
         }
-        if r.rigged.is_some_and(|v| v != a.rigged) {
-            return false;
+        // Rigging and animation are facts of models: `false` matches unrigged / unanimated
+        // models only, never images or sounds, as the facet counts do (WP-34, FE-4 L5).
+        let model = self.dict.media.get("model") == Some(a.media);
+        if let Some(v) = r.rigged {
+            if v != a.rigged || (!v && !model) {
+                return false;
+            }
         }
-        if r.animated.is_some_and(|v| v != a.animated) {
-            return false;
+        if let Some(v) = r.animated {
+            if v != a.animated || (!v && !model) {
+                return false;
+            }
         }
         if r.tile.is_some_and(|t| a.tile != t) {
             return false;

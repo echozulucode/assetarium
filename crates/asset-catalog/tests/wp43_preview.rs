@@ -206,11 +206,12 @@ fn warm_reports_budget_and_resumes() {
     let a = svc.warm(&r, &req, &|_| {}).unwrap();
     assert!(a.complete);
     assert_eq!(a.assets, 6);
-    // tile, cube, tone, mini render; hostile fails; only.fbx is a placeholder; two sizes each
-    assert_eq!((a.rendered, a.failed, a.placeholders), (8, 2, 2), "{a:?}");
+    // tile, cube, tone, mini render; hostile fails; only.fbx is a placeholder: one count per
+    // asset (WP-34), two sizes each make 12 thumbnails
+    assert_eq!((a.rendered, a.failed, a.placeholders), (4, 1, 1), "{a:?}");
     assert!(a.bytes_written > 0 && a.p95_ms >= a.p50_ms);
     let b = svc.warm(&r, &req, &|_| {}).unwrap();
-    assert_eq!((b.rendered, b.cached), (0, 8), "{b:?}");
+    assert_eq!((b.rendered, b.cached), (0, 4), "{b:?}");
     assert!(svc
         .warm(
             &r,
