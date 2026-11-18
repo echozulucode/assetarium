@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Instant, UNIX_EPOCH};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use rayon::prelude::*;
@@ -220,6 +220,35 @@ fn lossy_rel(root: &Path, abs: &Path) -> String {
 }
 
 fn walk(root: &Path, ignore: &IgnoreSet) -> Result<Walked, CoreError> {
+    match walk_step(root, ignore, None, Walked::default(), None)? {
+        (w, None) => Ok(w),
+        (_, Some(_)) => Err(CoreError::other("walk paused without a deadline")),
+    }
+}
+
+fn rel_comps(root: &Path, p: &Path) -> Vec<String> {
+    p.strip_prefix(root)
+        .unwrap_or(p)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Entries between deadline checks (and the least progress a resumed walk makes per call).
+const WALK_CHECK_EVERY: usize = 64;
+
+/// The walk, optionally stopping at `deadline` and continuing a paused one. `resume` is the path
+/// (components) of the first entry not yet handled: entries before it are skipped without being
+/// handled again (a folder that sorts before it is not entered, an ancestor of it is entered but
+/// not handled again). Returns the state so far and, when paused, the next entry's components.
+fn walk_step(
+    root: &Path,
+    ignore: &IgnoreSet,
+    deadline: Option<Instant>,
+    mut w: Walked,
+    mut resume: Option<Vec<String>>,
+) -> Result<(Walked, Option<Vec<String>>), CoreError> {
+    let mut handled = 0usize;
     let md = fs::metadata(root)?;
     if !md.is_dir() {
         return Err(CoreError::Invalid(format!(
@@ -227,7 +256,6 @@ fn walk(root: &Path, ignore: &IgnoreSet) -> Result<Walked, CoreError> {
             root.display()
         )));
     }
-    let mut w = Walked::default();
     let mut it = WalkDir::new(root)
         .follow_links(false)
         .sort_by_file_name()
@@ -250,6 +278,27 @@ fn walk(root: &Path, ignore: &IgnoreSet) -> Result<Walked, CoreError> {
         if entry.depth() == 0 {
             continue;
         }
+        if resume.is_some() || deadline.is_some() {
+            let comps = rel_comps(root, entry.path());
+            if let Some(r) = &resume {
+                if comps.len() < r.len() && r[..comps.len()] == comps[..] {
+                    continue; // an ancestor of the resume point: enter it, handled before
+                }
+                if comps < *r {
+                    if entry.file_type().is_dir() {
+                        it.skip_current_dir();
+                    }
+                    continue;
+                }
+                resume = None;
+            }
+            if let Some(d) = deadline {
+                if handled >= WALK_CHECK_EVERY && Instant::now() >= d {
+                    return Ok((w, Some(comps)));
+                }
+            }
+        }
+        handled += 1;
         let ft = entry.file_type();
         let md = entry.metadata().ok();
         if is_link(ft) {
@@ -309,7 +358,7 @@ fn walk(root: &Path, ignore: &IgnoreSet) -> Result<Walked, CoreError> {
             }),
         }
     }
-    Ok(w)
+    Ok((w, None))
 }
 
 /// One read of the file feeds every enabled hash.
@@ -500,6 +549,91 @@ pub fn walk_tree(root: &Path, opts: &ScanOptions) -> Result<WalkResult, CoreErro
         unindexable: w.unindexable,
         unreadable: w.unreadable,
     })
+}
+
+/// A walk stopped at its deadline: what was found so far (entries in walk order, not sorted) and
+/// the components of the next entry to handle.
+#[derive(Clone, Debug)]
+pub struct WalkProgress {
+    pub partial: WalkResult,
+    pub cursor: Vec<String>,
+}
+
+/// Result of [`walk_tree_until`].
+#[derive(Clone, Debug)]
+pub enum WalkStep {
+    Done(WalkResult),
+    Paused(WalkProgress),
+}
+
+/// [`walk_tree`] that stops after `deadline` (checked every 64 entries, and only once at least 64
+/// entries were handled in this call, so every call makes progress) and continues from a
+/// [`WalkProgress`]. Continuing a walk gives the same entries as one uninterrupted walk of an
+/// unchanged tree.
+pub fn walk_tree_until(
+    root: &Path,
+    opts: &ScanOptions,
+    deadline: Option<Instant>,
+    resume: Option<WalkProgress>,
+) -> Result<WalkStep, CoreError> {
+    let ignore = IgnoreSet::new(&opts.ignore)?;
+    let (start, cursor) = match resume {
+        Some(p) => (
+            Walked {
+                candidates: p
+                    .partial
+                    .entries
+                    .into_iter()
+                    .map(|e| Candidate {
+                        rel: e.path,
+                        abs: e.abs,
+                        size: e.size,
+                        mtime_ns: e.mtime_ns,
+                    })
+                    .collect(),
+                ignored: p.partial.ignored,
+                skipped_links: p.partial.skipped_links,
+                nested_repos: p.partial.nested_repos,
+                unindexable: p.partial.unindexable,
+                unreadable: p.partial.unreadable,
+            },
+            Some(p.cursor),
+        ),
+        None => (Walked::default(), None),
+    };
+    let (w, next) = walk_step(root, &ignore, deadline, start, cursor)?;
+    let mut entries: Vec<WalkEntry> = w
+        .candidates
+        .into_iter()
+        .map(|c| WalkEntry {
+            path: c.rel,
+            abs: c.abs,
+            size: c.size,
+            mtime_ns: c.mtime_ns,
+        })
+        .collect();
+    let mut result = WalkResult {
+        entries: Vec::new(),
+        ignored: w.ignored,
+        skipped_links: w.skipped_links,
+        nested_repos: w.nested_repos,
+        unindexable: w.unindexable,
+        unreadable: w.unreadable,
+    };
+    match next {
+        Some(cursor) => {
+            result.entries = entries;
+            Ok(WalkStep::Paused(WalkProgress {
+                partial: result,
+                cursor,
+            }))
+        }
+        None => {
+            entries.sort_by(|a, b| a.path.as_str().as_bytes().cmp(b.path.as_str().as_bytes()));
+            result.entries = entries;
+            Ok(WalkStep::Done(result))
+        }
+    }
 }
 
 /// The hashes of one file and, when asked and the file is reference-bearing, its parsed references.

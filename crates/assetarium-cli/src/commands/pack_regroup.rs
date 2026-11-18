@@ -53,10 +53,17 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             if global.json {
                 support::print_json(&r);
             } else {
-                println!(
-                    "applied regroup of {} release {} (seq {}); ledger {}",
-                    r.pack, r.release, r.seq, r.ledger
-                );
+                if r.applied {
+                    println!(
+                        "applied regroup of {} release {} (seq {}); ledger {}",
+                        r.pack, r.release, r.seq, r.ledger
+                    );
+                } else {
+                    println!(
+                        "nothing to apply: {} release {} is already committed unchanged",
+                        r.pack, r.release
+                    );
+                }
                 for w in &r.warnings {
                     eprintln!("warning: {w}");
                 }
@@ -80,9 +87,8 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             print!("{}", staged.report.render_text());
             println!("staged in {}", staged.dir.display());
             println!(
-                "apply with: assetarium-cli pack regroup {} --apply {}",
-                staged.report.pack,
-                staged.dir.join(stage::STAGED_REPORT).display()
+                "apply with: {}",
+                crate::commands::pack_update::apply_hint("regroup", &staged)
             );
         }
         Ok(exit::OK)

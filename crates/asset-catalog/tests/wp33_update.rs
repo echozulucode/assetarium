@@ -374,8 +374,8 @@ fn m2_apply_refuses_a_ledger_that_does_not_describe_the_manifest() {
             }
         });
         match apply::apply(&env.cfg, &apply_req(&staged.dir)) {
-            Err(CatalogError::Invalid(m)) => assert!(m.contains("staged manifest"), "{case}: {m}"),
-            other => panic!("{case}: {other:?}"),
+            Err(e) => assert!(e.to_string().contains("staged manifest"), "{case}: {e}"),
+            Ok(_) => panic!("{case}: applied"),
         }
         assert_eq!(
             env.ledger(PACK).ledger.header.release.as_str(),
@@ -661,3 +661,18 @@ fn l5_relink_verifies_the_folder_before_it_becomes_the_root() {
 
 #[allow(dead_code)]
 fn unused(_: PackId) {}
+
+#[test]
+fn d7_apply_warns_when_the_recorded_root_no_longer_matches() {
+    let env = Env::new();
+    let v1 = env.add_fixture(7); // records v1 as the root
+    let v2 = v2_of(&env, &v1);
+    let staged = env.fake_stage("2.0.0", &v2, |_| {});
+    fs::remove_dir_all(&v1).unwrap();
+    let res = apply::apply(&env.cfg, &apply_req(&staged.dir)).unwrap();
+    assert!(
+        res.warnings.iter().any(|w| w.starts_with("root_mismatch")),
+        "{:?}",
+        res.warnings
+    );
+}

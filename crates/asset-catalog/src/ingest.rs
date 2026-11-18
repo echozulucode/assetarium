@@ -399,6 +399,84 @@ pub fn pack_add_with(
     clock: &dyn Clock,
     minter: &mut IdMinter,
 ) -> Result<PackAddResult, CatalogError> {
+    pack_add_inner(cfg, req, clock, minter, None)
+}
+
+/// `--budget-secs` / `--rescan` of `pack add --from`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AddResume {
+    pub budget: Option<std::time::Duration>,
+    pub rescan: bool,
+}
+
+/// Result of [`pack_add_resumable`].
+#[derive(Debug)]
+pub enum PackAddOutcome {
+    Added(Box<PackAddResult>),
+    /// The budget ran out: the walk and hashes so far are saved (exit 6); run the same command.
+    Incomplete(crate::update::stage::Progress),
+}
+
+/// [`pack_add_with`] whose walk and hashing run through the resumable hasher of §18.6
+/// (`update::stage::hash_folder`, outside the catalog lock): the hash cache and the saved walk are
+/// shared with `pack update --from` and `--refs-from`. When the budget runs out nothing is written
+/// to the catalog.
+pub fn pack_add_resumable(
+    cfg: &Config,
+    req: &PackAddRequest,
+    resume: AddResume,
+    clock: &dyn Clock,
+    minter: &mut IdMinter,
+) -> Result<PackAddOutcome, CatalogError> {
+    use crate::update::stage::{self, HashOutcome, HashRequest};
+    let catalog = cfg.catalog()?.to_path_buf();
+    let from = canonical_dir(&req.from, "--from")?;
+    refuse_catalog_in_roots(&catalog, Some(&from), &cfg.roots)?;
+    refuse_local_in_catalog(&catalog, &stage::local_paths(cfg))?;
+    if from.starts_with(canonical_lenient(&catalog)?) {
+        return Err(CatalogError::Denied(format!(
+            "the pack folder {} is inside the catalog",
+            from.display()
+        )));
+    }
+    let yaml_path = PackYaml::path_in(&catalog, &req.pack);
+    let mut py = if yaml_path.exists() {
+        PackYaml::load(&yaml_path).map_err(map_core)?
+    } else {
+        PackYaml::new(req.pack.clone())
+    };
+    merge_flags(&mut py, req)?;
+    let opts = py.scan_options();
+    let scope = format!("add:{}:{}", req.pack, req.version);
+    let hash_req = HashRequest {
+        dir: &from,
+        opts: &opts,
+        sha256: opts.sha256,
+        only: None,
+        deadline: resume.budget.map(|b| std::time::Instant::now() + b),
+        max_files: None,
+        rescan: resume.rescan,
+        scope: &scope,
+    };
+    match stage::hash_folder(cfg, &hash_req, clock)? {
+        HashOutcome::Incomplete(p) => Ok(PackAddOutcome::Incomplete(p)),
+        HashOutcome::Complete(scanned) => Ok(PackAddOutcome::Added(Box::new(pack_add_inner(
+            cfg,
+            req,
+            clock,
+            minter,
+            Some(scanned),
+        )?))),
+    }
+}
+
+fn pack_add_inner(
+    cfg: &Config,
+    req: &PackAddRequest,
+    clock: &dyn Clock,
+    minter: &mut IdMinter,
+    prescanned: Option<scan::ScanResult>,
+) -> Result<PackAddResult, CatalogError> {
     let catalog = cfg.catalog()?.to_path_buf();
     let from = canonical_dir(&req.from, "--from")?;
     let rules_packs = RulePacks::embedded();
@@ -466,7 +544,10 @@ pub fn pack_add_with(
 
     // Scan (asset files are opened read-only and links are never followed).
     let opts = py.scan_options();
-    let scanned = scan::scan(&from, &opts, clock).map_err(map_core)?;
+    let scanned = match prescanned {
+        Some(s) => s,
+        None => scan::scan(&from, &opts, clock).map_err(map_core)?,
+    };
     if !scanned.unreadable.is_empty() {
         let list: Vec<String> = scanned
             .unreadable

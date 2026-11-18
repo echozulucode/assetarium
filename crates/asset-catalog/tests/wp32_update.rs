@@ -1434,16 +1434,11 @@ fn regroup_with_unchanged_rules_changes_nothing() {
     let before = env.ledger(PACK);
     let mut req = apply_req(&staged.dir, &[]);
     req.kind = ReportKind::Regroup;
-    apply::apply(&env.cfg, &req).unwrap();
+    // WP-33 D6: nothing changed, so there is nothing to apply and nothing is written.
+    let r = apply::apply(&env.cfg, &req).unwrap();
+    assert!(!r.applied);
     let after = env.ledger(PACK);
-    assert_eq!(
-        after.ledger.entries, before.ledger.entries,
-        "entries identical"
-    );
-    let (mut h0, mut h1) = (before.ledger.header.clone(), after.ledger.header.clone());
-    assert_eq!(h1.prev, Some(before.hash));
-    (h0.created, h1.created, h0.prev, h1.prev) = Default::default();
-    assert_eq!(h0, h1, "the header differs only in created and prev");
+    assert_eq!(after.hash, before.hash, "the ledger file is untouched");
 }
 
 #[test]

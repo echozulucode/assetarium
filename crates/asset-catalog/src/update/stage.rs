@@ -827,6 +827,26 @@ impl Progress {
     }
 }
 
+type ProgressHook = Box<dyn Fn(&Progress) + Send + Sync>;
+static PROGRESS_HOOK: std::sync::Mutex<Option<ProgressHook>> = std::sync::Mutex::new(None);
+
+/// Install a function called with the progress of a long hashing run (after the walk is stopped
+/// and after every flushed chunk of files); the CLI prints it to stderr in text mode. The hook
+/// does its own throttling.
+pub fn set_progress_hook(hook: Option<ProgressHook>) {
+    if let Ok(mut g) = PROGRESS_HOOK.lock() {
+        *g = hook;
+    }
+}
+
+fn report_progress(p: &Progress) {
+    if let Ok(g) = PROGRESS_HOOK.lock() {
+        if let Some(h) = g.as_ref() {
+            h(p);
+        }
+    }
+}
+
 /// What to hash in one folder.
 pub struct HashRequest<'a> {
     pub dir: &'a Path,
@@ -871,6 +891,10 @@ struct WalkHeader {
     source: String,
     /// Unix seconds.
     created: i64,
+    /// Set when the walk itself was stopped by `--budget-secs`: the components of the next entry
+    /// to handle. The lines are then what was found so far, and a resumed run continues the walk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cursor: Option<Vec<String>>,
     ignore: Vec<String>,
     ignored: usize,
     skipped_links: Vec<String>,
@@ -914,12 +938,14 @@ fn save_walk(
     ignore: &[String],
     scope: &str,
     root: &Path,
+    cursor: Option<&[String]>,
 ) -> Result<(), CatalogError> {
     let header = WalkHeader {
         format: WALK_FORMAT,
         scope: scope.to_owned(),
         source: paths::display_path(root),
         created: unix_secs(),
+        cursor: cursor.map(<[String]>::to_vec),
         ignore: ignore.to_vec(),
         ignored: w.ignored,
         skipped_links: w.skipped_links.clone(),
@@ -950,7 +976,12 @@ fn save_walk(
 
 /// The saved walk, if it exists, is whole, was made with the same ignore globs, for the same
 /// scope and source folder, and is not older than [`WALK_MAX_AGE_SECS`].
-fn load_walk(file: &Path, root: &Path, ignore: &[String], scope: &str) -> Option<WalkResult> {
+fn load_walk(
+    file: &Path,
+    root: &Path,
+    ignore: &[String],
+    scope: &str,
+) -> Option<(WalkResult, Option<Vec<String>>)> {
     let text = fs::read_to_string(file).ok()?;
     let mut lines = text.lines();
     let header: WalkHeader = serde_json::from_str(lines.next()?).ok()?;
@@ -973,14 +1004,17 @@ fn load_walk(file: &Path, root: &Path, ignore: &[String], scope: &str) -> Option
             mtime_ns: w.m,
         });
     }
-    Some(WalkResult {
-        entries,
-        ignored: header.ignored,
-        skipped_links: header.skipped_links,
-        nested_repos: header.nested_repos,
-        unindexable: dto_skipped(header.unindexable),
-        unreadable: dto_skipped(header.unreadable),
-    })
+    Some((
+        WalkResult {
+            entries,
+            ignored: header.ignored,
+            skipped_links: header.skipped_links,
+            nested_repos: header.nested_repos,
+            unindexable: dto_skipped(header.unindexable),
+            unreadable: dto_skipped(header.unreadable),
+        },
+        header.cursor,
+    ))
 }
 
 /// Walk (or reuse the saved walk `<hashcache>/<id>.walk.ndjson`), then hash every selected file
@@ -1029,14 +1063,45 @@ fn hash_folder_inner(
 
     let mut walked_now = false;
     let mut reused_walk = true;
-    let mut walk = match load_walk(walk_file, canon, &req.opts.ignore, req.scope) {
-        Some(w) => w,
-        None => {
-            let w = scan::walk_tree(canon, req.opts).map_err(map_core)?;
-            save_walk(walk_file, &w, &req.opts.ignore, req.scope, canon)?;
-            walked_now = true;
-            reused_walk = false;
-            w
+    let resume = match load_walk(walk_file, canon, &req.opts.ignore, req.scope) {
+        Some((w, None)) => Some((w, None)),
+        Some((w, Some(cursor))) => {
+            Some((w.clone(), Some(scan::WalkProgress { partial: w, cursor })))
+        }
+        None => None,
+    };
+    let mut walk = match resume {
+        Some((w, None)) => w,
+        other => {
+            let progress = other.and_then(|(_, p)| p);
+            // A resumed (stopped) walk continues; entries found by the earlier call are
+            // stat'ed again below like any reused walk.
+            reused_walk = progress.is_some();
+            match scan::walk_tree_until(canon, req.opts, req.deadline, progress)
+                .map_err(map_core)?
+            {
+                scan::WalkStep::Done(w) => {
+                    save_walk(walk_file, &w, &req.opts.ignore, req.scope, canon, None)?;
+                    walked_now = true;
+                    w
+                }
+                scan::WalkStep::Paused(p) => {
+                    save_walk(
+                        walk_file,
+                        &p.partial,
+                        &req.opts.ignore,
+                        req.scope,
+                        canon,
+                        Some(&p.cursor),
+                    )?;
+                    report_progress(&Progress::new("walk", p.partial.entries.len(), 0));
+                    return Ok(HashOutcome::Incomplete(Progress::new(
+                        "walk",
+                        p.partial.entries.len(),
+                        0,
+                    )));
+                }
+            }
         }
     };
     let walked = std::mem::take(&mut walk.entries);
@@ -1116,7 +1181,7 @@ fn hash_folder_inner(
     let mut hashed: HashMap<RelPath, ScannedFile> = HashMap::new();
     let mut attempted = 0usize;
 
-    if todo_full_len > 0 && past_deadline(req.deadline) {
+    if todo_full_len > 0 && walked_now && past_deadline(req.deadline) {
         // Nothing starts after the deadline; the walk (if made now) is saved.
         let stage = if walked_now { "walk" } else { "hash" };
         return Ok(HashOutcome::Incomplete(Progress::new(
@@ -1126,11 +1191,15 @@ fn hash_folder_inner(
         )));
     }
 
+    // Each call hashes at least one chunk, so a budget too small for anything still makes
+    // progress and repeated calls finish.
+    let mut first_chunk = true;
     'chunks: for chunk in todo.chunks(HASHCACHE_FLUSH_EVERY) {
-        if past_deadline(req.deadline) {
+        if !first_chunk && past_deadline(req.deadline) {
             break;
         }
-        let deadline = req.deadline;
+        let deadline = if first_chunk { None } else { req.deadline };
+        first_chunk = false;
         let sha = req.sha256;
         let results: Vec<(usize, Option<Result<scan::HashedPath, String>>)> = chunk
             .par_iter()
@@ -1187,6 +1256,11 @@ fn hash_folder_inner(
         conn.execute_batch("COMMIT")
             .map_err(|e| map_data(e.into()))?;
         cache.flush()?;
+        report_progress(&Progress::new(
+            "hash",
+            total - (todo_full_len - attempted),
+            total,
+        ));
         if deferred {
             break 'chunks;
         }

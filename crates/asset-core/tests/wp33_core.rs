@@ -58,9 +58,10 @@ fn m1_racily_clean_rule() {
     assert!(scan::racily_clean(99 * s, 100 * s));
     assert!(scan::racily_clean(98 * s + 1, 100 * s));
     assert!(
-        !scan::racily_clean(98 * s, 100 * s),
-        "exactly 2 s before is old enough"
+        scan::racily_clean(98 * s, 100 * s),
+        "mtime >= write time - 2 s is racy"
     );
+    assert!(!scan::racily_clean(97 * s, 100 * s));
     assert!(!scan::racily_clean(10 * s, 100 * s));
 }
 
@@ -81,7 +82,7 @@ fn m1_file_ids_distinguish_a_replaced_file() {
 
 fn glb(json: &str, bin: usize) -> Vec<u8> {
     let mut j = json.as_bytes().to_vec();
-    while j.len() % 4 != 0 {
+    while !j.len().is_multiple_of(4) {
         j.push(b' ');
     }
     let mut v = b"glTF".to_vec();
@@ -161,4 +162,47 @@ fn h1_hash_path_parses_the_bytes_it_hashed() {
             .refs
             .is_none()
     );
+}
+
+#[test]
+fn d2_a_paused_walk_continues_to_the_same_entries() {
+    use asset_core::scan::{walk_tree, walk_tree_until, ScanOptions, WalkStep};
+    use std::time::Instant;
+    let d = tempfile::tempdir().unwrap();
+    for i in 0..300 {
+        let sub = d.path().join(format!("dir{}/inner{}", i % 9, i % 4));
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join(format!("f{i:03}.png")), "x").unwrap();
+    }
+    // A nested repository and a root .git folder: handled once, not again after a resume.
+    fs::create_dir_all(d.path().join("dir3/repo/.git")).unwrap();
+    fs::write(d.path().join("dir3/repo/a.png"), "x").unwrap();
+    fs::create_dir_all(d.path().join(".git")).unwrap();
+    fs::write(d.path().join(".git/HEAD"), "ref").unwrap();
+    let opts = ScanOptions::default();
+    let want = walk_tree(d.path(), &opts).unwrap();
+    let mut progress = None;
+    let mut pauses = 0;
+    let got = loop {
+        let past = Some(Instant::now());
+        match walk_tree_until(d.path(), &opts, past, progress.take()).unwrap() {
+            WalkStep::Done(w) => break w,
+            WalkStep::Paused(p) => {
+                pauses += 1;
+                assert!(pauses < 100, "every call must make progress");
+                progress = Some(p);
+            }
+        }
+    };
+    assert!(pauses >= 3, "the deadline was already spent: {pauses}");
+    let paths = |w: &asset_core::scan::WalkResult| -> Vec<String> {
+        w.entries
+            .iter()
+            .map(|e| e.path.as_str().to_owned())
+            .collect()
+    };
+    assert_eq!(paths(&got), paths(&want));
+    assert_eq!(got.ignored, want.ignored);
+    assert_eq!(got.nested_repos, want.nested_repos);
+    assert_eq!(got.skipped_links, want.skipped_links);
 }
