@@ -41,8 +41,10 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
   const [bg, setBg] = useState<Bg>(settingsBg);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [problem, setProblem] = useState<string | null>(v.problem);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState<Pt>({ x: 0, y: 0 });
+  // zoom and pan move together (zooming keeps the point under the cursor fixed), so one state object
+  const [xf, setXf] = useState({ zoom: 1, x: 0, y: 0 });
+  const { zoom } = xf;
+  const pan = useMemo<Pt>(() => ({ x: xf.x, y: xf.y }), [xf.x, xf.y]);
   const [pixelGrid, setPixelGrid] = useState(true);
   const [overlay, setOverlay] = useState(true);
   const detected = v.grid;
@@ -93,9 +95,11 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
 
   const fit = useCallback(() => {
     if (!iw || !size.width) return;
-    const z = fitZoom(iw, ih, size.width, size.height);
-    setZoom(z);
-    setPan({ x: Math.round((size.width - iw * z) / 2), y: Math.round((size.height - ih * z) / 2) });
+    // leave a strip at the top for the badge and the toolbar
+    const top = 64;
+    const availH = size.height - top - 8;
+    const z = fitZoom(iw, ih, size.width, availH, 8);
+    setXf({ zoom: z, x: Math.round((size.width - iw * z) / 2), y: Math.round(top + (availH - ih * z) / 2) });
   }, [iw, ih, size.width, size.height]);
 
   useLayoutEffect(() => {
@@ -109,10 +113,9 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
     (factor: number | "one", at?: Pt) => {
       const cx = at?.x ?? size.width / 2;
       const cy = at?.y ?? size.height / 2;
-      setZoom((z) => {
-        const nz = clampZoom(factor === "one" ? 1 : z * factor);
-        setPan((p) => ({ x: cx - ((cx - p.x) / z) * nz, y: cy - ((cy - p.y) / z) * nz }));
-        return nz;
+      setXf((p) => {
+        const nz = clampZoom(factor === "one" ? 1 : p.zoom * factor);
+        return { zoom: nz, x: cx - ((cx - p.x) / p.zoom) * nz, y: cy - ((cy - p.y) / p.zoom) * nz };
       });
     },
     [size.width, size.height],
@@ -196,7 +199,7 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
     if (d) {
       if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 3) d.moved = true;
       if (d.moved) {
-        setPan({ x: d.px + e.clientX - d.x, y: d.py + e.clientY - d.y });
+        setXf((p) => ({ ...p, x: d.px + e.clientX - d.x, y: d.py + e.clientY - d.y }));
         return;
       }
     }
@@ -270,16 +273,16 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
 
   const status = hover ? `${hover.px},${hover.py}${hover.rgba ? `  rgba(${hover.rgba})` : ""}${hover.cell ? `  ·  cell ${hover.cell.col},${hover.cell.row}` : ""}` : `${iw} x ${ih}`;
   const num = (k: keyof GridSpec, label: string, min: number) => (
-    <label className="flex items-center gap-1 text-[11px] text-fg-subtle">
+    <label className="flex min-w-0 flex-col gap-0.5 text-[11px] text-fg-subtle">
       {label}
-      <input type="number" min={min} max={4096} value={spec[k]} aria-label={label} onChange={(e) => setSpec({ ...spec, [k]: Math.max(min, Math.floor(Number(e.target.value) || min)) })} className="focus-ring h-6 w-14 rounded-[5px] border border-line bg-surface-2 px-1.5 text-[12px] text-fg" />
+      <input type="number" min={min} max={4096} value={spec[k]} aria-label={label} onChange={(e) => setSpec({ ...spec, [k]: Math.max(min, Math.floor(Number(e.target.value) || min)) })} className="focus-ring h-6 w-full rounded-[5px] border border-line bg-surface-2 px-1.5 text-[12px] text-fg" />
     </label>
   );
 
   return (
     <div ref={hostRef} className="absolute inset-0" data-viewer={sheet ? "sheet" : "image"} data-zoom={zoom.toFixed(3)} data-selected={selected ? `${selected.col},${selected.row}` : ""} data-cols={dims.cols} data-rows={dims.rows}>
       <canvas ref={canvasRef} onWheel={onWheel} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setHover(null)} className="block h-full w-full cursor-crosshair touch-none" style={{ width: size.width, height: size.height }} aria-label="Image preview. Scroll to zoom, drag to pan." />
-      <div className="absolute top-2 right-2 flex items-center gap-0.5 rounded-[7px] bg-bg/75 p-0.5 backdrop-blur-sm">
+      <div className="absolute top-9 right-2 flex items-center gap-0.5 rounded-[7px] bg-bg/75 p-0.5 backdrop-blur-sm">
         <ToolButton label="Zoom out" onClick={() => zoomAt(0.8)}><Minus size={13} /></ToolButton>
         <span className="w-10 text-center text-[11px] text-fg-muted tabular-nums">{zoom >= 1 ? `${Math.round(zoom * 100)}%` : `${(zoom * 100).toFixed(0)}%`}</span>
         <ToolButton label="Zoom in" onClick={() => zoomAt(1.25)}><Plus size={13} /></ToolButton>
@@ -298,11 +301,11 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
       </div>
       {sheet && extras && createPortal(
         <div className="mt-2 rounded-[10px] border border-line bg-surface-2 p-2.5" data-testid="slicer-panel">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            {num("tileW", "W", 1)}
-            {num("tileH", "H", 1)}
+          <div className="grid grid-cols-4 gap-x-2 gap-y-1.5">
+            {num("tileW", "Tile W", 1)}
+            {num("tileH", "Tile H", 1)}
             {num("margin", "Margin", 0)}
-            {num("spacing", "Gap", 0)}
+            {num("spacing", "Spacing", 0)}
           </div>
           <div className="mt-2 flex items-center justify-between gap-2 text-[11.5px] text-fg-muted">
             <span data-testid="grid-summary">{dims.cols} x {dims.rows} cells{detected ? ` · detected ${detected.tileW}x${detected.tileH} (${detected.method}, ${Math.round(detected.confidence * 100)}%)` : ""}</span>

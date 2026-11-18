@@ -36,8 +36,8 @@ describe("clip picker", () => {
 
 describe("binding a clip from another file to a skeleton", () => {
   it("reports 0 unbound tracks for a compatible rig, with the model's own clip and a shared one", async () => {
-    const model = await parse(buildGlb({ clip: "Sway", texture: false }));
-    const clipFile = await parse(buildGlb({ mesh: false, clip: "Wave" }));
+    const model = await parse(buildGlb({ clips: ["Sway"], texture: false }));
+    const clipFile = await parse(buildGlb({ mesh: false, clips: ["Wave"] }));
     expect(model.animations.map((a) => a.name)).toEqual(["Sway"]);
     const wave = findClip(clipFile.animations, "Wave")!;
     expect(wave.tracks.length).toBe(2);
@@ -48,12 +48,12 @@ describe("binding a clip from another file to a skeleton", () => {
     expect(own.report.unbound).toEqual([]);
   });
   it("reports tracks that target bones the model does not have", async () => {
-    const model = await parse(buildGlb({ clip: "Sway", texture: false }));
+    const model = await parse(buildGlb({ clips: ["Sway"], texture: false }));
     const bad = new THREE.AnimationClip("Bad", 1, [new THREE.QuaternionKeyframeTrack("Tail.quaternion", [0, 1], [0, 0, 0, 1, 0, 0, 0, 1])]);
     expect(unboundTracks(model.scene, bad)).toEqual(["Tail.quaternion"]);
   });
   it("actually moves the skeleton between two times", async () => {
-    const model = await parse(buildGlb({ clip: "Sway", texture: false }));
+    const model = await parse(buildGlb({ clips: ["Sway"], texture: false }));
     const { mixer } = bindClip(model.scene, model.animations[0]);
     const spine = model.scene.getObjectByName("Spine")!;
     mixer.setTime(0);

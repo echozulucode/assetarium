@@ -56,8 +56,8 @@ export const PIXEL_GRID_ZOOM = 8;
 export function fitZoom(imgW: number, imgH: number, vw: number, vh: number, pad = 12): number {
   if (!imgW || !imgH || vw <= 0 || vh <= 0) return 1;
   const z = Math.min((vw - pad * 2) / imgW, (vh - pad * 2) / imgH);
-  // integer zooms stay crisp for pixel art; below 1 any value will do
-  const snapped = z >= 1 ? Math.floor(z) : z;
+  // whole-pixel zooms stay crisp for pixel art once there is room for 2x or more
+  const snapped = z >= 2 ? Math.floor(z) : z;
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, snapped));
 }
 

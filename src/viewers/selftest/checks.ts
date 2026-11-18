@@ -116,6 +116,9 @@ export async function runSelfTest(b: Backend, host: HTMLElement, onUpdate: (c: C
     await add("drag rotates (200 px)", async () => {
       const before = engine!.view().azimuth;
       const el = engine!.canvas;
+      // Synthetic pointer ids are not "active", so pointer capture would throw; the drag itself is real input handling.
+      el.setPointerCapture = () => {};
+      el.releasePointerCapture = () => {};
       const fire = (type: string, x: number) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: "mouse", button: 0, buttons: type === "pointerup" ? 0 : 1, clientX: x, clientY: 100, isPrimary: true }));
       try {
         fire("pointerdown", 100);

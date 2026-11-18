@@ -1,12 +1,18 @@
 import { Download, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { backend } from "../../app/backendRef";
+import { FontDemo } from "./FontDemo";
 import { type Check, type SelfTestResult, runSelfTest } from "./checks";
 
 const TONE = { pass: "text-success", fail: "text-danger", skip: "text-fg-subtle" } as const;
 
 /** `/#/selftest`: the S3 checks inside the real UI. `?run=0` in the hash query waits for the button. */
 export function SelfTestPage() {
+  if (location.hash.startsWith("#/selftest/font-demo")) return <FontDemo />;
+  return <SelfTest />;
+}
+
+function SelfTest() {
   const host = useRef<HTMLDivElement>(null);
   const [checks, setChecks] = useState<Check[]>([]);
   const [result, setResult] = useState<SelfTestResult | null>(null);

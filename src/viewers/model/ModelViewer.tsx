@@ -15,7 +15,6 @@ const fmt = (n: number) => (Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(2));
 export function ModelViewer({ view }: { view: AssetView }) {
   const v = view.viewer;
   const hostRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<ModelEngine | null>(null);
   const size = useElementSize(hostRef);
   const settingsGrid = useApp((s) => s.settings?.viewerGrid ?? true);
@@ -37,11 +36,16 @@ export function ModelViewer({ view }: { view: AssetView }) {
 
   // One renderer per mounted viewer; the asset changes by remounting (key) or by this effect.
   useEffect(() => {
-    const canvas = canvasRef.current!;
+    // A fresh canvas per engine: a context that was force-lost (StrictMode remount, asset change) cannot be reused.
+    const canvas = document.createElement("canvas");
+    canvas.className = "block h-full w-full touch-none";
+    canvas.setAttribute("aria-label", "3D preview. Drag to rotate, scroll to zoom, right-drag to pan.");
+    hostRef.current!.prepend(canvas);
     let engine: ModelEngine;
     try {
       engine = new ModelEngine(canvas);
     } catch (e) {
+      canvas.remove();
       setProblem(`3D preview is unavailable: ${e instanceof Error ? e.message : String(e)}`);
       setLoading(false);
       return;
@@ -53,6 +57,7 @@ export function ModelViewer({ view }: { view: AssetView }) {
     };
     return () => {
       engine.dispose();
+      canvas.remove();
       engineRef.current = null;
     };
   }, []);
@@ -166,7 +171,6 @@ export function ModelViewer({ view }: { view: AssetView }) {
 
   return (
     <div ref={hostRef} className="absolute inset-0" data-viewer="model" data-azimuth={azimuth.toFixed(4)} data-clip-time={clipTime.toFixed(4)} data-tris={info?.triangles ?? ""} data-loading={loading ? "1" : "0"} data-clip={clipKey}>
-      <canvas ref={canvasRef} className="block h-full w-full touch-none" aria-label="3D preview. Drag to rotate, scroll to zoom, right-drag to pan." />
       <div className="absolute top-2 right-2 flex items-center gap-0.5 rounded-[7px] bg-bg/75 p-0.5 backdrop-blur-sm">
         <ToolButton label="Grid" active={grid} onClick={toggleGrid}><Grid3x3 size={13} /></ToolButton>
         <ToolButton label="Axes" active={axes} onClick={toggleAxes}><Axis3d size={13} /></ToolButton>

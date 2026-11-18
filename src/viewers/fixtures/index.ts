@@ -6,7 +6,8 @@ import { wavBytes } from "./wav";
 
 export type FixtureRole = "model" | "clips" | "image" | "sheet" | "audio" | "font";
 
-export const MOCK_CLIP_NAMES = { own: "Sway", shared: "Wave" } as const;
+/** Own clip of the generated model, and the clip names the mock backend lists for compatible files. */
+export const MOCK_CLIP_NAMES = { own: ["Sway"], shared: ["idle", "walk", "run", "wave"] } as const;
 
 const cache = new Map<FixtureRole, string>();
 
@@ -14,9 +15,9 @@ function make(role: FixtureRole): string {
   const blob = (b: Uint8Array, type: string) => URL.createObjectURL(new Blob([b as BlobPart], { type }));
   switch (role) {
     case "model":
-      return blob(buildGlb({ clip: MOCK_CLIP_NAMES.own }), "model/gltf-binary");
+      return blob(buildGlb({ clips: [...MOCK_CLIP_NAMES.own] }), "model/gltf-binary");
     case "clips":
-      return blob(buildGlb({ mesh: false, clip: MOCK_CLIP_NAMES.shared }), "model/gltf-binary");
+      return blob(buildGlb({ mesh: false, clips: [...MOCK_CLIP_NAMES.shared] }), "model/gltf-binary");
     case "image":
       return blob(imagePng().png, "image/png");
     case "sheet":

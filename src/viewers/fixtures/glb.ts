@@ -5,7 +5,8 @@ import { concat, encodePng } from "./png";
 export interface GlbOptions {
   mesh?: boolean;
   texture?: boolean;
-  clip: string;
+  /** Clip names; each is the same two-joint sway at a different amplitude. */
+  clips: string[];
 }
 
 const quatY = (a: number) => [0, Math.sin(a / 2), 0, Math.cos(a / 2)];
@@ -111,8 +112,19 @@ export function buildGlb(opts: GlbOptions): Uint8Array {
   if (mesh) ibm = addAcc(f32([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.8, 0, 1]), 5126, 2, "MAT4");
 
   const times = addAcc(f32([0, 0.5, 1]), 5126, 3, "SCALAR", { min: [0], max: [1] });
-  const hipRot = addAcc(f32([...quatY(0), ...quatY(0.9), ...quatY(0)]), 5126, 3, "VEC4");
-  const spineRot = addAcc(f32([...quatZ(0), ...quatZ(0.7), ...quatZ(0)]), 5126, 3, "VEC4");
+  const animations = opts.clips.map((name, n) => {
+    const k = 1 + n * 0.35;
+    const hipRot = addAcc(f32([...quatY(0), ...quatY(0.9 * k), ...quatY(0)]), 5126, 3, "VEC4");
+    const spineRot = addAcc(f32([...quatZ(0), ...quatZ(0.7 * k), ...quatZ(0)]), 5126, 3, "VEC4");
+    return {
+      name,
+      samplers: [{ input: times, output: hipRot, interpolation: "LINEAR" }, { input: times, output: spineRot, interpolation: "LINEAR" }],
+      channels: [
+        { sampler: 0, target: { node: mesh ? 1 : 0, path: "rotation" } },
+        { sampler: 1, target: { node: mesh ? 2 : 1, path: "rotation" } },
+      ],
+    };
+  });
 
   const json: Record<string, unknown> = {
     asset: { version: "2.0", generator: "assetarium-wp63-fixture" },
@@ -121,16 +133,7 @@ export function buildGlb(opts: GlbOptions): Uint8Array {
     nodes: mesh
       ? [{ name: "Pillar", mesh: 0, skin: 0 }, { name: "Hip", children: [2] }, { name: "Spine", translation: [0, 0.8, 0] }]
       : [{ name: "Hip", children: [1] }, { name: "Spine", translation: [0, 0.8, 0] }],
-    animations: [
-      {
-        name: opts.clip,
-        samplers: [{ input: times, output: hipRot, interpolation: "LINEAR" }, { input: times, output: spineRot, interpolation: "LINEAR" }],
-        channels: [
-          { sampler: 0, target: { node: mesh ? 1 : 0, path: "rotation" } },
-          { sampler: 1, target: { node: mesh ? 2 : 1, path: "rotation" } },
-        ],
-      },
-    ],
+    animations,
   };
   if (mesh) {
     json.skins = [{ joints: [1, 2], skeleton: 1, inverseBindMatrices: ibm }];

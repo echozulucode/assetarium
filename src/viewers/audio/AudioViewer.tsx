@@ -7,6 +7,7 @@ import { cardCache } from "../../stores/cardCache";
 import { Notice, ToolButton } from "../ui";
 import { viewerUrl } from "../urls";
 import { computePeaks, formatTime } from "./peaks";
+import { sniffAudio } from "./sniff";
 
 /** Largest file we decode in the page to draw a waveform; bigger files use the backend's thumbnail. */
 const MAX_DECODE_BYTES = 24 * 1024 * 1024;
@@ -43,10 +44,11 @@ export function AudioViewer({ view }: { view: AssetView }) {
         const buf = await r.arrayBuffer();
         if (buf.byteLength > MAX_DECODE_BYTES) return;
         ctx = new AudioContext();
-        const dec = await ctx.decodeAudioData(buf);
+        const dec = await ctx.decodeAudioData(buf.slice(0));
         const chans = Array.from({ length: dec.numberOfChannels }, (_, i) => dec.getChannelData(i));
         setPeaks(computePeaks(chans, 256));
-        setMeta({ rate: dec.sampleRate, channels: dec.numberOfChannels, duration: dec.duration });
+        const head = sniffAudio(buf);
+        setMeta({ rate: head?.rate ?? dec.sampleRate, channels: head?.channels ?? dec.numberOfChannels, duration: dec.duration });
         setDuration((d) => d || dec.duration);
       } catch {
         /* no waveform: the thumbnail (if any) and the player still work */

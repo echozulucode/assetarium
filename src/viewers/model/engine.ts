@@ -71,7 +71,7 @@ export class ModelEngine {
   private fit(info: ModelInfo): void {
     this.lastInfo = info;
     const r = info.radius;
-    const d = (r / Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2))) * 1.05;
+    const d = (r / Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2))) * 1.3;
     this.camera.near = d / 200;
     this.camera.far = d * 50;
     this.camera.updateProjectionMatrix();
