@@ -158,7 +158,7 @@ fn tree(root: &Path) -> Vec<String> {
         rd.sort();
         for e in rd {
             let rel = e.strip_prefix(base).unwrap().display().to_string();
-            if rel == ".git" {
+            if rel == ".git" || rel == ".assetarium" {
                 continue;
             }
             if e.is_dir() {
@@ -277,7 +277,9 @@ fn imported_files_are_ignored_but_the_lock_and_list_are_not() {
     }
     assert!(!ignored(&p, "assets.toml") && !ignored(&p, "assets.lock"));
     let gi = fs::read_to_string(p.join(".gitignore")).unwrap();
-    assert!(gi.contains("# >>> assetarium (managed)\n/assets/vendor/\n# <<< assetarium"));
+    assert!(gi.contains(
+        "# >>> assetarium (managed)\n/assets/vendor/\n/.assetarium/\n.*.assetarium-*.tmp\n# <<< assetarium"
+    ));
 }
 
 #[test]

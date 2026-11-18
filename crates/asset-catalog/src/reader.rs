@@ -253,7 +253,8 @@ impl CatalogReader {
             req.limit = MAX_LIMIT;
         }
         if req.limit == 0 {
-            req.limit = asset_core::search::catalog::DEFAULT_LIMIT;
+            warnings.push("limit 0 clamped to 1".to_owned());
+            req.limit = 1;
         }
         warnings.extend(self.index_warnings.lock().iter().take(20).cloned());
         let page = self.cell.search(&req).map_err(map_core)?;
@@ -409,7 +410,13 @@ impl CatalogReader {
                 .collect(),
             total: l.total,
             truncated: l.truncated,
-            warnings: l.warnings,
+            warnings: {
+                let cat = self.catalog.display().to_string();
+                l.warnings
+                    .into_iter()
+                    .map(|w| w.replace(&cat, "<catalog>"))
+                    .collect()
+            },
         })
     }
 
@@ -557,14 +564,17 @@ impl CatalogReader {
             })
             .collect();
         let mut companions: BTreeMap<String, Vec<CompanionDto>> = BTreeMap::new();
+        let mut companions_truncated = false;
         for c in &comps_rec {
-            companions
-                .entry(c.format.clone())
-                .or_default()
-                .push(CompanionDto {
-                    path: c.rel.clone(),
-                    via: c.via.clone(),
-                });
+            let v = companions.entry(c.format.clone()).or_default();
+            if v.len() >= crate::resolve::MAX_COMPANIONS {
+                companions_truncated = true;
+                continue;
+            }
+            v.push(CompanionDto {
+                path: c.rel.clone(),
+                via: c.via.clone(),
+            });
         }
         let kits = related::kit_memberships(&self.catalog, &rec.pack, &rec.id)
             .map_err(map_data)?
@@ -592,6 +602,7 @@ impl CatalogReader {
             changed_in: rec.changed_in,
             reps,
             companions,
+            companions_truncated,
             tags: rec
                 .tags
                 .into_iter()

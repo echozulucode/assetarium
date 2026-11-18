@@ -46,19 +46,50 @@ pub fn escape(path: &str) -> String {
     out
 }
 
+/// Exact-byte test: git is case-sensitive on Linux, so a line is dropped as redundant only when
+/// the vendor folder is a literal prefix of the file (L1). Collision checks for writes use
+/// `RelPath::key()` elsewhere.
 fn under(dir: &RelPath, file: &RelPath) -> bool {
-    let d = dir.key();
-    let f = file.key();
-    f.len() > d.len() && f.starts_with(&d) && f.as_bytes()[d.len()] == b'/'
+    let (d, f) = (dir.as_str(), file.as_str());
+    f.len() > d.len() && f.starts_with(d) && f.as_bytes()[d.len()] == b'/'
 }
 
-/// The lines between the markers: the whole `vendor_dir`, then each `dest` file (sorted, unique,
-/// not already inside the vendor folder).
+/// Temp files beside targets while a copy is in flight (`.<name>.assetarium-<pid>-<n>.tmp`).
+pub const TEMP_PATTERN: &str = ".*.assetarium-*.tmp";
+/// The project's own state folder (`<project>/.assetarium/lock`).
+pub const STATE_LINE: &str = "/.assetarium/";
+
+/// Inverse of [`escape`] for one block line: the project-relative path it names and whether it
+/// is a folder. `None` for lines that are not a root-anchored literal (the temp glob, comments).
+pub fn unescape_line(line: &str) -> Option<(String, bool)> {
+    let body = line.strip_prefix('/')?;
+    let mut out = String::new();
+    let mut chars = body.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => out.push(chars.next()?),
+            '*' | '?' | '[' | ']' => return None,
+            c => out.push(c),
+        }
+    }
+    let dir = out.ends_with('/');
+    if dir {
+        out.pop();
+    }
+    (!out.is_empty()).then_some((out, dir))
+}
+
+/// The lines between the markers: the whole `vendor_dir`, the state folder, the temp-file glob,
+/// then each `dest` file (sorted, unique, not already inside the vendor folder).
 pub fn expected_lines<'a>(
     vendor: &RelPath,
     dest_files: impl IntoIterator<Item = &'a RelPath>,
 ) -> Vec<String> {
-    let mut lines = vec![format!("/{}/", escape(vendor.as_str()))];
+    let mut lines = vec![
+        format!("/{}/", escape(vendor.as_str())),
+        STATE_LINE.to_owned(),
+        TEMP_PATTERN.to_owned(),
+    ];
     let mut files: Vec<&RelPath> = dest_files
         .into_iter()
         .filter(|f| !under(vendor, f))
@@ -192,7 +223,9 @@ pub fn status(project: &Path, required: Option<&[String]>) -> Result<Status, Cat
         (None, Some(_)) => Status::Missing,
         (Some(_), None) => Status::Unexpected,
         (Some(h), Some(r)) => {
-            if h == r {
+            // Extra lines are kept from earlier runs (files still on disk); every required
+            // line must be present.
+            if r.iter().all(|l| h.contains(l)) {
                 Status::Ok
             } else {
                 Status::Mismatch
@@ -277,6 +310,26 @@ mod tests {
         let a = RelPath::parse("assets/vendor/p/x.png").unwrap();
         let b = RelPath::parse("assets/props/#01 (1)/y.png").unwrap();
         let l = expected_lines(&v, [&a, &b]);
-        assert_eq!(l, vec!["/assets/vendor/", "/assets/props/\\#01 (1)/y.png"]);
+        assert_eq!(
+            l,
+            vec![
+                "/assets/vendor/",
+                STATE_LINE,
+                TEMP_PATTERN,
+                "/assets/props/\\#01 (1)/y.png"
+            ]
+        );
+        assert_eq!(
+            unescape_line("/assets/props/\\#01 (1)/y.png"),
+            Some(("assets/props/#01 (1)/y.png".into(), false))
+        );
+        assert_eq!(
+            unescape_line("/assets/vendor/"),
+            Some(("assets/vendor".into(), true))
+        );
+        assert_eq!(unescape_line(TEMP_PATTERN), None);
+        // Case-sensitive: a differently cased file under the vendor name keeps its own line.
+        let c = RelPath::parse("assets/Vendor/z.png").unwrap();
+        assert_eq!(expected_lines(&v, [&c]).len(), 4);
     }
 }

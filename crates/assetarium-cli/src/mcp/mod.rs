@@ -51,9 +51,12 @@ pub struct Args {
 /// State shared by every tool call.
 pub(crate) struct State {
     pub cfg: Config,
-    /// Opened on first use, so the server starts even before the catalog is configured. A tokio
-    /// mutex: the first open can take a while and runs on the blocking pool.
-    reader: tokio::sync::Mutex<Option<Arc<CatalogReader>>>,
+    /// Opened on first use, so the server starts even before the catalog is configured. The open
+    /// can take a while: it runs on the blocking pool without any lock held, and calls wait for
+    /// it a bounded time (L5).
+    reader: Arc<std::sync::Mutex<Option<Arc<CatalogReader>>>>,
+    opening: Arc<AtomicBool>,
+    open_error: Arc<std::sync::Mutex<Option<String>>>,
     refreshing: Arc<AtomicBool>,
     /// Canonical folders `import_assets` may write into (empty: the tool is not registered).
     #[allow(dead_code)] // read by WP-22's import_assets
@@ -64,8 +67,8 @@ impl State {
     /// The reader, refreshed in the background after every use (at most one refresh at a time;
     /// the reader itself throttles to one sync every 2 s).
     pub(crate) async fn reader(&self) -> Result<Arc<CatalogReader>, String> {
-        let mut slot = self.reader.lock().await;
-        if let Some(r) = slot.as_ref() {
+        let current = self.reader.lock().ok().and_then(|g| g.clone());
+        if let Some(r) = current {
             if !self.refreshing.swap(true, Ordering::AcqRel) {
                 let (r2, flag) = (r.clone(), self.refreshing.clone());
                 tokio::task::spawn_blocking(move || {
@@ -75,22 +78,63 @@ impl State {
                     flag.store(false, Ordering::Release);
                 });
             }
-            return Ok(r.clone());
+            return Ok(r);
         }
-        let cfg = self.cfg.clone();
-        let opened = tokio::task::spawn_blocking(move || CatalogReader::open(&cfg))
-            .await
-            .map_err(|e| format!("Cannot read the catalog: internal error ({e})"))?;
-        match opened {
-            Ok(r) => {
-                let r = Arc::new(r);
-                *slot = Some(r.clone());
-                Ok(r)
+        if !self.opening.swap(true, Ordering::AcqRel) {
+            if let Ok(mut e) = self.open_error.lock() {
+                *e = None;
             }
-            Err(e) => Err(format!("Cannot read the Assetarium catalog: {e}")),
+            let cfg = self.cfg.clone();
+            let (slot, opening, err) = (
+                self.reader.clone(),
+                self.opening.clone(),
+                self.open_error.clone(),
+            );
+            let mask = self.mask_fn();
+            tokio::task::spawn_blocking(move || {
+                match CatalogReader::open(&cfg) {
+                    Ok(r) => {
+                        if let Ok(mut g) = slot.lock() {
+                            *g = Some(Arc::new(r));
+                        }
+                    }
+                    Err(e) => {
+                        if let Ok(mut g) = err.lock() {
+                            *g = Some(mask(format!("Cannot read the Assetarium catalog: {e}")));
+                        }
+                    }
+                }
+                opening.store(false, Ordering::Release);
+            });
+        }
+        let deadline = std::time::Instant::now() + OPEN_WAIT;
+        loop {
+            if let Some(r) = self.reader.lock().ok().and_then(|g| g.clone()) {
+                return Ok(r);
+            }
+            if let Some(e) = self.open_error.lock().ok().and_then(|mut g| g.take()) {
+                return Err(e);
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err("The catalog is still loading; try again in a few seconds.".into());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    }
+
+    /// A function that shows the catalog folder as `<catalog>` (no machine-local path reaches
+    /// agents, §7).
+    fn mask_fn(&self) -> impl Fn(String) -> String + Send + 'static {
+        let cat = self.cfg.catalog.as_ref().map(|c| c.display().to_string());
+        move |s| match &cat {
+            Some(c) if !c.is_empty() => s.replace(c.as_str(), "<catalog>"),
+            _ => s,
         }
     }
 }
+
+/// How long a tool call waits for the first catalog open.
+const OPEN_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Clone)]
 pub struct Server {
@@ -131,7 +175,9 @@ impl Server {
         Self {
             state: Arc::new(State {
                 cfg,
-                reader: tokio::sync::Mutex::new(None),
+                reader: Arc::new(std::sync::Mutex::new(None)),
+                opening: Arc::new(AtomicBool::new(false)),
+                open_error: Arc::new(std::sync::Mutex::new(None)),
                 refreshing: Arc::new(AtomicBool::new(false)),
                 allow_import,
             }),
@@ -164,6 +210,25 @@ impl ServerHandler for Server {
     }
 }
 
+/// Why `dir` may not be an import target: it lies inside the catalog or inside a pack folder (I5).
+fn inside_catalog_or_pack(cfg: &Config, dir: &std::path::Path) -> Option<&'static str> {
+    if let Some(cat) = cfg.catalog.as_ref().and_then(|c| c.canonicalize().ok()) {
+        if dir.starts_with(&cat) {
+            return Some("inside the catalog folder");
+        }
+    }
+    if let Ok(roots) = asset_core::paths::Roots::load(&cfg.roots) {
+        for p in roots.packs() {
+            if let Ok(root) = roots.root(p) {
+                if dir.starts_with(root) {
+                    return Some("inside a pack folder");
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Serve on stdio until the client disconnects.
 pub fn run(global: &Global, args: Args) -> ExitCode {
     let cfg = match Config::resolve(&support::flags(global)) {
@@ -174,7 +239,16 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
     let mut allow_import = Vec::new();
     for dir in &args.allow_import {
         match dir.canonicalize() {
-            Ok(c) if dir.is_absolute() && c.is_dir() => allow_import.push(c),
+            Ok(c) if dir.is_absolute() && c.is_dir() => {
+                if let Some(why) = inside_catalog_or_pack(&cfg, &c) {
+                    eprintln!(
+                        "error: --allow-import {} is {why}; assets are never written into a pack or the catalog",
+                        dir.display()
+                    );
+                    return ExitCode::from(crate::exit::USAGE);
+                }
+                allow_import.push(c);
+            }
             _ => {
                 eprintln!(
                     "error: --allow-import needs an existing absolute folder: {}",
