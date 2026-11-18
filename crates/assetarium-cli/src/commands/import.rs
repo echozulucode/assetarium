@@ -62,6 +62,9 @@ pub fn finish(global: &Global, r: Result<SyncResult, SyncError>) -> Result<u8, C
                 support::print_json(&r);
             } else {
                 print_human(&r);
+                for w in &r.warnings {
+                    eprintln!("warning: {w}");
+                }
             }
             Ok(crate::exit::OK)
         }

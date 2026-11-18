@@ -81,8 +81,9 @@ pub fn check_format(format: &str) -> Result<String, CatalogError> {
         .map_err(|e| CatalogError::Invalid(format!("format {format:?}: {e}")))
 }
 
-/// A project-relative folder: a valid `RelPath`, never inside `.git` or `.godot` (any segment,
-/// any case). The error is a plain message; callers choose the error class.
+/// A project-relative folder: a valid `RelPath`, never inside `.git` or `.godot` and with no
+/// segment named like a control file (`.gitignore`, `.gitattributes`, `.gitmodules`, `.gdignore`,
+/// `project.godot`, `*.import`), any segment, any case. The error is a plain message; callers choose the error class.
 pub fn parse_project_dir(s: &str) -> Result<RelPath, String> {
     let rel = RelPath::parse(s.trim()).map_err(|e| {
         format!("{s:?} is not a folder inside the project (it must be project-relative, without `..`, a drive or a leading `/`): {e:?}")
@@ -92,6 +93,15 @@ pub fn parse_project_dir(s: &str) -> Result<RelPath, String> {
         if k == ".git" || k == ".godot" {
             return Err(format!(
                 "{s:?} is inside {seg}: assets are never written into .git or .godot"
+            ));
+        }
+        if matches!(
+            k.as_str(),
+            ".gitignore" | ".gitattributes" | ".gitmodules" | ".gdignore" | "project.godot"
+        ) || k.ends_with(".import")
+        {
+            return Err(format!(
+                "{s:?} has a folder named {seg}: that name is a git, Godot or Assetarium control file and cannot be a destination folder"
             ));
         }
     }

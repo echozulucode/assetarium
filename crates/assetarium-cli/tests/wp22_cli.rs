@@ -129,7 +129,19 @@ fn golden(name: &str, got: &Value) {
 
 fn ok(name: &str, o: &Out, code: i32) {
     assert_eq!(o.code, code, "{name}: {}", o.stderr);
-    golden(name, &o.json());
+    let mut v = o.json();
+    // WP-26: `sync --check` also reports `git` (checked / unavailable / not_a_repository), which
+    // depends on this machine having git; the goldens hold the project-folder case.
+    if let Some(m) = v.as_object_mut() {
+        if let Some(g) = m.get_mut("git") {
+            assert!(
+                ["unavailable", "not_a_repository"].contains(&g.as_str().unwrap()),
+                "{g}"
+            );
+            *g = Value::from("not_a_repository");
+        }
+    }
+    golden(name, &v);
 }
 
 #[test]
