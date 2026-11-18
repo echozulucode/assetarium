@@ -1086,7 +1086,7 @@ pub fn load_pack_with(
     // Labels (contract v5 §19.4.5): tags.rules.ndjson, tags.llm.ndjson and tags.yaml merged into
     // the effective kind, category, tags and facets. Without any of the three files nothing
     // changes (Tier-0 kinds and fact facets stay as built above).
-    apply_labels(&dir, catalog, &mut rows)?;
+    warnings.extend(apply_labels(&dir, catalog, slug, &mut rows)?);
 
     rows.releases = releases;
     rows.warnings = warnings;
@@ -1114,15 +1114,80 @@ pub fn load_pack_with(
 }
 
 /// Merge the tag files and overrides of one pack into the rows (see the call site).
-fn apply_labels(dir: &Path, catalog: &Path, rows: &mut PackRows) -> Result<(), CoreError> {
+///
+/// Returns warnings (WP-55): values outside the taxonomy are dropped here, whoever wrote the file
+/// (M2), and LLM lines made for another blob than the asset's current primary one are skipped as
+/// stale (L3).
+fn apply_labels(
+    dir: &Path,
+    catalog: &Path,
+    slug: &str,
+    rows: &mut PackRows,
+) -> Result<Vec<String>, CoreError> {
     use crate::classify::{effective, overlay, tagfile, Label};
-    let rules_tf = tagfile::read(&dir.join(tagfile::RULES_FILE))?;
-    let llm_tf = tagfile::read(&dir.join(tagfile::LLM_FILE))?;
-    let overrides = overlay::read_overrides(dir)?;
+    let mut warnings = Vec::new();
+    let mut rules_tf = tagfile::read(&dir.join(tagfile::RULES_FILE))?;
+    let mut llm_tf = tagfile::read(&dir.join(tagfile::LLM_FILE))?;
+    let mut overrides = overlay::read_overrides(dir)?;
     if rules_tf.is_none() && llm_tf.is_none() && overrides.is_empty() {
-        return Ok(());
+        return Ok(warnings);
     }
     let taxonomy = crate::search::lists::Taxonomy::load(catalog);
+    for (name, tf) in [
+        ("tags.rules.ndjson", &mut rules_tf),
+        ("tags.llm.ndjson", &mut llm_tf),
+    ] {
+        if let Some(t) = tf {
+            let d = tagfile::drop_out_of_taxonomy(&mut t.lines, &taxonomy);
+            if d.total() > 0 {
+                warnings.push(format!(
+                    "{slug}: {name}: dropped {} kind(s), {} categor(ies) and {} facet value(s) that are not in the taxonomy",
+                    d.kinds, d.categories, d.facets
+                ));
+            }
+        }
+    }
+    let mut ov_dropped = 0usize;
+    for o in overrides.values_mut() {
+        if o.kind
+            .as_ref()
+            .is_some_and(|k| !taxonomy.kinds.iter().any(|x| &x.name == k))
+        {
+            o.kind = None;
+            ov_dropped += 1;
+        }
+        if o.category
+            .as_ref()
+            .is_some_and(|c| !taxonomy.categories.iter().any(|x| &x.name == c))
+        {
+            o.category = None;
+            ov_dropped += 1;
+        }
+        let before = o.facets.len();
+        o.facets
+            .retain(|n, v| overlay::facet_value_ok(&taxonomy, n, v));
+        ov_dropped += before - o.facets.len();
+    }
+    if ov_dropped > 0 {
+        warnings.push(format!(
+            "{slug}: tags.yaml: dropped {ov_dropped} kind, category or facet value(s) that are not in the taxonomy"
+        ));
+    }
+    // Current primary blob per asset (first representation by format, as `asset_rows`).
+    let mut primary: HashMap<usize, (&str, &str)> = HashMap::new();
+    for r in &rows.representations {
+        let h = rows.files[r.file].hash.as_str();
+        match primary.get(&r.asset) {
+            Some((f, _)) if *f <= r.format.as_str() => {}
+            _ => {
+                primary.insert(r.asset, (r.format.as_str(), h));
+            }
+        }
+    }
+    let primary: HashMap<usize, String> = primary
+        .into_iter()
+        .map(|(a, (_, h))| (a, h.to_owned()))
+        .collect();
     let kind_media: BTreeMap<String, String> = taxonomy
         .kinds
         .iter()
@@ -1134,7 +1199,29 @@ fn apply_labels(dir: &Path, catalog: &Path, rows: &mut PackRows) -> Result<(), C
             .unwrap_or_default()
     };
     let rules_by = by_id(&rules_tf);
-    let llm_by = by_id(&llm_tf);
+    let mut llm_by = by_id(&llm_tf);
+    let id_to_idx: HashMap<&str, usize> = rows
+        .assets
+        .iter()
+        .enumerate()
+        .map(|(i, a)| (a.id.as_str(), i))
+        .collect();
+    let mut stale = 0usize;
+    llm_by.retain(|id, l| {
+        let current = id_to_idx.get(id.as_str()).and_then(|i| primary.get(i));
+        match (&l.blob, current) {
+            (Some(b), Some(c)) if b != c => {
+                stale += 1;
+                false
+            }
+            _ => true,
+        }
+    });
+    if stale > 0 {
+        warnings.push(format!(
+            "{slug}: {stale} LLM label(s) were made for a file that has changed since; ignored until classified again"
+        ));
+    }
     let llm_accepted = llm_tf.as_ref().is_some_and(|t| t.header.accepted.is_some());
     let mut fact_facets: HashMap<usize, Vec<(String, String)>> = HashMap::new();
     for f in std::mem::take(&mut rows.facets) {
@@ -1186,7 +1273,7 @@ fn apply_labels(dir: &Path, catalog: &Path, rows: &mut PackRows) -> Result<(), C
             });
         }
     }
-    Ok(())
+    Ok(warnings)
 }
 
 /// Re-extract the references of one file into the cache. `Ok(false)` when the file is not there or

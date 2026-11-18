@@ -9,7 +9,7 @@
 //! `tag_assets`, `update_settings`) only with `allow_writes`.
 //!
 //! Errors are `{kind, message}` JSON with a status per kind (400 invalid, 403 denied, 404
-//! not_found, 409 stale, 501 unsupported, 503 no_catalog/unavailable, 500 otherwise). A request
+//! not_found, 409 stale, 415 a POST without `Content-Type: application/json`, 501 unsupported, 503 no_catalog/unavailable, 500 otherwise). A request
 //! whose `Host` is not this loopback address (DNS rebinding) or whose `Origin` is not the allowed
 //! one gets 403 before anything else runs.
 
@@ -326,6 +326,24 @@ fn handle(ctx: &Ctx, mut rq: tiny_http::Request) {
             return send(rq, simple(405, "text/plain", b"POST only".to_vec()), cors);
         }
         let name = name.to_owned();
+        // A cross-site form can send a POST without a preflight only with a simple content type:
+        // requiring JSON closes that door even for a request with no Origin (WP-55 L8).
+        let json_type = header(&rq, "Content-Type").is_some_and(|v| {
+            v.split(';')
+                .next()
+                .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"))
+        });
+        if !json_type {
+            return send(
+                rq,
+                simple(
+                    415,
+                    "text/plain",
+                    b"POST needs Content-Type: application/json".to_vec(),
+                ),
+                cors,
+            );
+        }
         if WRITE_COMMANDS.contains(&name.as_str()) && !ctx.opts.allow_writes {
             let e = AppError::new(
                 "denied",

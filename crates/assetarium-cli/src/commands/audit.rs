@@ -34,6 +34,9 @@ pub enum Sub {
         audit: String,
         #[arg(long, default_value_t = 0.9)]
         min: f32,
+        /// Judged items required (default: the smaller of the sample size and 50)
+        #[arg(long)]
+        min_judged: Option<u32>,
     },
 }
 
@@ -105,8 +108,9 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             pack,
             audit: id,
             min,
+            min_judged,
         } => {
-            let r = audit::accept(cfg, &pack, &id, min)?;
+            let r = audit::accept(cfg, &pack, &id, min, min_judged)?;
             let ok = r.judged > 0 && r.accuracy >= min;
             if global.json {
                 support::print_json(&r);

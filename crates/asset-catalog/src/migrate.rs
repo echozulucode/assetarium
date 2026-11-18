@@ -54,6 +54,10 @@ pub struct MigrateReport {
     pub written: bool,
 }
 
+/// Keys of a `kits.yaml` member that the migration owns: asset-index extras never replace them
+/// (WP-55 L6). `relative_path` is the source's spelling of `id`.
+const RESERVED_MEMBER_KEYS: [&str; 6] = ["id", "role", "order", "tile", "note", "relative_path"];
+
 /// Active files of the pack by path key and by folder, for glob and exact matching.
 struct PackFiles {
     by_key: HashMap<String, String>,
@@ -315,7 +319,7 @@ fn annotation_set(key: &str, set: &Value, files: &PackFiles, source: String) -> 
         let mut extra = Map::new();
         if let Some(o) = m.as_object() {
             for (k, v) in o {
-                if k != "relative_path" && k != "role" {
+                if !RESERVED_MEMBER_KEYS.contains(&k.as_str()) {
                     extra.insert(k.clone(), v.clone());
                 }
             }
@@ -495,7 +499,9 @@ pub fn asset_index(cfg: &Config, req: &MigrateRequest) -> Result<MigrateReport, 
                         for (m, ex) in members.iter_mut().zip(&b.extras) {
                             if let Some(o) = m.as_object_mut() {
                                 for (k, v) in ex {
-                                    o.insert(k.clone(), v.clone());
+                                    if !RESERVED_MEMBER_KEYS.contains(&k.as_str()) {
+                                        o.insert(k.clone(), v.clone());
+                                    }
                                 }
                             }
                         }

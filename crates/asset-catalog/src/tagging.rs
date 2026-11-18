@@ -156,9 +156,11 @@ pub fn tag(cfg: &Config, req: &TagRequest) -> Result<TagResult, CatalogError> {
         check?;
     }
 
+    // One lock across every pack; a failure puts the files already written back (WP-55 L5).
     let mut files = Vec::new();
-    for (pack, edits) in &by_pack {
-        let ch = overlay::apply_edits(&catalog, pack, edits, clock.as_ref()).map_err(map_core)?;
+    let changed =
+        overlay::apply_edits_multi(&catalog, &by_pack, clock.as_ref()).map_err(map_core)?;
+    for (pack, ch) in &changed {
         if ch.written {
             files.push(format!("packs/{pack}/tags.yaml"));
         }

@@ -6,12 +6,25 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::lock::CatalogLock;
+use crate::lock::{CatalogLock, DEFAULT_WAIT};
 use crate::search::lists::{FacetType, Taxonomy};
 use crate::types::AssetId;
 use crate::yamlio::{self, Changed};
 use crate::CoreError;
 use serde_json::{json, Map, Value};
+
+/// Environment override of the catalog-lock wait in milliseconds (tests; default 10 s, §4.0).
+/// The same variable `asset_catalog` honours.
+const ENV_LOCK_WAIT_MS: &str = "ASSETARIUM_LOCK_WAIT_MS";
+
+/// The catalog lock, waiting `ASSETARIUM_LOCK_WAIT_MS` (default 10 s) before `Locked` (WP-55).
+fn lock_catalog(catalog: &Path) -> Result<CatalogLock, CoreError> {
+    let wait = std::env::var(ENV_LOCK_WAIT_MS)
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map_or(DEFAULT_WAIT, std::time::Duration::from_millis);
+    CatalogLock::acquire(catalog, wait)
+}
 
 /// `tags.yaml` entry for one asset. Unknown keys are kept by the writer.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -284,7 +297,58 @@ pub(crate) fn apply_edits_hooked(
             backed_up: false,
         });
     }
-    let _lock = CatalogLock::acquire_default(catalog)?;
+    let _lock = lock_catalog(catalog)?;
+    apply_locked(&dir, edits, clock, between)
+}
+
+/// Edits for several packs under ONE catalog lock, all or nothing (WP-55 L5): everything is
+/// validated first; when a later pack fails, the `tags.yaml` files already written are put back
+/// as they were. Returns the packs whose file was written.
+pub fn apply_edits_multi(
+    catalog: &Path,
+    by_pack: &BTreeMap<String, Vec<TagEdit>>,
+    clock: &dyn crate::clock::Clock,
+) -> Result<BTreeMap<String, Changed>, CoreError> {
+    let taxonomy = Taxonomy::load(catalog);
+    let mut dirs = Vec::new();
+    for (pack, edits) in by_pack {
+        validate_edits(&taxonomy, edits)?;
+        dirs.push((pack, pack_dir_of(catalog, pack)?, edits));
+    }
+    let _lock = lock_catalog(catalog)?;
+    let mut undo: Vec<(std::path::PathBuf, Option<Vec<u8>>)> = Vec::new();
+    let mut out = BTreeMap::new();
+    for (pack, dir, edits) in dirs {
+        if edits.is_empty() {
+            continue;
+        }
+        let path = dir.join(TAGS_FILE);
+        undo.push((path.clone(), std::fs::read(&path).ok()));
+        match apply_locked(&dir, edits, clock, || {}) {
+            Ok(ch) => {
+                out.insert(pack.clone(), ch);
+            }
+            Err(e) => {
+                for (path, old) in undo.iter().rev() {
+                    let _ = match old {
+                        Some(b) => crate::lock::atomic_write(path, b),
+                        None => std::fs::remove_file(path).map_err(CoreError::from),
+                    };
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The write itself; the caller holds the catalog lock.
+fn apply_locked(
+    dir: &Path,
+    edits: &[TagEdit],
+    clock: &dyn crate::clock::Clock,
+    between: impl FnOnce(),
+) -> Result<Changed, CoreError> {
     let path = dir.join(TAGS_FILE);
     let created = ensure_file(&path, "assets")?;
     let now = clock.now_utc();
@@ -385,7 +449,7 @@ pub fn merge_kits(
             backed_up: false,
         });
     }
-    let _lock = CatalogLock::acquire_default(catalog)?;
+    let _lock = lock_catalog(catalog)?;
     let path = dir.join(KITS_FILE);
     let created = ensure_file(&path, "kits")?;
     let ch = yamlio::update_yaml_value(&path, |v| {

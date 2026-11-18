@@ -166,7 +166,7 @@ fn index_build_loads_labels() {
             false
         )]
     );
-    let t = row(&torch);
+    let t: Vec<_> = row(&torch).into_iter().filter(|r| r.0 == "torch").collect();
     assert_eq!(
         (t[0].0.as_str(), t[0].1.as_str(), t[0].4),
         ("torch", "llm", true),
