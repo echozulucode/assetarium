@@ -831,3 +831,14 @@ Version 3 records what Phase 2 implementation (WP-21 to WP-25), QA-2 and the FE-
 | 11 | **Destination safety.** `.git` and `.godot` are refused at every component of the canonical path, in any case. Pack files named `.gitignore`, `.gitattributes`, `.gitmodules`, `.gdignore`, `project.godot`, `.git`, `.godot` or `*.import` are skipped with a reason on import and refused on sync. Paths over 200 characters add a `warnings` entry (§14 #10) | FE-2 M1, L2, L6 |
 | 11 | `datasets/godot-demo/` also commits the managed `.gitignore` block (needed with an empty lock) | WP-25 |
 | 14 | Logs go to the platform data folder, as in Iconarium `logging.rs`, not beside `ASSETARIUM_INDEX` | QA-2 D3 |
+
+### 17.1 Phase 2 follow-ups (WP-26, lead, 2026-11-17; plan decisions 17-18)
+
+These rows supersede the §17 rows they name.
+
+| § | Change | Source |
+|---|---|---|
+| 11 | **Import moves.** `import` and `import_assets` delete the old-lock files of the assets they were asked to import that are no longer in the new placement, under the same conditions as `sync` (locked hash, `file_target` safe, inside the project, `src` in the pack's committed manifests); everything else is `kept`. An import never deletes, checks or re-copies files of other entries. Deletions are listed in `removed`. Supersedes §17 "`import` (CLI and MCP) never deletes". Pack folders are never written (I5) | Issue 18, QA-2b N1 |
+| 11 | **`sync --check` asks git.** Output gains `git` (`checked`, `unavailable`, `not_a_repository`, `not_applicable` when `commit_assets = true`), `notIgnored[]` and `tracked[]`. When git is on PATH and the project is in a work tree, one `git check-ignore -z --stdin` and one `git ls-files -z` (no shell) cover every locked file on disk; any file not ignored or tracked fails with exit 4. Otherwise the text check applies alone | Issue 20 N3 |
+| 11 | `overwrite` covers only the requested assets, and the error text says so | QA-2b N2 |
+| 11 | A `dest` containing a folder named `.gitignore`, `.gitattributes`, `.gitmodules`, `.gdignore`, `project.godot` or `*.import` (any case) is refused (exit 5). A rolled-back run removes the folders it created and left empty. I/O errors name the project-relative path. The project-lock refusal reads "project is locked by another writer". Long-path warnings also go to stderr in text mode | QA-2b N4, N5 |

@@ -235,13 +235,16 @@ issues:
   - id: 18
     date: 2026-11-17
     title: "After `import --dest` moves an asset, the old unedited copy stays on disk (ignored)"
-    status: open
+    status: resolved
     description: |
       WP-25 ruling: import never deletes, and it rewrites the lock, so a later sync no longer knows the old
       copy came from Assetarium. The file stays ignored (safe) but clutters the project.
-    attempts: []
-    resolution: "Candidate for Phase 3: record replaced dests in the lock (or a `sync --prune` that removes ignored, hash-matching files listed in the block) — decide with Eric. QA-2b N1 confirmed it, and the import output wrongly says `sync` will remove the old copy"
-    lesson: ""
+    attempts:
+      - date: 2026-11-17
+        action: "WP-26: re-import with a new dest deletes the asset's old copies that still match the old lock (plan decision 17)"
+        outcome: "tests n1_* including QA-2b's exact repro"
+    resolution: "WP-26 (merge 0641dad), plan decision 17, contract §17.1. Pack folders are never touched (I5)"
+    lesson: "Before choosing between never-delete and clean-up, ask which files the user cares about: here the concern was pack folders, not the project's copies."
 
   - id: 19
     date: 2026-11-17
@@ -257,7 +260,7 @@ issues:
   - id: 20
     date: 2026-11-17
     title: "Phase 2 low findings from QA-2b (N2-N5)"
-    status: open
+    status: resolved
     description: |
       N2: with overwrite, an unrelated hand-edited file still aborts the whole import; the error says "or pass
       overwrite" without saying overwrite covers only the requested assets.
@@ -267,6 +270,21 @@ issues:
       N5: project-lock refusal wording says "catalog"; a failed first import prints "Permission denied" without a
       path; a dest folder named `.gitattributes` is accepted; a rolled-back run leaves an empty dest folder;
       `--allow-import` on an ancestor of pack roots is accepted.
+    attempts:
+      - date: 2026-11-17
+        action: "WP-26: N2-N5; N3 by asking git when present (plan decision 18)"
+        outcome: "tests n2_*, n3_*, n5_*, long_path_warning_*; 341 tests"
+    resolution: "WP-26 (merge 0641dad), contract §17.1. The `--allow-import` ancestor case moved to issue 21"
+    lesson: "A static check of a config file cannot see everything the tool that reads it sees; ask the tool when it is there."
+
+  - id: 21
+    date: 2026-11-17
+    title: "`--allow-import` accepts a folder that contains pack roots"
+    status: open
+    description: |
+      QA-2b N5. A folder inside a pack or the catalog is refused, but an ancestor of a pack root is accepted.
+      Imports into a project inside a pack still fail (no assets.toml), and dests are confined to the project,
+      so nothing is written into a pack today; the check should still refuse the ancestor.
     attempts: []
-    resolution: "Small surface WP at the start of Phase 3, together with issue 18 (N1)"
+    resolution: "Small change in `mcp/mod.rs` with the next MCP work package"
     lesson: ""
