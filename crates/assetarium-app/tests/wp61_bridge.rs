@@ -253,7 +253,7 @@ fn bridge_routes() {
 
     // Thumbnails (cached, then a miss rendered by the pool).
     fake.cached.lock().insert((chest.clone(), 128));
-    let token = thumb_token(&format!("b3:{chest}"));
+    let token = thumb_token(&fake_thumb(&chest));
     let r = http(
         addr,
         "GET",

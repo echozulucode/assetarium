@@ -617,3 +617,57 @@ fn dispatch_matches_tauri_names() {
         .unwrap();
     assert_eq!(e.kind, "invalid");
 }
+
+/// The real jobs over WP-43 (no fakes): `analyze` fills the cache and moves the generation,
+/// `get_asset_view` then carries real facts in camelCase; `thumbs` warms the cache.
+#[test]
+fn jobs_real_analyze_and_thumbs() {
+    let fx = Fx::new();
+    let rec = Arc::new(Recorder::default());
+    let core = fx.start(
+        Hooks {
+            thumbs: None,
+            analysis: None,
+            ..fx.hooks(Arc::new(FakeThumbs::default()))
+        },
+        rec.clone(),
+    );
+    let tiles = card(&core, "tiles").id;
+    assert!(
+        commands::get_asset_view(&core, &tiles)
+            .unwrap()
+            .analysis
+            .is_none_or(|a| a.reps.iter().all(|r| r.status == "missing")),
+        "not analyzed yet"
+    );
+    let g0 = commands::get_app_state(&core)
+        .unwrap()
+        .catalog
+        .unwrap()
+        .generation;
+    commands::start_job(&core, "analyze").unwrap();
+    let end = wait_end(&core, "analyze");
+    assert_eq!(end.state, "done", "{end:?}");
+    assert!(rec
+        .events
+        .lock()
+        .iter()
+        .any(|(_, e)| matches!(e, AppEvent::CatalogChanged { generation } if *generation > g0)));
+    let pending = asset_catalog::analysis::pending(&fx.cfg).unwrap();
+    assert_eq!(pending.values().sum::<u64>(), 0, "{pending:?}");
+
+    let view = commands::get_asset_view(&core, &tiles).unwrap();
+    let a = view.analysis.expect("analysis");
+    assert_eq!(a.reps[0].status, "ok");
+    let f = &a.reps[0].facts["facts"];
+    assert!(
+        f.get("hasAlpha").is_some() && f.get("has_alpha").is_none(),
+        "{f}"
+    );
+    assert_eq!((view.viewer.width, view.viewer.height), (Some(1), Some(1)));
+
+    commands::start_job(&core, "thumbs").unwrap();
+    let end = wait_end(&core, "thumbs");
+    assert_eq!(end.state, "done", "{end:?}");
+    core.shutdown();
+}

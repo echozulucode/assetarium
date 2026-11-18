@@ -6,10 +6,13 @@
 //!   Cached thumbs answer at once; misses go to the thumbnail pool and answer when rendered.
 //!   `Cache-Control: max-age=31536000, immutable` (the `v` token changes with the content).
 //!
-//! The `v` token is [`thumb_token`] of the thumbnail's render key. A request whose `v` is not the
-//! token of what is served (an empty `v` from a card whose token is not known yet, or an old one)
-//! gets the bytes with `Cache-Control: no-cache` instead, so a WebView never pins a thumbnail
-//! under a URL that later means different content.
+//! The `v` token is [`thumb_token`]: a digest of the render key and the served bytes, so it is
+//! content-addressed and also changes when the renderer version changes (the key does not carry
+//! it). A request whose `v` is not the token of what is served (an empty `v` from a card whose
+//! token is not known yet, or an old one) gets the bytes with `Cache-Control: no-cache`, and so
+//! does a placeholder for a transient problem (`unavailable`, `changed_on_disk`, `no_hash`:
+//! the file may come back), so a WebView never pins a thumbnail under a URL that later means
+//! different content.
 
 use http::{header, HeaderValue, Method, Request, Response, StatusCode};
 
@@ -31,15 +34,27 @@ pub fn snap_size(px: u32) -> u32 {
         .unwrap_or(512)
 }
 
-/// Cache-busting token for a render key: 12 hex digits of FNV-1a 64 (not a security boundary;
-/// the key itself is a BLAKE3 digest or a placeholder name).
-pub fn thumb_token(key: &str) -> String {
+/// Cache-busting token of a thumbnail: 12 hex digits of FNV-1a 64 over the render key and the
+/// bytes (not a security boundary; it only has to change when the content does).
+pub fn thumb_token(t: &Thumb) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in key.as_bytes() {
+    for b in t.key.as_bytes().iter().chain(b"\n").chain(t.bytes.iter()) {
         h ^= u64::from(*b);
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
     format!("{:012x}", h & 0xffff_ffff_ffff)
+}
+
+/// Problems of WP-43 placeholders that are not stored and may resolve on the next request.
+pub const TRANSIENT_PROBLEMS: [&str; 3] = ["unavailable", "changed_on_disk", "no_hash"];
+
+/// A thumbnail whose URL may be cached for good: a render, an unsupported-format placeholder or
+/// a remembered render failure (stable until the renderer changes, which changes the token).
+pub fn cacheable(t: &Thumb) -> bool {
+    !(t.placeholder
+        && t.problem
+            .as_deref()
+            .is_some_and(|p| TRANSIENT_PROBLEMS.contains(&p)))
 }
 
 /// `{pack}/{rel}` with each segment percent-encoded (RFC 3986 unreserved characters kept), the
@@ -133,7 +148,7 @@ fn parse_thumb(req: &Request<Vec<u8>>) -> Option<(String, u32, Option<String>)> 
 }
 
 pub(crate) fn thumb_response(t: &Thumb, v: Option<&str>, head: bool) -> Response<Vec<u8>> {
-    let token = thumb_token(&t.key);
+    let token = thumb_token(t);
     let len = t.bytes.len();
     let mut r = Response::new(if head { Vec::new() } else { t.bytes.clone() });
     let h = r.headers_mut();
@@ -141,7 +156,7 @@ pub(crate) fn thumb_response(t: &Thumb, v: Option<&str>, head: bool) -> Response
     h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
     h.insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static(if v == Some(token.as_str()) {
+        HeaderValue::from_static(if cacheable(t) && v == Some(token.as_str()) {
             IMMUTABLE
         } else {
             "no-cache"
@@ -195,7 +210,7 @@ pub fn serve_thumb(
     });
     match cached {
         Ok(Some(t)) => {
-            core.inner.remember_token(&id, &t.key);
+            core.inner.remember_token(&id, &t);
             respond(thumb_response(&t, v.as_deref(), head))
         }
         Ok(None) => core.inner.pool.request(
@@ -237,8 +252,33 @@ mod tests {
 
     #[test]
     fn tokens_are_stable_and_short() {
-        assert_eq!(thumb_token("b3:abc"), thumb_token("b3:abc"));
-        assert_ne!(thumb_token("b3:abc"), thumb_token("b3:abd"));
-        assert_eq!(thumb_token("x").len(), 12);
+        let t = |key: &str, bytes: &[u8], problem: Option<&str>| Thumb {
+            bytes: bytes.to_vec(),
+            mime: "image/webp",
+            key: key.into(),
+            placeholder: problem.is_some(),
+            problem: problem.map(str::to_owned),
+        };
+        let a = t("b3:abc", b"x", None);
+        assert_eq!(thumb_token(&a), thumb_token(&a.clone()));
+        assert_ne!(thumb_token(&a), thumb_token(&t("b3:abd", b"x", None)));
+        assert_ne!(
+            thumb_token(&a),
+            thumb_token(&t("b3:abc", b"y", None)),
+            "same key, new bytes"
+        );
+        assert_eq!(thumb_token(&a).len(), 12);
+        assert!(cacheable(&a));
+        assert!(cacheable(&t("ph:model:FBX", b"x", Some("no_preview:fbx"))));
+        assert!(cacheable(&t("rk:1", b"x", Some("decode: bad accessor"))));
+        for p in TRANSIENT_PROBLEMS {
+            assert!(!cacheable(&t("rk:1", b"x", Some(p))), "{p}");
+            let r = thumb_response(
+                &t("rk:1", b"x", Some(p)),
+                Some(&thumb_token(&t("rk:1", b"x", Some(p)))),
+                false,
+            );
+            assert_eq!(r.headers()[header::CACHE_CONTROL], "no-cache");
+        }
     }
 }

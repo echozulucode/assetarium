@@ -181,7 +181,7 @@ fn thumb_protocol_cached_and_miss() {
     let core = fx.start(fx.hooks(fake.clone()), Arc::new(Quiet));
     let chest = card(&core, "chest").id;
     let torch = card(&core, "torch").id;
-    let token = thumb_token(&format!("b3:{chest}"));
+    let token = thumb_token(&fake_thumb(&chest));
 
     // Cached: answered before serve_thumb returns, immutable when `v` is the content's token.
     fake.cached.lock().insert((chest.clone(), 128));
@@ -256,23 +256,65 @@ fn thumb_protocol_cached_and_miss() {
     .unwrap();
     let (rx, _) = thumb(&setup, "GET", &format!("/{chest}/128"));
     assert_eq!(rx.try_recv().unwrap().status(), 503);
+}
 
-    // The real source while WP-43 is a stub: an answer (503 unavailable), never a hang.
-    let real = commands::start_with(
-        assetarium_app::StartOptions {
-            flags: fx.flags.clone(),
-            ..Default::default()
-        },
-        Arc::new(Quiet),
+/// The same protocol over WP-43's real `PreviewService` (no fakes): an image renders, an FBX gets
+/// its format placeholder, and a second request is a synchronous, cacheable hit.
+#[test]
+fn thumb_protocol_real_service() {
+    let fx = Fx::new();
+    let core = fx.start(
         commands::Hooks {
             thumbs: None,
+            analysis: None,
             ..fx.hooks(Arc::new(FakeThumbs::default()))
         },
-    )
-    .unwrap();
-    let (rx, _) = thumb(&real, "GET", &format!("/{chest}/128"));
-    let r = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(r.status() == 200 || r.status() == 503, "{}", r.status());
+        Arc::new(Quiet),
+    );
+    for needle in ["tiles", "torch", "chest", "crate_03"] {
+        let id = card(&core, needle).id;
+        let (rx, _) = thumb(&core, "GET", &format!("/{id}/128"));
+        let r = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(r.status(), 200, "{needle}");
+        let mime = r.headers()[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            mime == "image/webp" || mime == "image/png",
+            "{needle}: {mime}"
+        );
+        assert!(!r.body().is_empty());
+        // Second time: answered before serve_thumb returns, immutable under the card's token.
+        let token = card(&core, needle).thumb_version;
+        assert_eq!(token.len(), 12, "{needle}: the card carries the token");
+        let (rx, _) = thumb(&core, "GET", &format!("/{id}/128?v={token}"));
+        let r2 = rx.try_recv().expect("cached hit is synchronous");
+        assert_eq!(r2.status(), 200);
+        assert_eq!(r2.headers()[header::CACHE_CONTROL], IMMUTABLE, "{needle}");
+        assert_eq!(r2.body(), r.body(), "{needle}");
+    }
+    // Thumbnails live in the machine-local data folder, never in the pack (I5).
+    assert!(fx.data.join("thumbs").is_dir());
+    let pack_files: usize = walk(&fx.v1).len();
+    assert_eq!(
+        pack_files,
+        common::files().len(),
+        "nothing written into the pack folder"
+    );
+}
+
+fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
 }
 
 #[test]

@@ -316,6 +316,12 @@ impl ThumbPool {
     }
 
     pub fn shutdown(&self) {
+        self.shutdown_until(Instant::now() + Duration::from_secs(2));
+    }
+
+    /// [`ThumbPool::shutdown`] that waits for the workers until `deadline` (the app shares one
+    /// 2 s deadline between jobs and the pool).
+    pub fn shutdown_until(&self, deadline: Instant) {
         let waiters: Vec<Waiter> = {
             let mut st = self.shared.st.lock();
             st.shutdown = true;
@@ -327,8 +333,7 @@ impl ThumbPool {
         for w in waiters {
             w(Err("unavailable: shutting down".into()));
         }
-        // Workers finish the render in hand; wait at most 2 s, then leave them detached.
-        let deadline = Instant::now() + Duration::from_secs(2);
+        // Workers finish the render in hand; wait until the deadline, then leave them detached.
         let handles: Vec<_> = std::mem::take(&mut *self.workers.lock());
         for h in handles {
             while !h.is_finished() && Instant::now() < deadline {

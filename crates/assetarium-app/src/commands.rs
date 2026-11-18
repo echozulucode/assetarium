@@ -114,6 +114,8 @@ pub(crate) struct Session {
     pub(crate) reader: CatalogReader,
     pub(crate) thumbs: Arc<dyn ThumbSource>,
     flags: Mutex<Option<Arc<FlagSets>>>,
+    /// A background computation of `flags` is running (rapid searches start only one).
+    warming: AtomicBool,
 }
 
 /// Per-row `rigged` / `animated` of one snapshot (the core's `AssetHit` does not carry them).
@@ -144,7 +146,8 @@ pub(crate) struct Inner {
     setup_problem: RwLock<Option<String>>,
     pub(crate) pool: ThumbPool,
     pub(crate) jobs: Jobs,
-    /// asset id -> `thumb_token` of the last thumbnail served (cleared when the generation moves).
+    /// asset id -> `thumb_token` of the last cacheable thumbnail served (cleared when the
+    /// generation moves).
     tokens: Mutex<HashMap<String, String>>,
     last_generation: Mutex<Option<i64>>,
     events: Mutex<EventLog>,
@@ -312,7 +315,7 @@ pub(crate) fn shutdown(core: &AppCore) {
     let deadline = Instant::now() + Duration::from_secs(2);
     inner.events_cv.notify_all();
     inner.jobs.shutdown(deadline);
-    inner.pool.shutdown();
+    inner.pool.shutdown_until(deadline);
     if let Some(h) = inner.refresher.lock().take() {
         while !h.is_finished() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
@@ -372,6 +375,7 @@ impl Inner {
             reader,
             thumbs,
             flags: Mutex::new(None),
+            warming: AtomicBool::new(false),
         }))
     }
 
@@ -408,8 +412,14 @@ impl Inner {
         self.events_cv.notify_all();
     }
 
-    pub(crate) fn remember_token(&self, asset: &str, key: &str) {
-        let token = crate::protocol::thumb_token(key);
+    /// Cards carry the token of the last cacheable thumbnail served for the asset; a transient
+    /// placeholder forgets it, so no card points at a URL pinned to a temporary error.
+    pub(crate) fn remember_token(&self, asset: &str, t: &Thumb) {
+        if !crate::protocol::cacheable(t) {
+            self.tokens.lock().remove(asset);
+            return;
+        }
+        let token = crate::protocol::thumb_token(t);
         let mut t = self.tokens.lock();
         if t.get(asset) != Some(&token) {
             t.insert(asset.to_owned(), token);
@@ -581,7 +591,7 @@ fn render_thumb(core: &AppCore, asset: &str, size: u32) -> Result<Thumb, String>
         s.thumbs.render(&s.reader, asset, size).map_err(cat_err)
     })
     .map_err(|e| e.to_string())?;
-    core.inner.remember_token(asset, &t.key);
+    core.inner.remember_token(asset, &t);
     Ok(t)
 }
 
@@ -743,14 +753,19 @@ pub fn search(core: &AppCore, q: &SearchQuery) -> Result<Vec<u8>, AppError> {
         .lock()
         .as_ref()
         .is_none_or(|f| f.generation != snap.generation() || f.epoch != snap.epoch())
+        && !s.warming.swap(true, Ordering::AcqRel)
     {
         let s2 = s.clone();
-        let _ = std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("card-flags".into())
             .spawn(move || {
                 let snap = s2.reader.snapshot();
                 s2.flag_sets(&snap);
+                s2.warming.store(false, Ordering::Release);
             });
+        if spawned.is_err() {
+            s.warming.store(false, Ordering::Release);
+        }
     }
     Ok(encode_rows(ranked.generation, &ranked.rows))
 }
