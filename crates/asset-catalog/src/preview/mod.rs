@@ -114,6 +114,10 @@ pub struct ThumbsRequest {
     pub sizes: Vec<u32>,
     pub budget: Option<std::time::Duration>,
     pub threads: usize,
+    /// Retry renders that failed earlier: remembered failures are ignored and forgotten
+    /// (`thumbs --force`, §19.3.3). Cached thumbnails are kept: they are keyed by content and
+    /// renderer version, so re-drawing them would give the same pixels.
+    pub force: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -183,6 +187,30 @@ enum Served {
     Placeholder,
     /// A render failed (now or earlier, remembered).
     Failed,
+}
+
+/// How [`PreviewService::serve`] may answer.
+#[derive(Clone, Copy)]
+struct Serve {
+    /// Render when nothing is cached.
+    render: bool,
+    /// Return the cached bytes (false: only say that the file exists).
+    bytes: bool,
+    /// Forget a remembered failure and retry.
+    force: bool,
+}
+
+impl Serve {
+    const CACHE_ONLY: Serve = Serve {
+        render: false,
+        bytes: true,
+        force: false,
+    };
+    const RENDER: Serve = Serve {
+        render: true,
+        bytes: true,
+        force: false,
+    };
 }
 
 enum Fail {
@@ -333,23 +361,31 @@ fn fnt_page(bytes: &[u8]) -> Option<String> {
     None
 }
 
+/// Render the source. The flag is true when a companion could not be read for a passing reason
+/// (offline, locked, changed): whatever came out must not be stored under the content key and a
+/// failure must not be remembered (FE-4 H2).
 fn render_source(
     view: &PackView<'_>,
     p: &Prepared,
     main: &FileEntry,
     size: u32,
     limits: &Limits,
-) -> Result<Raster, Fail> {
+) -> (Result<Raster, Fail>, bool) {
     use source::PreviewSource as S;
-    let bytes = view.read(main, limits.max_file_bytes).map_err(Fail::Read)?;
+    let bytes = match view.read(main, limits.max_file_bytes) {
+        Ok(b) => b,
+        Err(e) => return (Err(Fail::Read(e)), false),
+    };
     let ext = main.rel.ext_lower().unwrap_or_default();
+    let fetcher = view.fetcher(&main.rel, UriMode::AsIs, limits.max_fetch_bytes);
+    let fetch = |u: &str| fetcher.call(u);
     let rendered = match &p.source {
         S::Model { format, .. } => {
-            let fetch = view.fetcher(&main.rel, UriMode::AsIs, limits.max_fetch_bytes);
             let opts = model::ModelOptions {
                 size,
                 max_elements: limits.max_elements,
                 max_fetch_bytes: limits.max_fetch_bytes,
+                source: Some(main.rel.as_str().to_owned()),
                 ..Default::default()
             };
             if format == "obj" {
@@ -360,47 +396,91 @@ fn render_source(
         }
         S::Image { .. } => image2d::thumb_image(&bytes, &ext, size, limits.max_pixels),
         S::Audio { .. } => {
-            let peaks = asset_analyze::audio::peaks(&bytes, &ext, size.clamp(16, 4096), limits)
-                .map_err(Fail::Render)?;
-            Ok(waveform::render_waveform(&peaks, size, (size / 2).max(1)))
+            return (
+                asset_analyze::audio::peaks(&bytes, &ext, size.clamp(16, 4096), limits)
+                    .map(|peaks| waveform::render_waveform(&peaks, size, (size / 2).max(1)))
+                    .map_err(Fail::Render),
+                false,
+            )
         }
-        S::Font { .. } if ext == "fnt" => {
-            let page =
-                fnt_page(&bytes).ok_or_else(|| Fail::Render("fnt: no page image named".into()))?;
-            let fetch = view.fetcher(&main.rel, UriMode::AsIs, limits.max_fetch_bytes);
-            let img = fetch(&page).map_err(|e| Fail::Render(format!("fnt page: {e}")))?;
-            let page_ext = page
-                .rsplit('.')
-                .next()
-                .unwrap_or("png")
-                .to_ascii_lowercase();
-            image2d::thumb_image(&img, &page_ext, size, limits.max_pixels)
-        }
+        S::Font { .. } if ext == "fnt" => match fnt_page(&bytes) {
+            None => Err(asset_render::RenderError::Malformed(
+                "fnt: no page image named".into(),
+            )),
+            Some(page) => match fetch(&page) {
+                Err(e) => Err(asset_render::RenderError::Malformed(format!(
+                    "fnt page: {e}"
+                ))),
+                Ok(img) => {
+                    let page_ext = page
+                        .rsplit('.')
+                        .next()
+                        .unwrap_or("png")
+                        .to_ascii_lowercase();
+                    image2d::thumb_image(&img, &page_ext, size, limits.max_pixels)
+                }
+            },
+        },
         S::Font { .. } => font_sample::render_font_sample(&bytes, size),
-        S::Placeholder { .. } => return Err(Fail::Render("no renderer".into())),
+        S::Placeholder { .. } => return (Err(Fail::Render("no renderer".into())), false),
     };
-    let r = rendered.map_err(|e| Fail::Render(e.to_string()))?;
-    if r.width == 0 || r.height == 0 {
-        return Err(Fail::Render("empty: nothing visible to render".into()));
-    }
-    Ok(r)
+    let transient = fetcher.transient();
+    let out = match rendered {
+        Err(e) => Err(Fail::Render(e.to_string())),
+        Ok(r) if r.width == 0 || r.height == 0 => {
+            Err(Fail::Render("empty: nothing visible to render".into()))
+        }
+        Ok(r) => Ok(r),
+    };
+    (out, transient)
 }
 
-fn cut_reason(s: &str) -> String {
-    s.chars().take(200).collect()
+/// A fixed reason code for a render failure (FE-4 L6). Error text can carry file names and URI
+/// fragments from the asset file, which must not reach the legend an agent reads or the
+/// `thumb_failures` table; the full text goes to the log only.
+fn reason_code(raw: &str) -> String {
+    let fixed = !raw.is_empty()
+        && raw.len() <= 64
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b':');
+    if fixed {
+        return raw.to_owned();
+    }
+    tracing::debug!("thumbnail failure detail: {raw}");
+    for class in ["limit", "malformed", "unsupported", "empty"] {
+        if raw.starts_with(class) {
+            return class.to_owned();
+        }
+    }
+    if raw.contains("panic") {
+        return "panic".to_owned();
+    }
+    "render_failed".to_owned()
 }
 
 /// Run `f` over `items` on up to `threads` threads; results keep the order of `items`.
-fn par_map<T: Sync, R: Send>(items: &[T], threads: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+///
+/// `init` runs once on each worker thread and its result lives as long as that worker (the
+/// cache connection, FE-4 L1).
+fn par_map<T: Sync, R: Send, G>(
+    items: &[T],
+    threads: usize,
+    init: impl Fn() -> G + Sync,
+    f: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
     let n = items.len();
     let slots: Mutex<Vec<Option<R>>> = Mutex::new((0..n).map(|_| None).collect());
     let next = AtomicUsize::new(0);
-    let work = || loop {
-        let i = next.fetch_add(1, Ordering::SeqCst);
-        let Some(item) = items.get(i) else { break };
-        let r = f(item);
-        if let Ok(mut g) = slots.lock() {
-            g[i] = Some(r);
+    let work = || {
+        let _guard = init();
+        loop {
+            let i = next.fetch_add(1, Ordering::SeqCst);
+            let Some(item) = items.get(i) else { break };
+            let r = f(item);
+            if let Ok(mut g) = slots.lock() {
+                g[i] = Some(r);
+            }
         }
     };
     let threads = threads.clamp(1, n.max(1));
@@ -430,7 +510,12 @@ impl PreviewService {
         Ok(PreviewService {
             cache: cfg.cache.clone(),
             dir: cache::thumbs_dir(&cfg.index),
-            limits: Limits::default(),
+            // 32 Mpx, not the analyzer's 64: a decode of 64 Mpx peaks near 1 GB per thread
+            // (FE-4 M4).
+            limits: Limits {
+                max_pixels: 32 * 1024 * 1024,
+                ..Limits::default()
+            },
         })
     }
 
@@ -485,12 +570,15 @@ impl PreviewService {
 
     /// The thumbnail of `p` at `size`: the cache file, a placeholder, a remembered failure, or
     /// (with `may_render` and `roots`) a fresh render. `Ok(None)`: nothing cached.
+    ///
+    /// `bytes == false` (`warm`) only checks that the cache file exists and returns no bytes.
+    /// With `force`, a remembered failure is forgotten and the render is tried again.
     fn serve(
         &self,
         roots: Option<&Roots>,
         p: &Prepared,
         size: u32,
-        may_render: bool,
+        how: Serve,
     ) -> Result<Option<(Thumb, Served)>, CatalogError> {
         let size = snap_size(size);
         let ph_badge = match &p.source {
@@ -501,7 +589,24 @@ impl PreviewService {
             .as_ref()
             .map(|b| format!("no_preview:{}", b.to_ascii_lowercase()));
         let path = self.file_of(&p.key, size);
-        if let Ok(bytes) = std::fs::read(&path) {
+        let hit = if how.bytes {
+            match std::fs::read(&path) {
+                Ok(b) if encode::thumb_intact(&b) => Some(b),
+                Ok(_) => {
+                    // A truncated or damaged cache file would be served forever: drop it and
+                    // draw again (FE-4 L3).
+                    let _ = std::fs::remove_file(&path);
+                    let _ = cache::thumb_delete(&self.cache, &p.key, RENDERER_VERSION, size);
+                    None
+                }
+                Err(_) => None,
+            }
+        } else {
+            std::fs::metadata(&path)
+                .is_ok_and(|m| m.is_file())
+                .then(Vec::new)
+        };
+        if let Some(bytes) = hit {
             let served = if ph_badge.is_some() {
                 Served::Placeholder
             } else {
@@ -521,10 +626,20 @@ impl PreviewService {
                 Served::Placeholder,
             )));
         }
-        if let Ok(Some(reason)) = cache::failure_get(&self.cache, &p.key, RENDERER_VERSION) {
-            return Ok(Some((self.err_thumb(p, size, reason), Served::Failed)));
+        if how.force {
+            if let Err(e) = cache::failure_delete(&self.cache, &p.key, RENDERER_VERSION) {
+                tracing::warn!(
+                    "thumbnail cache: cannot forget the failure of {}: {e}",
+                    p.key
+                );
+            }
+        } else if let Ok(Some(reason)) = cache::failure_get(&self.cache, &p.key, RENDERER_VERSION) {
+            return Ok(Some((
+                self.err_thumb(p, size, reason_code(&reason)),
+                Served::Failed,
+            )));
         }
-        if !may_render {
+        if !how.render {
             return Ok(None);
         }
         let (Some(roots), Some(pack), Some(main)) = (roots, p.pack_id.as_ref(), p.main.as_ref())
@@ -542,9 +657,22 @@ impl PreviewService {
         let started = Instant::now();
         let view = PackView::new(roots, pack, p.companions.iter().cloned());
         let outcome = on_big_stack(|| render_source(&view, p, main, size, &self.limits));
-        let fail = match outcome {
-            Ok(Ok(raster)) => {
+        let (result, transient) = match outcome {
+            Ok((r, t)) => (r, t),
+            Err(reason) => (Err(Fail::Render(reason)), false),
+        };
+        let fail = match result {
+            Ok(raster) => {
                 let bytes = encode::encode_thumb(&raster);
+                if transient {
+                    // A companion (texture, buffer, font page) could not be read just now:
+                    // this picture lacks it. Show it, but do not keep it under the full key,
+                    // or the missing part never comes back (FE-4 H2).
+                    return Ok(Some((
+                        self.make_thumb(p, bytes, false, Some("unavailable:companion".into())),
+                        Served::Placeholder,
+                    )));
+                }
                 self.store(&p.key, size, &bytes);
                 let ms = started.elapsed().as_secs_f64() * 1000.0;
                 return Ok(Some((
@@ -552,16 +680,16 @@ impl PreviewService {
                     Served::Rendered(ms),
                 )));
             }
-            Ok(Err(f)) => f,
-            Err(reason) => Fail::Render(reason),
+            Err(f) => f,
         };
         // Deterministic failures are remembered; a missing or changed file may come back.
         let (reason, remember) = match fail {
-            Fail::Render(r) => (cut_reason(&r), true),
+            Fail::Render(r) => (reason_code(&r), !transient),
             Fail::Read(ReadFail::TooLarge) => ("limit:file_bytes".to_owned(), true),
             Fail::Read(ReadFail::Changed) => ("changed_on_disk".to_owned(), false),
             Fail::Read(ReadFail::Unavailable(_)) => ("unavailable".to_owned(), false),
-            Fail::Read(e) => (cut_reason(&e.to_string()), false),
+            Fail::Read(ReadFail::Refused(_)) => ("refused".to_owned(), false),
+            Fail::Read(ReadFail::Io(_)) => ("io_error".to_owned(), false),
         };
         if remember {
             if let Err(e) = cache::failure_put(&self.cache, &p.key, RENDERER_VERSION, &reason) {
@@ -587,7 +715,10 @@ impl PreviewService {
         size: u32,
     ) -> Result<Option<Thumb>, CatalogError> {
         let p = prepare(reader, asset)?;
-        Ok(self.serve(None, &p, size, false)?.map(|(t, _)| t))
+        let _db = cache::Session::open(&self.cache);
+        Ok(self
+            .serve(None, &p, size, Serve::CACHE_ONLY)?
+            .map(|(t, _)| t))
     }
 
     /// Cached, or rendered now and cached. A failed render is remembered in `thumb_failures` and
@@ -600,7 +731,8 @@ impl PreviewService {
     ) -> Result<Thumb, CatalogError> {
         let p = prepare(reader, asset)?;
         let roots = reader.roots();
-        self.serve(Some(&roots), &p, size, true)?
+        let _db = cache::Session::open(&self.cache);
+        self.serve(Some(&roots), &p, size, Serve::RENDER)?
             .map(|(t, _)| t)
             .ok_or_else(|| CatalogError::Unavailable("no thumbnail".into()))
     }
@@ -650,20 +782,36 @@ impl PreviewService {
         let thumb_size = snap_size(cell);
         let roots = reader.roots();
         let threads = default_threads().min(4);
-        let served: Vec<Result<(Thumb, Served), String>> = par_map(&prepared, threads, |p| {
-            match self.serve(Some(&roots), p, thumb_size, true) {
+        let served: Vec<Result<(Thumb, Served), String>> = par_map(
+            &prepared,
+            threads,
+            || cache::Session::open(&self.cache),
+            |p| match self.serve(Some(&roots), p, thumb_size, Serve::RENDER) {
                 Ok(Some(t)) => Ok(t),
                 Ok(None) => Err("no thumbnail".to_owned()),
                 Err(e) => Err(e.to_string()),
-            }
-        });
+            },
+        );
         let mut cells = Vec::with_capacity(n);
         let mut legend = Vec::with_capacity(n);
         for (i, (p, s)) in prepared.iter().zip(served).enumerate() {
             let (image, problem) = match s {
-                Ok((t, _)) => match encode::decode_thumb(&t.bytes) {
+                Ok((t, served)) => match encode::decode_thumb(&t.bytes) {
                     Ok(r) => (Ok(r), t.problem.clone()),
-                    Err(e) => (Err(e.clone()), Some(format!("decode: {e}"))),
+                    Err(_) if matches!(served, Served::Cached) => {
+                        // A cached file that does not decode is dropped and drawn again
+                        // (FE-4 L3).
+                        let _ = std::fs::remove_file(self.file_of(&p.key, thumb_size));
+                        let _db = cache::Session::open(&self.cache);
+                        match self.serve(Some(&roots), p, thumb_size, Serve::RENDER) {
+                            Ok(Some((t, _))) => match encode::decode_thumb(&t.bytes) {
+                                Ok(r) => (Ok(r), t.problem.clone()),
+                                Err(e) => (Err(e), Some("decode_failed".to_owned())),
+                            },
+                            _ => (Err("decode".to_owned()), Some("decode_failed".to_owned())),
+                        }
+                    }
+                    Err(e) => (Err(e), Some("decode_failed".to_owned())),
                 },
                 Err(e) => (Err(e.clone()), Some(e)),
             };
@@ -809,59 +957,68 @@ impl PreviewService {
             req.threads
         }
         .clamp(1, total.max(1));
-        let work = || loop {
-            if deadline.is_some_and(|d| Instant::now() >= d) {
-                break;
-            }
-            let i = next.fetch_add(1, Ordering::SeqCst);
-            let Some(id) = ids.get(i) else { break };
-            match prepare(reader, id) {
-                Ok(p) => {
-                    for &size in &sizes {
-                        match self.serve(Some(&roots), &p, size, true) {
-                            Ok(Some((t, served))) => {
-                                match served {
-                                    Served::Cached => cached.fetch_add(1, Ordering::Relaxed),
-                                    Served::Rendered(ms) => {
-                                        bytes.fetch_add(t.bytes.len() as u64, Ordering::Relaxed);
-                                        if let Ok(mut g) = times.lock() {
-                                            g.push(ms);
+        let serve_how = Serve {
+            render: true,
+            bytes: false,
+            force: req.force,
+        };
+        let work = || {
+            let _db = cache::Session::open(&self.cache);
+            loop {
+                if deadline.is_some_and(|d| Instant::now() >= d) {
+                    break;
+                }
+                let i = next.fetch_add(1, Ordering::SeqCst);
+                let Some(id) = ids.get(i) else { break };
+                match prepare(reader, id) {
+                    Ok(p) => {
+                        for &size in &sizes {
+                            match self.serve(Some(&roots), &p, size, serve_how) {
+                                Ok(Some((t, served))) => {
+                                    match served {
+                                        Served::Cached => cached.fetch_add(1, Ordering::Relaxed),
+                                        Served::Rendered(ms) => {
+                                            bytes
+                                                .fetch_add(t.bytes.len() as u64, Ordering::Relaxed);
+                                            if let Ok(mut g) = times.lock() {
+                                                g.push(ms);
+                                            }
+                                            rendered.fetch_add(1, Ordering::Relaxed)
                                         }
-                                        rendered.fetch_add(1, Ordering::Relaxed)
-                                    }
-                                    Served::Placeholder => {
-                                        placeholders.fetch_add(1, Ordering::Relaxed)
-                                    }
-                                    Served::Failed => failed.fetch_add(1, Ordering::Relaxed),
-                                };
-                            }
-                            Ok(None) => {}
-                            Err(e) => {
-                                tracing::warn!("thumbs: {id}: {e}");
-                                failed.fetch_add(1, Ordering::Relaxed);
+                                        Served::Placeholder => {
+                                            placeholders.fetch_add(1, Ordering::Relaxed)
+                                        }
+                                        Served::Failed => failed.fetch_add(1, Ordering::Relaxed),
+                                    };
+                                }
+                                Ok(None) => {}
+                                Err(e) => {
+                                    tracing::warn!("thumbs: {id}: {e}");
+                                    failed.fetch_add(1, Ordering::Relaxed);
+                                }
                             }
                         }
                     }
+                    Err(e) => tracing::warn!("thumbs: {id}: {e}"),
                 }
-                Err(e) => tracing::warn!("thumbs: {id}: {e}"),
-            }
-            let done = visited.fetch_add(1, Ordering::SeqCst) + 1;
-            let due = last_progress.lock().is_ok_and(|mut g| {
-                if g.elapsed() >= Duration::from_millis(100) {
-                    *g = Instant::now();
-                    true
-                } else {
-                    false
-                }
-            });
-            if due {
-                progress(&Progress {
-                    job: "thumbs".into(),
-                    stage: "render".into(),
-                    pack: None,
-                    done: done as u64,
-                    total: total as u64,
+                let done = visited.fetch_add(1, Ordering::SeqCst) + 1;
+                let due = last_progress.lock().is_ok_and(|mut g| {
+                    if g.elapsed() >= Duration::from_millis(100) {
+                        *g = Instant::now();
+                        true
+                    } else {
+                        false
+                    }
                 });
+                if due {
+                    progress(&Progress {
+                        job: "thumbs".into(),
+                        stage: "render".into(),
+                        pack: None,
+                        done: done as u64,
+                        total: total as u64,
+                    });
+                }
             }
         };
         std::thread::scope(|s| {

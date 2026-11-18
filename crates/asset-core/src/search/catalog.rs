@@ -1739,14 +1739,20 @@ impl Catalog {
             .iter()
             .map(|n| ((*n).to_owned(), HashMap::new()))
             .collect();
+        // Look up first: a value seen before costs no allocation (FE-4 L5).
         let mut add = |name: &str, value: &str| {
-            if let Some(m) = maps.get_mut(name) {
-                *m.entry(value.to_owned()).or_insert(0) += 1;
-            } else {
-                let m = maps.entry(name.to_owned()).or_default();
-                *m.entry(value.to_owned()).or_insert(0) += 1;
+            if !maps.contains_key(name) {
+                maps.insert(name.to_owned(), HashMap::new());
+            }
+            let m = maps.get_mut(name).expect("inserted above");
+            match m.get_mut(value) {
+                Some(n) => *n += 1,
+                None => {
+                    m.insert(value.to_owned(), 1);
+                }
             }
         };
+        let model_media = self.dict.media.get("model");
         let tile_id = self.dict.facet_names.get("tile_size");
         let rigged_id = self.dict.facet_names.get("rigged");
         let animated_id = self.dict.facet_names.get("animated");
@@ -1775,8 +1781,12 @@ impl Catalog {
             for &f in a.formats.iter() {
                 add("format", self.dict.formats.val(f));
             }
-            add("rigged", if a.rigged { "true" } else { "false" });
-            add("animated", if a.animated { "true" } else { "false" });
+            // Rigging and animation are facts of models: counting `false` for every image,
+            // sound and font would bury the real values (FE-4 L5).
+            if Some(a.media) == model_media {
+                add("rigged", if a.rigged { "true" } else { "false" });
+                add("animated", if a.animated { "true" } else { "false" });
+            }
             if a.tile != NONE {
                 add("tile_size", &a.tile.to_string());
             }

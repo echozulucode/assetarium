@@ -35,6 +35,11 @@ struct Scan {
     errors: u32,
 }
 
+/// Most frames decoded: `max_audio_seconds` at the declared rate clamped to 8-192 kHz.
+fn frame_cap(limits: &Limits, rate: u32) -> u64 {
+    limits.max_audio_seconds as u64 * u64::from(rate.clamp(8_000, 192_000))
+}
+
 /// Probe, decode (up to `max_audio_seconds`) and hand each decoded block, mixed to interleaved
 /// f32, to `sink(samples, channels)`.
 fn scan(
@@ -128,7 +133,9 @@ fn scan(
                 audio.copy_to_vec_interleaved(&mut buf);
                 frames += (buf.len() / ch) as u64;
                 sink(&buf, ch);
-                if rate > 0 && frames >= limits.max_audio_seconds as u64 * rate as u64 {
+                // The cap uses a clamped rate: a header that says 0 or 4 billion Hz must not
+                // lift or inflate the decode bound (FE-4 M2).
+                if frames >= frame_cap(limits, rate) {
                     truncated = true;
                     break;
                 }
@@ -335,29 +342,18 @@ pub fn peaks(
     } else {
         64
     };
-    let mut blocks: Vec<[f32; 2]> = Vec::new();
-    let (mut cur, mut in_cur) = ([f32::MAX, f32::MIN], 0usize);
+    let mut acc = PeakBlocks::new(block, columns as usize * 64);
     let sc = scan(bytes, &ext, limits, |samples, ch| {
         for frame in samples.chunks_exact(ch) {
             let m = frame.iter().sum::<f32>() / ch as f32;
-            let m = if m.is_finite() {
+            acc.push(if m.is_finite() {
                 m.clamp(-1.0, 1.0)
             } else {
                 0.0
-            };
-            cur[0] = cur[0].min(m);
-            cur[1] = cur[1].max(m);
-            in_cur += 1;
-            if in_cur == block {
-                blocks.push(cur);
-                cur = [f32::MAX, f32::MIN];
-                in_cur = 0;
-            }
+            });
         }
     })?;
-    if in_cur > 0 {
-        blocks.push(cur);
-    }
+    let blocks = acc.finish();
     if sc.frames == 0 || blocks.is_empty() {
         return Ok(vec![[0.0, 0.0]; columns as usize]);
     }
@@ -374,6 +370,59 @@ pub fn peaks(
         out.push([lo.clamp(-1.0, 1.0), hi.clamp(-1.0, 1.0)]);
     }
     Ok(out)
+}
+
+/// Min/max blocks of fixed frame count. When more than `max_blocks` exist the resolution is
+/// halved (pairs merged, block size doubled), so a header that understates the length cannot
+/// make memory grow with the decoded frame count (FE-4 M2). Deterministic for identical input.
+struct PeakBlocks {
+    block: usize,
+    max_blocks: usize,
+    blocks: Vec<[f32; 2]>,
+    cur: [f32; 2],
+    in_cur: usize,
+}
+
+impl PeakBlocks {
+    fn new(block: usize, max_blocks: usize) -> Self {
+        PeakBlocks {
+            block: block.max(1),
+            max_blocks: max_blocks.max(2),
+            blocks: Vec::new(),
+            cur: [f32::MAX, f32::MIN],
+            in_cur: 0,
+        }
+    }
+
+    fn push(&mut self, m: f32) {
+        self.cur[0] = self.cur[0].min(m);
+        self.cur[1] = self.cur[1].max(m);
+        self.in_cur += 1;
+        if self.in_cur == self.block {
+            self.blocks.push(self.cur);
+            self.cur = [f32::MAX, f32::MIN];
+            self.in_cur = 0;
+            if self.blocks.len() >= self.max_blocks {
+                self.blocks = self
+                    .blocks
+                    .chunks(2)
+                    .map(|p| {
+                        p.iter().fold([f32::MAX, f32::MIN], |a, b| {
+                            [a[0].min(b[0]), a[1].max(b[1])]
+                        })
+                    })
+                    .collect();
+                self.block *= 2;
+            }
+        }
+    }
+
+    fn finish(mut self) -> Vec<[f32; 2]> {
+        if self.in_cur > 0 {
+            self.blocks.push(self.cur);
+        }
+        self.blocks
+    }
 }
 
 /// Frames the container header declares, without decoding.
@@ -398,4 +447,34 @@ fn header_frames(bytes: &[u8], ext: &str, limits: &Limits) -> Option<u64> {
         )
         .ok()?;
     format.default_track(TrackType::Audio)?.num_frames
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn peak_blocks_stay_bounded_and_keep_extremes() {
+        let mut acc = PeakBlocks::new(1, 128);
+        for i in 0..1_000_000u32 {
+            acc.push(if i == 777_777 {
+                1.0
+            } else {
+                ((i % 7) as f32 - 3.0) / 10.0
+            });
+        }
+        assert!(acc.blocks.len() < 128, "blocks {}", acc.blocks.len());
+        let out = acc.finish();
+        assert!(out.len() < 129);
+        let hi = out.iter().map(|b| b[1]).fold(f32::MIN, f32::max);
+        assert_eq!(hi, 1.0);
+    }
+
+    #[test]
+    fn frame_cap_ignores_lying_rates() {
+        let l = Limits::default();
+        assert_eq!(frame_cap(&l, 0), 1_200 * 8_000);
+        assert_eq!(frame_cap(&l, u32::MAX), 1_200 * 192_000);
+        assert_eq!(frame_cap(&l, 44_100), 1_200 * 44_100);
+    }
 }

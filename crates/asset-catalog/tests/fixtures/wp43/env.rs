@@ -124,6 +124,14 @@ impl Env {
         }
     }
 
+    /// First column of a query, as text.
+    pub fn cache_strings(&self, sql: &str) -> Vec<String> {
+        let conn = schema::open_cache(&self.cfg.cache).unwrap();
+        let mut st = conn.prepare(sql).unwrap();
+        let rows = st.query_map((), |r| r.get::<_, String>(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+
     pub fn analysis_rows(&self, analyzer: &str) -> i64 {
         self.cache_count(
             "SELECT count(*) FROM analysis WHERE analyzer = ?1",

@@ -21,6 +21,9 @@ pub struct Args {
     pub budget_secs: Option<u64>,
     #[arg(long)]
     pub threads: Option<usize>,
+    /// Try again the renders that failed before (remembered failures are forgotten)
+    #[arg(long)]
+    pub force: bool,
 }
 
 pub fn run(global: &Global, args: Args) -> ExitCode {
@@ -38,6 +41,7 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
                 .threads
                 .filter(|n| *n > 0)
                 .unwrap_or_else(default_threads),
+            force: args.force,
         };
         let progress = throttled_progress(global);
         let r = svc.warm(&reader, &req, &progress)?;

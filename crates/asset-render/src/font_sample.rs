@@ -59,6 +59,12 @@ pub fn render_font_sample(bytes: &[u8], size: u32) -> Result<Raster, RenderError
         x += sf.h_advance(id);
         if let Some(og) = font.outline_glyph(glyph) {
             let b = og.px_bounds();
+            // `draw` allocates width x height f32 before any check: a hostile glyph box must
+            // be skipped here (FE-4 H1), not caught later.
+            let (bw, bh) = (b.width(), b.height());
+            if !(bw.is_finite() && bh.is_finite()) || bw > 2.0 * w as f32 || bh > 2.0 * h as f32 {
+                continue;
+            }
             og.draw(|gx, gy, cov| {
                 let (xx, yy) = (b.min.x as i32 + gx as i32, b.min.y as i32 + gy as i32);
                 if xx >= 0 && yy >= 0 && (xx as u32) < w && (yy as u32) < h && cov > 0.0 {

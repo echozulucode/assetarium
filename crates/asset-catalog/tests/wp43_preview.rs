@@ -197,6 +197,7 @@ fn warm_reports_budget_and_resumes() {
         sizes: vec![128, 256],
         budget: Some(Duration::ZERO),
         threads: 2,
+        force: false,
     };
     let none = svc.warm(&r, &req, &|_| {}).unwrap();
     assert!(!none.complete);
