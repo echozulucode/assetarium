@@ -8,10 +8,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::error::CoreError;
 use crate::ledger::reconcile::HashAlgo;
 use crate::ledger::Ledger;
-use crate::manifest::{Manifest, ManifestEntry, ManifestHeader};
+use crate::manifest::{default_subpacks, Manifest, ManifestEntry, ManifestHeader};
+use crate::relpath::RelPath;
+use crate::slug::slugify;
 use crate::types::SubpackId;
 
 /// The pack root's pseudo-folder in manifest header maps (`""` -> `_root`).
@@ -137,6 +141,163 @@ pub struct IdentityInput<'a> {
     pub used: &'a BTreeSet<SubpackId>,
 }
 
+/// Longest minted slug base, before a `-N` suffix (§18.4 step 4).
+const MINT_BASE_MAX: usize = 60;
+
+/// `key()` of the part of `path` below its top folder (the whole path for a root file): the
+/// structure signal's set element and the second half of the §5.3 file key.
+pub(crate) fn below_top_key(path: &RelPath) -> String {
+    path.below_top().nfc().collect::<String>().to_lowercase()
+}
+
+/// Blob and key sets of one top folder.
+#[derive(Default)]
+struct FolderSets {
+    blobs: BTreeSet<[u8; 32]>,
+    keys: BTreeSet<String>,
+}
+
+fn hash_or_invalid(algo: HashAlgo, e: &ManifestEntry) -> Result<[u8; 32], CoreError> {
+    algo.hash_of(e).ok_or_else(|| {
+        CoreError::Invalid(format!(
+            "{} has no {} digest; every entry must carry the compared hash",
+            e.path,
+            algo.name()
+        ))
+    })
+}
+
+/// Folder -> sets for the new release (root files excluded: they are always `_root`).
+fn next_sets(
+    entries: &[ManifestEntry],
+    algo: HashAlgo,
+) -> Result<(BTreeMap<String, FolderSets>, bool), CoreError> {
+    let mut out: BTreeMap<String, FolderSets> = BTreeMap::new();
+    let mut has_root = false;
+    for e in entries {
+        let h = hash_or_invalid(algo, e)?;
+        match e.path.top() {
+            None => has_root = true,
+            Some(top) => {
+                let s = out.entry(top.to_owned()).or_default();
+                s.blobs.insert(h);
+                s.keys.insert(below_top_key(&e.path));
+            }
+        }
+    }
+    Ok((out, has_root))
+}
+
+/// Previous slug -> sets, over every previous folder the header maps to that slug. Root files and
+/// folders the header maps to `_root` (or does not map) are never candidates.
+fn prev_sets(
+    prev: &Manifest,
+    algo: HashAlgo,
+) -> Result<BTreeMap<SubpackId, FolderSets>, CoreError> {
+    let mut out: BTreeMap<SubpackId, FolderSets> = BTreeMap::new();
+    for e in &prev.entries {
+        let h = hash_or_invalid(algo, e)?;
+        let Some(top) = e.path.top() else { continue };
+        let Some(slug) = prev.header.subpacks.get(top) else {
+            continue;
+        };
+        if slug.as_str() == "_root" {
+            continue;
+        }
+        let s = out.entry(slug.clone()).or_default();
+        s.blobs.insert(h);
+        s.keys.insert(below_top_key(&e.path));
+    }
+    Ok(out)
+}
+
+/// Jaccard of `a` against every candidate, in candidate (slug) order.
+fn scores<T: Ord>(a: &BTreeSet<T>, cands: &[(&SubpackId, &BTreeSet<T>)]) -> Vec<Score> {
+    cands
+        .iter()
+        .map(|(_, b)| {
+            let intersection = if a.len() <= b.len() {
+                a.iter().filter(|x| b.contains(x)).count()
+            } else {
+                b.iter().filter(|x| a.contains(x)).count()
+            };
+            Score {
+                intersection,
+                union: a.len() + b.len() - intersection,
+            }
+        })
+        .collect()
+}
+
+/// Index of the highest score among `allowed` candidates; ties go to the lower slug (the earlier
+/// index, candidates being in slug order).
+fn best_index(scores: &[Score], allowed: impl Fn(usize) -> bool) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    for (i, s) in scores.iter().enumerate() {
+        if !allowed(i) {
+            continue;
+        }
+        if best.is_none_or(|b| s.cmp_exact(&scores[b]) == std::cmp::Ordering::Greater) {
+            best = Some(i);
+        }
+    }
+    best
+}
+
+/// One inheritance round (§18.4 steps 2 and 3): `folders` (indices into `names`) ordered by their
+/// best score over all candidates (exact, descending), then folder byte order; each takes the best
+/// unclaimed candidate that reaches `threshold`. Returns folder index -> (candidate index, score).
+fn inherit_round(
+    folders: &[usize],
+    names: &[&String],
+    score_rows: &BTreeMap<usize, Vec<Score>>,
+    claimed: &mut [bool],
+    threshold: (usize, usize),
+) -> BTreeMap<usize, (usize, Score)> {
+    let best_of = |f: usize| best_index(&score_rows[&f], |_| true).map(|i| score_rows[&f][i]);
+    let mut order: Vec<usize> = folders.to_vec();
+    order.sort_by(|&a, &b| {
+        let (sa, sb) = (best_of(a), best_of(b));
+        let by_score = match (sa, sb) {
+            (Some(x), Some(y)) => y.cmp_exact(&x),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        };
+        by_score.then_with(|| names[a].as_bytes().cmp(names[b].as_bytes()))
+    });
+    let mut out = BTreeMap::new();
+    for f in order {
+        let row = &score_rows[&f];
+        if let Some(i) = best_index(row, |i| !claimed[i]) {
+            if row[i].at_least(threshold) {
+                claimed[i] = true;
+                out.insert(f, (i, row[i]));
+            }
+        }
+    }
+    out
+}
+
+/// `slugify(folder)` cut to [`MINT_BASE_MAX`] characters, trailing `-` trimmed, empty -> `sub`,
+/// then `-2`, `-3`, … while `taken` says so or the candidate is `_root`.
+fn mint_slug(folder: &str, taken: &impl Fn(&str) -> bool) -> Result<SubpackId, CoreError> {
+    let base: String = slugify(folder).chars().take(MINT_BASE_MAX).collect();
+    let base = base.trim_end_matches('-');
+    let base = if base.is_empty() { "sub" } else { base };
+    let mut cand = base.to_owned();
+    let mut n = 2u64;
+    while taken(&cand) || cand == "_root" {
+        cand = format!("{base}-{n}");
+        n += 1;
+    }
+    cand.parse()
+}
+
+fn root_slug() -> SubpackId {
+    "_root".parse().expect("`_root` is a valid sub-pack id")
+}
+
 /// Assign a slug to every top folder of the new release (§5.4 as amended by §18.4):
 ///
 /// 1. Root files get `_root` (signal `Root`).
@@ -152,20 +313,111 @@ pub struct IdentityInput<'a> {
 /// Only the previous release's sub-packs can be inherited; a slug last seen two releases ago is in
 /// `used` and is never re-minted. Errors only on an entry without a hash in `algo` (`Invalid`).
 pub fn identify(input: &IdentityInput<'_>) -> Result<SubpackIdentity, CoreError> {
-    let _ = input;
-    todo!("WP-31")
+    let (next, has_root) = next_sets(input.next, input.algo)?;
+    let prev = prev_sets(input.prev, input.algo)?;
+    let cands: Vec<(&SubpackId, &FolderSets)> = prev.iter().collect();
+    let blob_cands: Vec<(&SubpackId, &BTreeSet<[u8; 32]>)> =
+        cands.iter().map(|(s, f)| (*s, &f.blobs)).collect();
+    let key_cands: Vec<(&SubpackId, &BTreeSet<String>)> =
+        cands.iter().map(|(s, f)| (*s, &f.keys)).collect();
+
+    let names: Vec<&String> = next.keys().collect();
+    let sets: Vec<&FolderSets> = next.values().collect();
+    let all: Vec<usize> = (0..names.len()).collect();
+    let mut claimed = vec![false; cands.len()];
+
+    // Content round, every folder.
+    let blob_rows: BTreeMap<usize, Vec<Score>> = all
+        .iter()
+        .map(|&f| (f, scores(&sets[f].blobs, &blob_cands)))
+        .collect();
+    let by_blob = inherit_round(&all, &names, &blob_rows, &mut claimed, BLOB_THRESHOLD);
+
+    // Structure round, the folders the content round left.
+    let rest: Vec<usize> = all
+        .iter()
+        .copied()
+        .filter(|f| !by_blob.contains_key(f))
+        .collect();
+    let key_rows: BTreeMap<usize, Vec<Score>> = rest
+        .iter()
+        .map(|&f| (f, scores(&sets[f].keys, &key_cands)))
+        .collect();
+    let by_keys = inherit_round(&rest, &names, &key_rows, &mut claimed, KEY_THRESHOLD);
+
+    // Mint, in folder byte order (`names` is a BTreeMap key order = byte order).
+    let mut given: BTreeSet<String> = by_blob
+        .values()
+        .chain(by_keys.values())
+        .map(|(i, _)| cands[*i].0.to_string())
+        .collect();
+    let mut decisions: Vec<FolderDecision> = Vec::with_capacity(names.len() + 1);
+    if has_root {
+        decisions.push(FolderDecision {
+            folder: ROOT_FOLDER.to_owned(),
+            slug: root_slug(),
+            signal: SubpackSignal::Root,
+            best_blob: None,
+            best_keys: None,
+        });
+    }
+    for f in all {
+        let best = |rows: &BTreeMap<usize, Vec<Score>>| {
+            rows.get(&f)
+                .and_then(|r| best_index(r, |_| true).map(|i| (cands[i].0.clone(), r[i])))
+        };
+        let (slug, signal) = if let Some((i, s)) = by_blob.get(&f) {
+            (cands[*i].0.clone(), SubpackSignal::Blob(*s))
+        } else if let Some((i, s)) = by_keys.get(&f) {
+            (cands[*i].0.clone(), SubpackSignal::Keys(*s))
+        } else {
+            let slug = mint_slug(names[f], &|c: &str| {
+                given.contains(c) || input.used.iter().any(|u| u.as_str() == c)
+            })?;
+            given.insert(slug.to_string());
+            (slug, SubpackSignal::New)
+        };
+        decisions.push(FolderDecision {
+            folder: names[f].clone(),
+            slug,
+            signal,
+            best_blob: best(&blob_rows),
+            best_keys: best(&key_rows),
+        });
+    }
+    // Root (`""`) sorts first in byte order, so `decisions` is already in folder byte order.
+    Ok(SubpackIdentity { decisions })
 }
 
 /// The decisions for a first release (no previous manifest): every folder `New`, root `Root`,
 /// slugs as [`crate::manifest::default_subpacks`] gives them.
 pub fn first_release(entries: &[ManifestEntry]) -> SubpackIdentity {
-    let _ = entries;
-    todo!("WP-31")
+    let paths: Vec<RelPath> = entries.iter().map(|e| e.path.clone()).collect();
+    let decisions = default_subpacks(&paths)
+        .into_iter()
+        .map(|(folder, slug)| FolderDecision {
+            signal: if folder == ROOT_FOLDER {
+                SubpackSignal::Root
+            } else {
+                SubpackSignal::New
+            },
+            folder,
+            slug,
+            best_blob: None,
+            best_keys: None,
+        })
+        .collect();
+    SubpackIdentity { decisions }
 }
 
 /// Every slug used by any manifest header in `<pack_dir>/releases/` (committed or pending) and by
 /// any ledger entry, active or tombstoned.
 pub fn slugs_in_use(pack_dir: &Path, ledger: &Ledger) -> Result<BTreeSet<SubpackId>, CoreError> {
-    let _ = (pack_dir, ledger);
-    todo!("WP-31")
+    let mut out: BTreeSet<SubpackId> = ledger.entries.iter().map(|e| e.subpack.clone()).collect();
+    // `header: None` makes every manifest "pending", i.e. lists them all.
+    for (_, _, path) in crate::ledger::write::pending_manifests(pack_dir, None)? {
+        let header: ManifestHeader = crate::ledger::write::manifest_header(&path)?;
+        out.extend(header.subpacks.into_values());
+    }
+    Ok(out)
 }
