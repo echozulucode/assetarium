@@ -1,7 +1,7 @@
 ---
 type: status
 updated: 2026-11-17
-current_phase: "3 — Pack update (in progress)"
+current_phase: "3 — Pack update (in progress); Phases 4-6 being planned (Eric wants a full prototype)"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
@@ -14,6 +14,17 @@ next_actions:
 # Status Log
 
 Newest session first.
+
+## Session: 2026-11-17 (late night) — Eric away; working toward a full prototype
+
+**Eric (22:41):** keep working through the next phases; he wants to try a fully featured prototype when he is back (plan decision 21).
+
+**Actions:** WP-40 (architect) drafts contract v5 for Phases 4–6 plus the Phase 7 minimum to run the prototype on Windows, with stubs and work packages for up to three parallel engineers. Iconarium `0f051f3` cloned into the container from a bundle (read-only reference; Eric's uncommitted change in its `mcp.rs` was not touched). The retiring `asset-index` `curated/` and `annotations/` (two small YAML files) staged for the kit migration. Disk: cleared the lead's own build caches (container disk had reached 2 GB free).
+
+**Choices made under ambiguity:**
+- Phase gates continue as internal QA and fresh-eyes gates and no longer stop for Eric.
+- The Haiku batch classifier is built and tested offline; submitting it costs money, so it waits for Eric.
+- Windows-only checks (Tauri build, NSIS installer) cannot run here; they go on Eric's checklist with mock-mode screenshots as evidence meanwhile.
 
 ## Session: 2026-11-17 (night) — Phase 3 approved
 

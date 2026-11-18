@@ -350,6 +350,7 @@ Phases 1 to 3 deliver your stated top priority without any UI work. Phase 6 can 
 | 18 | Issue 20 N3 (`sync --check` and git) | Option C: when git is present and the project is a repository, `git check-ignore` every locked file and `git ls-files` for tracked asset files; otherwise the text check, with a note (Eric agreed, following 17) |
 | 19 | How KayKit first enters Eric's real catalog | v5 first, from the OKF listing with references borrowed from the v6.1 folder, then `pack update` to 6.1.0, so IDs and `first_seen` carry the history. KayKit is not in the real catalog yet, which has not been created (Eric, 2026-11-17 22:30). Done after the Phase 3 gate, on Windows or through the VM with resumable hashing |
 | 20 | Revival of a removed asset that returns | Contract §18.5 as proposed: same sub-pack and key, else same primary hash. Eric: either rule is fine (2026-11-17 22:30) |
+| 21 | Work through Phases 4-6 while Eric is away | Eric, 2026-11-17 22:41: "Keep working through the next phases since I am away. I want to try a fully featured prototype when I get back." Phase gates stay (QA and fresh-eyes review per phase) but no longer stop for Eric; paid API jobs (Haiku batch) are built and tested offline, not submitted |
 
 ## Errors encountered
 
