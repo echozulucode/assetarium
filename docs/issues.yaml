@@ -288,3 +288,20 @@ issues:
     attempts: []
     resolution: "Small change in `mcp/mod.rs` with the next MCP work package"
     lesson: ""
+
+  - id: 22
+    date: 2026-11-17
+    title: "The folder 'The Complete KayKit Collection v5' on Eric's drive holds v6.1 content plus the OKF repo"
+    status: open
+    description: |
+      QA-3 D9. Its 28,220 non-OKF files have the same path list as v6.1, its Changelog.txt says v6.1, and
+      sampled files are byte-identical to v6.1. It also contains `okf-kaykit-assets/` (a nested git repo,
+      38,804 files). A folder ingest of it cannot reproduce v5. The listing route (OKF 5e984888 path index
+      plus `--refs-from` the v6.1 folder) reproduces §18.10 exactly on the VM and is the route for plan
+      decision 19.
+    attempts:
+      - date: 2026-11-17
+        action: "QA-3: listing route on the VM (2 resume rounds each for pack add and pack update)"
+        outcome: "§18.10 numbers exactly"
+    resolution: "Use the listing route; ask Eric whether the folder is mislabelled or a copy he wants removed (never touched by Assetarium)"
+    lesson: ""

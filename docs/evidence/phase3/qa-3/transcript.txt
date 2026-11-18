@@ -1,0 +1,55 @@
+# QA-3 VM transcript (condensed). Binary: $HOME/qa5/assetarium-cli (static build of 8ef6951), 2-core Linux VM, real packs via the ~12 ms/file mount.
+# Catalogs: kk (production route), kk2 (interrupt/resume), sc (small copied pack dp + synthetic pack syn), hc (hostile listings). All under $HOME/qa5.
+# Listing for v5: git show 5e984888:sources/path-index.ndjson from the OKF repo (27,801 lines) -> $HOME/qa5/v5.okf.ndjson
+
+== KayKit production route (decision 19) ==
+add1  rc=6 150.1s  pack add kaykit-complete --from-manifest v5.okf.ndjson --format okf --version 5.0.0 --rules kaykit --sha256 --ignore "*.url" --refs-from "$GA/The Complete KayKit Collection v6.1" --budget-secs 150 --json
+                   {"complete":false,"stage":"refs","done":4680,"total":13751}
+add2  rc=0 133.9s  (same command) {"pack":"kaykit-complete","release":"5.0.0","files":27801,"assets":5512,"ignored":0,"unindexable":0,"unreadable":0,"warnings":[]}
+up1   rc=6 150.1s  pack update kaykit-complete --from "$GA/...v6.1" --version 6.1.0 --budget-secs 150 --json   {"complete":false,"stage":"hash","done":19253,"total":28210}
+up2   rc=0 112.7s  (same) report.json staged: files unchanged 25102 moved_same_key 2678 moved_blob_only 1 changed 6 new 423 removed 14 ignored 10 refs_missing 0;
+                   assets unchanged 4854 moved 638 changed 6 new 168 tombstoned 14 revived 0; reclassify 174; impact []; attention: handle_changed (ast_dggbdcfg), subpack_new (MM6); blocking none
+up3   rc=0  97.5s  re-stage (hash cache warm, 28,210 stats): catalog sha256 listing before == after (CATALOG-UNCHANGED), 6 files
+apply1 rc=0 1.2s   pack update kaykit-complete --apply report.json --json  {"applied":true,"ledger":"b3:e986...1eaf","release":"6.1.0","seq":2,"warnings":[]}
+apply2 rc=5        error: report is stale: prev_ledger changed
+doctor rc=4        problem no_root: kaykit-complete: no root on this machine (no --relink was given; `pack locate` fixed it: rc=0, verified 64)
+search skeleton warrior -k model -> ast_rt5sf9q0 ; show/resolve --verify banner_blue (moved from "KayKit Dungeon Remastered 1.1/..." to "KayKit Dungeon Pack 1.1/...") -> id ast_cy0mr245 first seen 5.0.0, last seen 6.1.0, all files exists+hashOk
+pack diff 5.0.0 6.1.0 --assets -> files as report; assets {new 168, changed 6, tombstoned 14, carried 5492}; 23 sub-pack lines
+Resume rounds: pack add 2 rounds (150 s + 134 s), pack update 2 rounds (150 s + 113 s). Total wall ~546 s.
+
+== Interrupt / resume (kk2, copy of kk catalog, no hashcache) ==
+timeout -s INT 40  pack update ... --version 6.1.1 --seq 3    rc=124 (killed during walk; nothing saved, no lock/staging left)
+timeout -s INT 100 same                                       rc=124 (killed in hash stage; hashcache 2,305 lines + walk file 28,211 lines, WAL files left)
+c3 rc=6 150.1s  resume: done 22596/28210  (walk reused)
+c4 rc=0  45.4s  report: files unchanged 28210 ignored 10; assets unchanged 5666, 0 changed/new/tombstoned; walk file removed on completion
+
+== Budget not honoured during the walk ==
+pack update ... --rescan --budget-secs 3   rc=0 wall=89.9s (walk ran to the end; cache was complete so no hash was "started"; no exit 6)
+
+== pack add --from on the real "v5" folder ==
+pack add --from "$GA/...v5" ... --budget-secs 150   rc=2: --budget-secs is only accepted with --from-manifest (clap requires --from-manifest + --refs-from)
+timeout -s INT 160 pack add kaykit-complete --from "$GA/...v5" --ignore "okf-kaykit-assets/**" ...   rc=124 after 160 s, no output, nothing written (not resumable)
+Real v5 folder facts: 28,220 files outside okf-kaykit-assets/ (plus 38,804 files of a nested git repo okf-kaykit-assets/); path list identical to v6.1 folder; Changelog.txt says "v6.1"; 60 sampled files and Dungeon contents.png byte-identical to v6.1.
+
+== Small pack (sc catalog; dp = copy of KayKit Dungeon Pack 1.1 v6.1, 1,754 files, 328 assets) ==
+dp 1.0.0 -> 2.0.0 (rename Samples/Dungeon_sample1.png; append 1 byte to Dungeon_sample2.png; add brand_new.png):
+   files unchanged 1752, moved_blob_only 1, changed 1, new 1; assets unchanged 326 moved 1 changed 1 new 1; ids kept: sample1 ast_jthcw1mf (handle ..._renamed, old handle still resolves), sample2 ast_prc2q3ab; new ast_f9d9shqf
+   catalog hash before/after staging identical. Tampered report.inputs.ledger -> rc=5 "stale: ledger changed"; appended "\n" to staged ledger -> rc=5; staged manifest likewise -> "manifest changed".
+   report with files.new/assets.new edited to 999 and attention/impact emptied: --apply SUCCEEDED (counts are advisory; only inputs and recomputed gate are enforced).
+syn pack (synthetic, 100 models x 5 files + 100 standalone PNGs = 600 files, 200 assets) 1.0.0 -> 2.0.0 (delete 45 PNGs = 22.5% of assets, 7.5% of files):
+   staged; Blocking tombstone_gate syn-pack 45 of 200; --apply rc=5 "tombstones not accepted for sub-packs [syn-pack]"; --accept-tombstones nonexistent-slug rc=2; --accept-tombstones (no value) rc=2
+   report with blocking item removed and counts zeroed: --apply rc=5 (gate recomputed); --apply --accept-tombstones syn-pack rc=0; same report again rc=5 stale prev_ledger
+syn 2.0.0 -> 3.0.0 (restore s000-s040 same bytes, s041 under name s041_back.png): revived 42, 0 new; s000 id ast_9amemmwx tombstoned->active, first_seen 1.0.0, changed_in 3.0.0; s041_back got the old s041 id ast_qrcvrbkv (hash revival, handle_changed)
+regroup: staged all unchanged (597 files, 197 assets); stage leaves catalog untouched; apply rc=0; only difference in the catalog = ledger header (prev, created); body and manifest bytes identical; second apply rc=5
+
+== Projects ==
+init + import dp/.../dungeon_sample2 in proj1 -> assets.lock; projects add proj1 (idempotent twice), projects add sm -> rc=2 "no assets.toml"; staged update -> impact [{project:$HOME/qa5/proj1, asset:ast_prc2q3ab, status:changed, format:png}]
+project dir missing -> list "[missing, no lock]", report attention project_unreadable; projects remove rc=0 / unknown rc=3; projects.toml in data folder only; grep of the catalog for the VM home path: 0 files
+
+== Hostile listings (hc catalog, --format hashlist) ==
+.. segment / absolute / C:\ / UNC / NUL in path -> all unindexable (rc=2 "no indexable files" when alone; counted unindexable:4 with warnings when mixed with good lines)
+prompt-injection-looking file name -> accepted as data; bad/upper-case hex rc=1 with line number; duplicate path rc=1; negative/missing size rc=1; no digest rc=1; not JSON rc=1; line > 64 KiB rc=1; case-twin paths -> key_collision:1 rc=0
+gltf without refs -> rc=5 denied (refs_missing) ; --refs-from other pack -> rc=5 ; --refs-from missing or a file -> rc=2 ; pack add --from DIR --refs-from X -> flag silently ignored, rc=0
+older version w/o --seq rc=5; committed version rc=5; --seq not above rc=5; unknown pack rc=3; --apply + --from rc=2; diff unknown release rc=3
+apply after the folder changed/deleted: apply commits the staged release (rc=0); with --relink roots.toml points at the changed/missing folder; doctor then reports drift/root_missing, no warning at apply time
+text-mode budget: "incomplete (walk): 0 of 1755 done; run the same command again to continue" rc=6 on stdout; --json says stage "hash" (same state)
