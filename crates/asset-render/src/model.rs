@@ -11,6 +11,7 @@ use crate::raster::{
     Scene, TexRef, M4, V3,
 };
 use crate::{Fetch, Raster, RenderError};
+use asset_core::{refs, RelPath};
 use base64::Engine;
 use std::collections::{BTreeSet, HashMap};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -30,6 +31,10 @@ pub struct ModelOptions {
     pub max_elements: u64,
     pub max_fetch_bytes: u64,
     pub max_texture_pixels: u64,
+    /// Pack-relative path of the file being rendered. References inside it are checked as
+    /// `asset_core::refs::resolve_target` checks them (joined to this file's folder, `..` only
+    /// while inside the pack). `None`: the pack root.
+    pub source: Option<String>,
 }
 
 impl Default for ModelOptions {
@@ -41,6 +46,7 @@ impl Default for ModelOptions {
             max_elements: 20_000_000,
             max_fetch_bytes: 256 * 1024 * 1024,
             max_texture_pixels: 16 * 1024 * 1024,
+            source: None,
         }
     }
 }
@@ -106,33 +112,39 @@ fn guarded(
 // ---------------------------------------------------------------------------------------
 // references
 
-/// Validate and decode a relative reference from inside an asset file. Names are data: no
-/// parent segments, no absolute or UNC paths, no drive letters or URL schemes.
-fn safe_reference(uri: &str) -> Result<String, String> {
-    let dec = percent_decode(uri);
-    if dec.is_empty() || dec.contains('\0') || dec.len() > 1024 {
-        return Err(format!("bad reference {uri:?}"));
+/// Reference rules shared with `asset_core::refs` and the analyzers (FE-4 L2). glTF URIs lose
+/// `?` / `#` parts and are percent-decoded once; OBJ and MTL names are literal. What passes is
+/// handed to `fetch` as written: the fetcher resolves it against the source file's folder. Here
+/// it is only checked (no absolute path, drive letter, URL scheme, or `..` leaving the pack), so
+/// a hostile name never reaches `fetch`. The error is a fixed code: names are data.
+fn reference(uri: &str, budget: &Budget) -> Result<String, String> {
+    let text = if budget.gltf {
+        let cut = uri.find(['?', '#']).unwrap_or(uri.len());
+        percent_decode_once(&uri[..cut]).ok_or_else(|| "bad_percent_encoding".to_owned())?
+    } else {
+        uri.to_owned()
+    };
+    if text.trim().is_empty() || text.len() > 2048 || text.contains('\0') {
+        return Err("bad_reference".into());
     }
-    if dec.starts_with('/') || dec.starts_with('\\') || dec.contains(':') {
-        return Err(format!("absolute or scheme reference {uri:?}"));
+    let source = RelPath::parse(&budget.source).unwrap_or_else(|_| RelPath::parse("x").expect("x"));
+    match refs::resolve_target(&source, &text, &|k| RelPath::parse(k).ok()) {
+        Ok(_) | Err(refs::Unresolved::NotFound) => Ok(text),
+        Err(u) => Err(format!("unresolved:{}", u.as_str())),
     }
-    if dec.split(['/', '\\']).any(|seg| seg == "..") {
-        return Err(format!("parent reference {uri:?}"));
-    }
-    Ok(dec.replace('\\', "/"))
 }
 
-fn percent_decode(s: &str) -> String {
+/// Percent-decode once; `None` when the result is not UTF-8 (same as the analyzers).
+fn percent_decode_once(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            let h = std::str::from_utf8(&b[i + 1..i + 3])
-                .ok()
-                .and_then(|h| u8::from_str_radix(h, 16).ok());
-            if let Some(v) = h {
-                out.push(v);
+            let h = (b[i + 1] as char).to_digit(16);
+            let l = (b[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (h, l) {
+                out.push((h * 16 + l) as u8);
                 i += 3;
                 continue;
             }
@@ -140,14 +152,45 @@ fn percent_decode(s: &str) -> String {
         out.push(b[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    String::from_utf8(out).ok()
 }
 
-/// Byte budget shared by every fetch and data-URI decode of one render.
+/// At most this many warnings are kept, each cut short: they can echo names from the file.
+const MAX_WARNINGS: usize = 32;
+
+fn warn_push(warn: &mut Vec<String>, msg: String) {
+    match warn.len() {
+        n if n < MAX_WARNINGS => warn.push(msg.chars().take(200).collect()),
+        n if n == MAX_WARNINGS => warn.push("further warnings omitted".into()),
+        _ => {}
+    }
+}
+
+/// Most `fetch` calls one render makes (a glTF can list a million buffers).
+const MAX_FETCH_CALLS: u32 = 4096;
+/// `mtllib` lines read, as the analyzer reads.
+const MAX_MTLLIBS: usize = 16;
+/// Distinct material groups of one OBJ.
+const MAX_GROUPS: usize = 4096;
+
+/// Byte budget shared by every fetch and data-URI decode of one render, plus how references
+/// are spelled and how many fetches were made.
 struct Budget {
     left: u64,
+    calls: u32,
+    gltf: bool,
+    source: String,
 }
 impl Budget {
+    fn new(opts: &ModelOptions, gltf: bool) -> Budget {
+        Budget {
+            left: opts.max_fetch_bytes,
+            calls: 0,
+            gltf,
+            source: opts.source.clone().unwrap_or_else(|| "x".to_owned()),
+        }
+    }
+
     fn take(&mut self, n: u64) -> Result<(), RenderError> {
         if n > self.left {
             return Err(RenderError::Limit(
@@ -177,8 +220,12 @@ fn load_uri(uri: &str, fetch: Fetch<'_>, budget: &mut Budget) -> Result<Vec<u8>,
     if uri.len() > 5 && uri[..5].eq_ignore_ascii_case("data:") {
         return decode_data_uri(uri, budget);
     }
-    let rel = safe_reference(uri).map_err(RenderError::Malformed)?;
-    let data = fetch(&rel).map_err(|e| RenderError::Malformed(format!("fetch {rel}: {e}")))?;
+    let rel = reference(uri, budget).map_err(RenderError::Malformed)?;
+    budget.calls += 1;
+    if budget.calls > MAX_FETCH_CALLS {
+        return Err(RenderError::Limit("too many referenced files".into()));
+    }
+    let data = fetch(&rel).map_err(|e| RenderError::Malformed(format!("fetch: {e}")))?;
     budget.take(data.len() as u64)?;
     Ok(data)
 }
@@ -293,9 +340,7 @@ fn load_gltf(
         }
     }
 
-    let mut budget = Budget {
-        left: opts.max_fetch_bytes,
-    };
+    let mut budget = Budget::new(opts, true);
     let mut buffers: Vec<Option<Vec<u8>>> = vec![None; doc.buffers().len()];
     for b in doc.buffers() {
         if !used_buffers.contains(&b.index()) {
@@ -377,7 +422,7 @@ fn load_gltf(
         })();
         match res {
             Ok(i) => imgs[image.index()] = Some(i),
-            Err(e) => warn.push(format!("image {} not used: {e}", image.index())),
+            Err(e) => warn_push(warn, format!("image {} not used: {e}", image.index())),
         }
     }
 
@@ -612,9 +657,7 @@ fn load_obj(
         ));
     }
     let text = String::from_utf8_lossy(bytes);
-    let mut budget = Budget {
-        left: opts.max_fetch_bytes,
-    };
+    let mut budget = Budget::new(opts, false);
     let mut pos: Vec<V3> = vec![];
     let mut uvs: Vec<[f32; 2]> = vec![];
     let mut nrms: Vec<V3> = vec![];
@@ -628,6 +671,8 @@ fn load_obj(
         name: String::new(),
         faces: vec![],
     }];
+    let mut group_ix: HashMap<String, usize> = HashMap::from([(String::new(), 0)]);
+    let mut cur = 0usize;
     let mut elements = 0u64;
     let fnum = |t: &str| -> Result<f32, RenderError> {
         t.parse::<f32>()
@@ -693,24 +738,35 @@ fn load_obj(
                 if elements > opts.max_elements {
                     return Err(RenderError::Limit("OBJ exceeds the element limit".into()));
                 }
-                let g = groups.last_mut().expect("non-empty");
+                let g = &mut groups[cur];
                 for i in 2..corners.len() {
                     g.faces.push([corners[0], corners[i - 1], corners[i]]);
                 }
             }
             "usemtl" => {
-                if groups
-                    .last()
-                    .is_some_and(|g| !g.faces.is_empty() || g.name != rest)
-                {
+                // One group per distinct material name, however often it is switched back to
+                // (a file alternating two names must not make a group per line).
+                if let Some(&ix) = group_ix.get(rest) {
+                    cur = ix;
+                } else if groups[cur].faces.is_empty() {
+                    let old = std::mem::replace(&mut groups[cur].name, rest.to_string());
+                    if group_ix.get(&old) == Some(&cur) {
+                        group_ix.remove(&old);
+                    }
+                    group_ix.insert(rest.to_string(), cur);
+                } else {
+                    if groups.len() >= MAX_GROUPS {
+                        return Err(RenderError::Limit("OBJ has too many materials".into()));
+                    }
                     groups.push(Group {
                         name: rest.to_string(),
                         faces: vec![],
                     });
+                    cur = groups.len() - 1;
+                    group_ix.insert(rest.to_string(), cur);
                 }
-                groups.last_mut().expect("non-empty").name = rest.to_string();
             }
-            "mtllib" => mtl_names.push(rest.to_string()),
+            "mtllib" if mtl_names.len() < MAX_MTLLIBS => mtl_names.push(rest.to_string()),
             _ => {}
         }
     }
@@ -724,7 +780,7 @@ fn load_obj(
                     mtl.entry(k).or_insert(v);
                 }
             }
-            Err(e) => warn.push(format!("mtllib {name} not used: {e}")),
+            Err(e) => warn_push(warn, format!("mtllib {name} not used: {e}")),
         }
     }
 
@@ -754,7 +810,7 @@ fn load_obj(
                                     Some(sc.imgs.len() - 1)
                                 }
                                 Err(e) => {
-                                    warn.push(format!("texture {tex} not used: {e}"));
+                                    warn_push(warn, format!("texture {tex} not used: {e}"));
                                     None
                                 }
                             }

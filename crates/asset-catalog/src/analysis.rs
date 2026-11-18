@@ -8,10 +8,11 @@
 //! per blob, whatever the number of copies. After any new row, `index::sync` runs so facts reach
 //! the index (the pack signature includes the analysis count, §19.2.6).
 
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -115,6 +116,16 @@ pub(crate) enum ReadFail {
     Io(String),
 }
 
+impl ReadFail {
+    /// May go away by itself (file back, pack mounted, write finished); not remembered.
+    pub(crate) fn is_transient(&self) -> bool {
+        matches!(
+            self,
+            ReadFail::Unavailable(_) | ReadFail::Changed | ReadFail::Io(_)
+        )
+    }
+}
+
 impl std::fmt::Display for ReadFail {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -165,6 +176,16 @@ pub(crate) fn read_entry(
     if let Some(h) = READ_HOOK.read().clone() {
         h(&resolved.path);
     }
+    // Before `open`: opening a FIFO swapped in after the scan would block this worker forever
+    // (FE-4 L4). Not transient: a manifest file that is not a regular file will not become one.
+    match std::fs::metadata(&resolved.path) {
+        Ok(m) if m.is_file() => {}
+        Ok(_) => return Err(ReadFail::Refused("not a regular file".into())),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(ReadFail::Unavailable("file not found".into()))
+        }
+        Err(err) => return Err(ReadFail::Io(err.to_string())),
+    }
     let file = std::fs::File::open(&resolved.path).map_err(|err| match err.kind() {
         std::io::ErrorKind::NotFound => ReadFail::Unavailable("file not found".into()),
         _ => ReadFail::Io(err.to_string()),
@@ -173,7 +194,7 @@ pub(crate) fn read_entry(
         .metadata()
         .map_err(|err| ReadFail::Io(err.to_string()))?;
     if !meta.is_file() {
-        return Err(ReadFail::Io("not a regular file".into()));
+        return Err(ReadFail::Refused("not a regular file".into()));
     }
     if meta.len() != e.size {
         return Err(ReadFail::Changed);
@@ -260,31 +281,97 @@ impl<'a> PackView<'a> {
         read_entry(self.roots, self.pack, e, max)
     }
 
-    /// A fetch callback for the file `source`: the reference is resolved exactly as
+    /// A fetcher for the file `source`: the reference is resolved exactly as
     /// `asset_core::refs` resolves references (joined to the source's folder, `..` only while
     /// inside the pack, no absolute paths or schemes), must name a file of this view, and is
-    /// read with the size and hash check. At most `limit` bytes are served in total.
+    /// read with the size and hash check. At most `limit` bytes are served in total, counting a
+    /// file once however often it is asked for (memoized by resolved key), and at most
+    /// [`MAX_FETCH_CALLS`] calls are answered (FE-4 M3).
     pub(crate) fn fetcher<'s>(
         &'s self,
         source: &'s RelPath,
         mode: UriMode,
         limit: u64,
-    ) -> impl Fn(&str) -> Result<Vec<u8>, String> + 's {
-        let used = AtomicU64::new(0);
-        move |uri: &str| {
-            let text = normalize_uri(uri, mode)?;
-            let find = |k: &str| self.by_key.get(k).map(|e| e.rel.clone());
-            let rel = refs::resolve_target(source, &text, &find)
-                .map_err(|u| format!("unresolved:{}", u.as_str()))?;
-            let entry = self
-                .by_key
-                .get(&rel.key())
-                .ok_or_else(|| "not in the manifest".to_owned())?;
-            let before = used.fetch_add(entry.size, Ordering::SeqCst);
-            if before.saturating_add(entry.size) > limit {
-                return Err("limit:fetch_bytes".into());
+    ) -> Fetcher<'s> {
+        Fetcher {
+            view: self,
+            source,
+            mode,
+            limit,
+            used: Cell::new(0),
+            calls: Cell::new(0),
+            memo: RefCell::new(HashMap::new()),
+            memo_bytes: Cell::new(0),
+            transient: Cell::new(false),
+        }
+    }
+}
+
+/// Most fetch calls one fetcher answers (a glTF with a million buffers must not mean a million
+/// opens).
+pub(crate) const MAX_FETCH_CALLS: u32 = 4096;
+/// Memoized bytes per fetcher (the byte limit still counts each file once).
+const MEMO_BYTES: u64 = 64 * 1024 * 1024;
+
+/// See [`PackView::fetcher`]. Not `Sync`: one per file being analyzed or rendered.
+pub(crate) struct Fetcher<'s> {
+    view: &'s PackView<'s>,
+    source: &'s RelPath,
+    mode: UriMode,
+    limit: u64,
+    used: Cell<u64>,
+    calls: Cell<u32>,
+    memo: RefCell<HashMap<String, Vec<u8>>>,
+    memo_bytes: Cell<u64>,
+    transient: Cell<bool>,
+}
+
+impl Fetcher<'_> {
+    /// True when some companion could not be read for a reason that may go away (file missing
+    /// or locked, pack offline, changed on disk): whatever was made from this fetch must not
+    /// be cached under a content key (FE-4 H2, M5).
+    pub(crate) fn transient(&self) -> bool {
+        self.transient.get()
+    }
+
+    pub(crate) fn call(&self, uri: &str) -> Result<Vec<u8>, String> {
+        let n = self.calls.get().saturating_add(1);
+        self.calls.set(n);
+        if n > MAX_FETCH_CALLS {
+            return Err("limit:fetch_calls".into());
+        }
+        let text = normalize_uri(uri, self.mode)?;
+        let find = |k: &str| self.view.by_key.get(k).map(|e| e.rel.clone());
+        let rel = refs::resolve_target(self.source, &text, &find)
+            .map_err(|u| format!("unresolved:{}", u.as_str()))?;
+        let key = rel.key();
+        if let Some(b) = self.memo.borrow().get(&key) {
+            return Ok(b.clone());
+        }
+        let entry = self
+            .view
+            .by_key
+            .get(&key)
+            .ok_or_else(|| "not in the manifest".to_owned())?;
+        let before = self.used.get();
+        if before.saturating_add(entry.size) > self.limit {
+            return Err("limit:fetch_bytes".into());
+        }
+        self.used.set(before + entry.size);
+        match self.view.read(entry, self.limit) {
+            Ok(bytes) => {
+                if self.memo_bytes.get() + entry.size <= MEMO_BYTES {
+                    self.memo_bytes.set(self.memo_bytes.get() + entry.size);
+                    self.memo.borrow_mut().insert(key, bytes.clone());
+                }
+                Ok(bytes)
             }
-            self.read(entry, limit).map_err(|e| e.to_string())
+            Err(e) => {
+                if e.is_transient() {
+                    self.transient.set(true);
+                }
+                Err(e.to_string())
+            }
         }
     }
 }
@@ -464,8 +551,16 @@ fn process(view: &PackView<'_>, item: &Item, limits: &Limits) -> ItemResult {
                 } else {
                     UriMode::AsIs
                 };
-                let fetch = view.fetcher(&e.rel, mode, limits.max_fetch_bytes);
-                return match asset_analyze::analyze(&ext, e.rel.stem(), &bytes, &fetch, limits) {
+                let fetcher = view.fetcher(&e.rel, mode, limits.max_fetch_bytes);
+                let fetch = |u: &str| fetcher.call(u);
+                let out = asset_analyze::analyze(&ext, e.rel.stem(), &bytes, &fetch, limits);
+                // A companion that could not be read for a passing reason (offline, locked,
+                // changed) must not leave a row behind: the row is keyed by this blob alone and
+                // would hide the companion's facts for good (FE-4 M5). Counted as `missing`.
+                if fetcher.transient() {
+                    return ItemResult::Missing;
+                }
+                return match out {
                     Some(env) => row_of(&env),
                     None => ItemResult::Missing,
                 };
@@ -856,4 +951,104 @@ pub fn asset_analysis(reader: &CatalogReader, id: &str) -> Result<AssetAnalysis,
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        root: std::path::PathBuf,
+        roots: Roots,
+        pack: PackId,
+    }
+
+    fn fixture(files: &[(&str, &[u8])]) -> (Fixture, Vec<FileEntry>) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let mut entries = Vec::new();
+        for (rel, bytes) in files {
+            std::fs::write(root.join(rel), bytes).unwrap();
+            entries.push(FileEntry {
+                rel: RelPath::parse(rel).unwrap(),
+                size: bytes.len() as u64,
+                hash: BlobHash::of(bytes),
+            });
+        }
+        let pack: PackId = "pk".parse().unwrap();
+        let roots = Roots::from_map([(pack.clone(), root.clone())]);
+        (
+            Fixture {
+                _dir: dir,
+                root,
+                roots,
+                pack,
+            },
+            entries,
+        )
+    }
+
+    #[test]
+    fn fetcher_memoizes_counts_bytes_once_and_caps_calls() {
+        let tex = vec![7u8; 1000];
+        let (f, entries) = fixture(&[("m.gltf", b"{}"), ("t.png", &tex)]);
+        let view = PackView::new(&f.roots, &f.pack, entries);
+        let src = RelPath::parse("m.gltf").unwrap();
+        // The byte limit admits the texture once, not twice.
+        let fetcher = view.fetcher(&src, UriMode::AsIs, 1500);
+        for spelling in ["t.png", "./t.png", "a/../t.png", "t.png"] {
+            assert_eq!(fetcher.call(spelling).unwrap(), tex, "{spelling}");
+        }
+        assert!(!fetcher.transient());
+        // 4096 calls in all; then a fixed refusal, whatever is asked.
+        let mut last = Ok(Vec::new());
+        for _ in 0..MAX_FETCH_CALLS {
+            last = fetcher.call("t.png");
+        }
+        assert_eq!(last, Err("limit:fetch_calls".to_owned()));
+    }
+
+    #[test]
+    fn missing_or_changed_companions_are_transient_unlisted_ones_are_not() {
+        let (f, entries) = fixture(&[("m.gltf", b"{}"), ("a.bin", b"aaaa"), ("b.bin", b"bbbb")]);
+        let view = PackView::new(&f.roots, &f.pack, entries);
+        let src = RelPath::parse("m.gltf").unwrap();
+
+        let fetcher = view.fetcher(&src, UriMode::AsIs, 1 << 20);
+        assert!(fetcher.call("nope.bin").is_err());
+        assert!(!fetcher.transient(), "not in the manifest: permanent");
+
+        std::fs::remove_file(f.root.join("a.bin")).unwrap();
+        let fetcher = view.fetcher(&src, UriMode::AsIs, 1 << 20);
+        assert!(fetcher.call("a.bin").is_err());
+        assert!(fetcher.transient(), "listed but gone: may come back");
+
+        std::fs::write(f.root.join("b.bin"), b"BBBB").unwrap();
+        let fetcher = view.fetcher(&src, UriMode::AsIs, 1 << 20);
+        assert!(fetcher.call("b.bin").is_err());
+        assert!(fetcher.transient(), "changed on disk");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_in_place_of_a_file_does_not_block() {
+        let (f, entries) = fixture(&[("a.bin", b"aaaa")]);
+        let path = f.root.join("a.bin");
+        std::fs::remove_file(&path).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        if !made.is_ok_and(|s| s.success()) {
+            return; // no mkfifo here
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (roots, pack, e) = (f.roots.clone(), f.pack.clone(), entries[0].clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(read_entry(&roots, &pack, &e, 1 << 20).is_err());
+        });
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(10)),
+            Ok(true),
+            "reading a FIFO must fail at once, not hang"
+        );
+    }
 }

@@ -101,6 +101,22 @@ pub fn encode_png(r: &Raster) -> Vec<u8> {
     out
 }
 
+/// Cheap check that a cached thumbnail file is whole, without decoding it: a WebP's RIFF size
+/// matches its length, a PNG ends in `IEND`. A truncated file (a crash or a full disk during
+/// the write) fails it (FE-4 L3).
+pub fn thumb_intact(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"\x89PNG") {
+        const IEND: &[u8] = b"\0\0\0\0IEND\xAE\x42\x60\x82";
+        return bytes.len() >= 8 + IEND.len() && bytes.ends_with(IEND);
+    }
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return false;
+    }
+    let declared = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as u64 + 8;
+    // A RIFF body may carry one pad byte.
+    bytes.len() as u64 == declared || bytes.len() as u64 == declared + 1
+}
+
 /// Decode a cached thumbnail back to RGBA (contact sheets are built from cached thumbs).
 pub fn decode_thumb(bytes: &[u8]) -> Result<Raster, String> {
     let fmt = if bytes.starts_with(b"\x89PNG") {
@@ -120,4 +136,26 @@ pub fn decode_thumb(bytes: &[u8]) -> Result<Raster, String> {
         height: img.height(),
         rgba: img.into_raw(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncated_thumbnails_are_not_intact() {
+        let mut r = Raster::new(32, 32);
+        r.put(3, 3, [1, 2, 3, 255]);
+        let webp = encode_thumb(&r);
+        assert!(thumb_intact(&webp));
+        let png = encode_png(&r);
+        assert!(thumb_intact(&png));
+        for cut in [0, 5, 11, webp.len() / 2, webp.len() - 1] {
+            assert!(!thumb_intact(&webp[..cut]), "webp cut {cut}");
+        }
+        for cut in [0, 8, png.len() / 2, png.len() - 1] {
+            assert!(!thumb_intact(&png[..cut]), "png cut {cut}");
+        }
+        assert!(!thumb_intact(b"not an image at all"));
+    }
 }

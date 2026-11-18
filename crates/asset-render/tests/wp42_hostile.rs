@@ -210,3 +210,14 @@ fn degenerate_geometry_is_empty_not_a_panic() {
     let json = gltf_data_uri(&m, &GltfOpts::default());
     let _ = render_gltf(json.as_bytes(), &no_fetch, &opts());
 }
+
+#[test]
+fn hostile_huge_glyph_font_is_skipped_not_allocated() {
+    // Generated with fontTools: unitsPerEm 16, every glyph box +-16000 units (FE-4 H1). Before
+    // the fix `draw` tried to allocate tens of gigabytes and aborted the process.
+    let ttf = std::fs::read("tests/fixtures/wp42/hostile-huge-glyph.ttf").unwrap();
+    for size in [64u32, 128, 512] {
+        let r = asset_render::font_sample::render_font_sample(&ttf, size);
+        assert!(matches!(r, Err(RenderError::Empty)), "size {size}: {r:?}");
+    }
+}

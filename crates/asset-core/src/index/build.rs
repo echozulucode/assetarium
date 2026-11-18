@@ -321,35 +321,80 @@ const ANALYZED_EXTS: &[&str] = &[
     "json", "atlas", "wav", "ogg", "mp3", "flac", "ttf", "otf", "fnt",
 ];
 
-/// Analysis rows (not `refs`) of one blob: `(analyzer, version, json)`. A cache error is a miss.
-fn analysis_rows(cache: &Connection, blob: &str) -> Vec<(String, i64, String)> {
+/// Analysis rows (not `refs`) of one blob: `(analyzer, version, json, created_at)`. A cache error
+/// is a miss.
+fn analysis_rows(cache: &Connection, blob: &str) -> Vec<(String, i64, String, i64)> {
     let Ok(mut st) = cache.prepare_cached(
-        "SELECT analyzer, version, json FROM analysis WHERE blob = ?1 AND analyzer <> ?2",
+        "SELECT analyzer, version, json, created_at FROM analysis WHERE blob = ?1 AND analyzer <> ?2",
     ) else {
         return Vec::new();
     };
     let Ok(rows) = st.query_map(params![blob, schema::REFS_ANALYZER], |r| {
-        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
     }) else {
         return Vec::new();
     };
     rows.filter_map(Result::ok).collect()
 }
 
+/// `(version, created_at)` of the analysis rows (not `refs`) of one blob. Reads no `json`: the
+/// marker runs for every pack on every sync (FE-4 M1). A cache error is a miss.
+fn analysis_row_meta(cache: &Connection, blob: &str) -> Vec<(i64, i64)> {
+    let Ok(mut st) = cache.prepare_cached(
+        "SELECT version, created_at FROM analysis WHERE blob = ?1 AND analyzer <> ?2",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = st.query_map(params![blob, schema::REFS_ANALYZER], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    }) else {
+        return Vec::new();
+    };
+    rows.filter_map(Result::ok).collect()
+}
+
+/// Accumulates the analysis marker: the number of rows, and the sum of analyzer versions in the
+/// high bits (`<< 40`) over the newest row's `created_at` (unix seconds) in the low 40. A
+/// re-analysis with `--force` rewrites rows with the same count and versions but a newer
+/// `created_at`, so its changed facts reach the index (FE-4 M1).
+#[derive(Default)]
+struct Marker {
+    n: usize,
+    versions: i64,
+    newest: i64,
+}
+
+impl Marker {
+    fn add(&mut self, version: i64, created_at: i64) {
+        self.n += 1;
+        self.versions += version;
+        self.newest = self.newest.max(created_at);
+    }
+
+    fn finish(&self) -> (usize, i64) {
+        if self.n == 0 {
+            return (0, 0);
+        }
+        (
+            self.n,
+            (self.versions << 40) | (self.newest & ((1i64 << 40) - 1)),
+        )
+    }
+}
+
 /// The `analysis` marker of a set of blob hashes (`b3:` text), as [`full_signature_v5`] takes it.
 fn analysis_marker<'a>(cache: &Connection, blobs: impl Iterator<Item = &'a str>) -> (usize, i64) {
-    let (mut n, mut v) = (0usize, 0i64);
+    let mut m = Marker::default();
     let mut seen: HashSet<&str> = HashSet::new();
     for b in blobs {
         if !seen.insert(b) {
             continue;
         }
-        for (_, ver, _) in analysis_rows(cache, b) {
-            n += 1;
-            v += ver;
+        for (ver, created) in analysis_row_meta(cache, b) {
+            m.add(ver, created);
         }
     }
-    (n, v)
+    m.finish()
 }
 
 /// The analysis marker of `slug` as it would be if the pack were loaded now (index side of
@@ -730,7 +775,7 @@ pub fn load_pack_with(
 
     // Analysis envelopes (Phase 4): one best envelope per blob, plus the marker for the signature.
     let mut envelopes: HashMap<String, AnalysisEnvelope> = HashMap::new();
-    let mut analysis_mark = (0usize, 0i64);
+    let mut marker = Marker::default();
     if let Some(c) = cache {
         let mut seen: HashSet<String> = HashSet::new();
         for e in entries {
@@ -745,9 +790,8 @@ pub fn load_pack_with(
                 continue;
             }
             let mut best: Option<AnalysisEnvelope> = None;
-            for (_, ver, json) in analysis_rows(c, &blob) {
-                analysis_mark.0 += 1;
-                analysis_mark.1 += ver;
+            for (_, ver, json, created) in analysis_rows(c, &blob) {
+                marker.add(ver, created);
                 if let Some(env) = parse_envelope(&json) {
                     if best.is_none()
                         || best
@@ -1064,7 +1108,7 @@ pub fn load_pack_with(
         rules: py.as_ref().and_then(|p| p.rules.clone()),
         current_release: ledger.header.release.to_string(),
         current_seq: i64::from(ledger.header.seq),
-        catalog_sig: full_signature_v5(sig, refs_cached, analysis_mark),
+        catalog_sig: full_signature_v5(sig, refs_cached, marker.finish()),
     });
     Ok(Some(rows))
 }

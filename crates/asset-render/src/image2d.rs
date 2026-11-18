@@ -10,6 +10,48 @@ use std::io::Cursor;
 
 const MAX_UPSCALE: f64 = 8.0;
 
+/// Images above this many pixels are decoded one at a time per process (FE-4 M4): a decode of a
+/// 32 Mpx image peaks near 0.5 GB, and a batch runs one per worker thread.
+pub const BIG_DECODE_PIXELS: u64 = 8 * 1024 * 1024;
+/// Big decodes allowed at once, process-wide.
+const BIG_DECODE_PERMITS: usize = 1;
+
+/// A counting semaphore (std has none).
+pub(crate) struct Gate {
+    free: std::sync::Mutex<usize>,
+    cv: std::sync::Condvar,
+}
+
+pub(crate) struct Permit<'a>(&'a Gate);
+
+impl Gate {
+    pub(crate) const fn new(permits: usize) -> Gate {
+        Gate {
+            free: std::sync::Mutex::new(permits),
+            cv: std::sync::Condvar::new(),
+        }
+    }
+
+    pub(crate) fn acquire(&self) -> Permit<'_> {
+        let mut free = self.free.lock().unwrap_or_else(|p| p.into_inner());
+        while *free == 0 {
+            free = self.cv.wait(free).unwrap_or_else(|p| p.into_inner());
+        }
+        *free -= 1;
+        Permit(self)
+    }
+}
+
+impl Drop for Permit<'_> {
+    fn drop(&mut self) {
+        let mut free = self.0.free.lock().unwrap_or_else(|p| p.into_inner());
+        *free += 1;
+        self.0.cv.notify_one();
+    }
+}
+
+static BIG_DECODES: Gate = Gate::new(BIG_DECODE_PERMITS);
+
 fn format_for(bytes: &[u8], ext: &str) -> Option<ImageFormat> {
     let by_ext = match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
         "png" => Some(ImageFormat::Png),
@@ -54,12 +96,21 @@ pub fn thumb_image(
     size: u32,
     max_pixels: u64,
 ) -> Result<Raster, RenderError> {
-    let full = decode_rgba(bytes, ext, max_pixels)?;
+    let (full, _permit) = decode_guarded(bytes, ext, max_pixels)?;
+    // The permit is held through the resize, which copies the image again.
     Ok(fit(&full, size))
 }
 
 /// Full decode to RGBA8 (for the app's sheet slicer previews and grid detection callers).
 pub fn decode_rgba(bytes: &[u8], ext: &str, max_pixels: u64) -> Result<Raster, RenderError> {
+    decode_guarded(bytes, ext, max_pixels).map(|(r, _)| r)
+}
+
+fn decode_guarded(
+    bytes: &[u8],
+    ext: &str,
+    max_pixels: u64,
+) -> Result<(Raster, Option<Permit<'static>>), RenderError> {
     let fmt = format_for(bytes, ext)
         .ok_or_else(|| RenderError::Unsupported(format!("image format .{ext}")))?;
     let (w, h) = reader(bytes, fmt, max_pixels)
@@ -68,20 +119,25 @@ pub fn decode_rgba(bytes: &[u8], ext: &str, max_pixels: u64) -> Result<Raster, R
     if w == 0 || h == 0 {
         return Err(RenderError::Malformed("empty image".into()));
     }
-    if (w as u64).saturating_mul(h as u64) > max_pixels {
+    let pixels = (w as u64).saturating_mul(h as u64);
+    if pixels > max_pixels {
         return Err(RenderError::Limit(format!(
             "image {w}x{h} exceeds {max_pixels} pixels"
         )));
     }
+    let permit = (pixels > BIG_DECODE_PIXELS).then(|| BIG_DECODES.acquire());
     let img = reader(bytes, fmt, max_pixels)
         .decode()
         .map_err(|e| RenderError::Malformed(e.to_string()))?
         .to_rgba8();
-    Ok(Raster {
-        width: img.width(),
-        height: img.height(),
-        rgba: img.into_raw(),
-    })
+    Ok((
+        Raster {
+            width: img.width(),
+            height: img.height(),
+            rgba: img.into_raw(),
+        },
+        permit,
+    ))
 }
 
 /// Scale an existing raster to fit `size` with the same filter rule.
@@ -179,5 +235,32 @@ fn triangle(src: &Raster, nw: u32, nh: u32) -> Raster {
         width: nw,
         height: nh,
         rgba: out,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn gate_admits_at_most_its_permits() {
+        static G: Gate = Gate::new(2);
+        let (now, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    for _ in 0..20 {
+                        let _p = G.acquire();
+                        let n = now.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak.fetch_max(n, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_micros(200));
+                        now.fetch_sub(1, Ordering::SeqCst);
+                    }
+                });
+            }
+        });
+        assert_eq!(peak.load(Ordering::SeqCst), 2);
+        assert_eq!(now.load(Ordering::SeqCst), 0);
     }
 }

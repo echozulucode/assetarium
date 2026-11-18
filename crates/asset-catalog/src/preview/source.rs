@@ -131,22 +131,46 @@ pub(crate) fn render_key_with(
     };
     match source {
         PreviewSource::Placeholder { media, badge } => format!("ph:{media}:{badge}"),
-        PreviewSource::Image { path }
-        | PreviewSource::Audio { path }
-        | PreviewSource::Font { path } => rep_hash(path),
+        PreviewSource::Image { path } | PreviewSource::Audio { path } => rep_hash(path),
+        PreviewSource::Font { path } => {
+            // A BMFont `.fnt` shows its page image: the key covers the page files too, so a
+            // changed page re-renders (FE-4 M5). TrueType and OpenType are single files.
+            let format = detail
+                .reps
+                .iter()
+                .find(|r| r.path == *path)
+                .map(|r| r.format.as_str());
+            match format {
+                Some("fnt") => {
+                    composite_key("font", &rep_hash(path), detail, "fnt", companion_hash)
+                }
+                _ => rep_hash(path),
+            }
+        }
         PreviewSource::Model { format, path } => {
-            let mut parts: Vec<String> = detail
-                .companions
-                .get(format)
-                .into_iter()
-                .flatten()
-                .map(|c| companion_hash(&c.path).unwrap_or_else(|| format!("path:{}", c.path)))
-                .collect();
-            parts.sort();
-            let text = format!("model\n{}\n{}", rep_hash(path), parts.join("\n"));
-            format!("rk:{}", blake3::hash(text.as_bytes()).to_hex())
+            composite_key("model", &rep_hash(path), detail, format, companion_hash)
         }
     }
+}
+
+/// `rk:` + BLAKE3(`<tag>\n` + source blob + `\n` + sorted companion blobs joined by `\n`).
+fn composite_key(
+    tag: &str,
+    source_hash: &str,
+    detail: &AssetDetail,
+    format: &str,
+    companion_hash: &dyn Fn(&str) -> Option<String>,
+) -> String {
+    let mut parts: Vec<String> = detail
+        .companions
+        .get(format)
+        .into_iter()
+        .flatten()
+        .map(|c| companion_hash(&c.path).unwrap_or_else(|| format!("path:{}", c.path)))
+        .collect();
+    parts.sort();
+    let text = format!("{tag}\n{source_hash}\n{}", parts.join("\n"));
+    format!("rk:{}", blake3::hash(text.as_bytes()).to_hex())
 }
 
 #[cfg(test)]
@@ -227,6 +251,16 @@ mod tests {
         let d = detail("model", &[("fbx-unity", "a.fbx", "b3:02")], &[]);
         let s = choose(&d);
         assert_eq!(render_key(&d, &s), "ph:model:FBX");
+        // a BMFont: keyed by the descriptor and its page, so a changed page re-renders
+        let d = detail("font", &[("fnt", "f.fnt", "b3:0f")], &[("fnt", "f_0.png")]);
+        let s = choose(&d);
+        assert!(matches!(s, PreviewSource::Font { .. }));
+        let k1 = render_key_with(&d, &s, &|_| Some("b3:p1".into()));
+        let k2 = render_key_with(&d, &s, &|_| Some("b3:p2".into()));
+        assert!(k1.starts_with("rk:") && k1 != k2);
+        // a TrueType font stays a plain content key
+        let d = detail("font", &[("ttf", "f.ttf", "b3:0e")], &[]);
+        assert_eq!(render_key(&d, &choose(&d)), "b3:0e");
         // tombstoned: a placeholder
         let mut d = detail("image", &[("png", "a.png", "b3:aa")], &[]);
         d.status = "tombstoned".into();

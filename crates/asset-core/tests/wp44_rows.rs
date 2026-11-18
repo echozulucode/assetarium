@@ -351,11 +351,22 @@ fn facet_counts_match_filters() {
                 "{name}: sorted by count desc, then value"
             );
             for (value, count) in values {
-                let n = c
+                let rows = c
                     .ranked_rows(q, &with_value(base, name, value))
                     .unwrap()
-                    .rows
-                    .len();
+                    .rows;
+                // `rigged=false` / `animated=false` are counted for models only (WP-45, FE-4
+                // L5): the filter also matches images and sounds, which are not "unrigged".
+                let n = if matches!(name.as_str(), "rigged" | "animated") && value == "false" {
+                    let ids: Vec<u32> = rows.to_vec();
+                    c.hits_for_rows(&ids, None)
+                        .into_iter()
+                        .flatten()
+                        .filter(|h| h.media == "model")
+                        .count()
+                } else {
+                    rows.len()
+                };
                 assert_eq!(n, *count, "facet {name}={value} for query {q:?}");
                 checked += 1;
             }
