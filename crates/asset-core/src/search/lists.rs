@@ -896,6 +896,31 @@ fn still_current(conn: &Connection, key: &SnapshotKey) -> bool {
     current_key(conn).as_ref() == Some(key)
 }
 
+/// Fill the cache for the connection's current generation: the full taxonomy listing and the
+/// root listing of every pack, so the first request after a generation change is served from
+/// memory. Run it off the request path (it takes as long as the first uncached call).
+pub fn warm(conn: &Connection, taxonomy: &Taxonomy) -> Result<(), CoreError> {
+    list_taxonomy(conn, taxonomy, None)?;
+    for p in list_packs(conn, |_| true)? {
+        list_folders(conn, &p.slug, None, 1)?;
+    }
+    Ok(())
+}
+
+/// Whether the cache holds the root folder index of `pack` and the full taxonomy listing for
+/// `taxonomy` at the connection's current generation. For tests.
+#[doc(hidden)]
+pub fn is_warm(conn: &Connection, pack: &str, taxonomy: &Taxonomy) -> bool {
+    let Some((snap, _)) = snapshot(conn) else {
+        return false;
+    };
+    let folders = lock(&snap.folders).contains_key(pack);
+    let tax = lock(&snap.taxonomy)
+        .iter()
+        .any(|(t, w, _)| t == taxonomy && w.is_none());
+    folders && tax
+}
+
 struct AssetInfo {
     id: String,
     handle: String,
