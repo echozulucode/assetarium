@@ -38,7 +38,7 @@ fn init(args: &Args) -> Result<(), CatalogError> {
 }
 
 pub fn run(global: &Global, args: Args) -> ExitCode {
-    support::init_logging(global, None);
+    support::init_stderr_logging(global);
     match init(&args) {
         Ok(()) => {
             if global.json {

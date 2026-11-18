@@ -39,7 +39,7 @@ pub struct Args {
 
 fn run_check(global: &Global, args: &Args) -> ExitCode {
     // No Config: the check must work on a machine without the catalog or the packs.
-    support::init_logging(global, None);
+    support::init_stderr_logging(global);
     let res = std::env::current_dir()
         .map_err(Into::into)
         .and_then(|here| sync::find_project_root(args.project.as_deref(), &here))

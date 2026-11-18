@@ -232,7 +232,7 @@ impl Source for CatalogReader {
         format: Option<&str>,
     ) -> Result<ResolvedAsset, CatalogError> {
         let rows = self.asset_rows(selector)?;
-        if rows.status != "active" {
+        if rows.status != asset_core::types::Status::Active {
             return Err(CatalogError::NotFound(format!(
                 "asset {} is tombstoned: it has no files in the current release",
                 rows.id

@@ -66,6 +66,24 @@ pub fn init_logging(global: &Global, cfg: &Config, to_file: bool) {
         .try_init();
 }
 
+/// Stderr-only logging for commands that run without a resolved configuration (`init`,
+/// `sync --check` on a machine with no catalog). `ASSETARIUM_LOG` is the filter.
+pub fn init_stderr_logging(global: &Global) {
+    let default = if global.quiet { "error" } else { "warn" };
+    let directive = std::env::var("ASSETARIUM_LOG").ok();
+    let filter = EnvFilter::try_new(directive.as_deref().unwrap_or(default))
+        .unwrap_or_else(|_| EnvFilter::new(default));
+    let _ = tracing_subscriber::registry()
+        .with(
+            fmt::layer()
+                .with_writer(std::io::stderr)
+                .with_ansi(false)
+                .with_target(false)
+                .with_filter(filter),
+        )
+        .try_init();
+}
+
 pub fn flags(global: &Global) -> Flags {
     Flags {
         catalog: global.catalog.clone(),
