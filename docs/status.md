@@ -1,12 +1,13 @@
 ---
 type: status
 updated: 2026-11-17
-current_phase: "1 — Core and CLI (WP-00 done)"
+current_phase: "1 done; Phase 2 (MCP and project import) awaiting Eric"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
   - "Eric: run spikes/s3-viewer/tauri-shell on Windows (README steps)"
-  - "Phase 1 work packages WP-11 to WP-17, then QA-1 and FE-1"
+  - "Eric: approve Phase 2 (WP-21 MCP read tools, WP-22 project import and sync, WP-23 list/related queries)"
+  - "Eric on Windows: `just ci`, `pack add` of the whole KayKit v6.1 folder, cold-open re-measure (issue 13), long paths and junctions"
   - "Eric: pick the repository license (implementation-plan open question 16)"
   - "Eric, on Windows: s5-bench walk on the KayKit folder; S3 tauri-shell selftest"
 ---
@@ -14,6 +15,30 @@ next_actions:
 # Status Log
 
 Newest session first.
+
+## Phase 1 done: core and CLI (2026-11-17)
+
+`main` at `c1585ee`, plus this docs commit. Your repo was fast-forwarded through git bundles; nothing pushed.
+
+**Delivered:** WP-00 scaffold; WP-11 types, `RelPath`, IDs; WP-12 scan, manifests, lock, YAML/TOML; WP-13 rules, references, grouping, oracle; WP-14 ledger, guard, first mint, commit point; WP-15 roots, resolve, `pack` protocol handler; WP-17 SQLite index, sync, in-memory search; WP-16 catalog read side and the Phase 1 CLI (`doctor`, `pack add`, `pack locate`, `packs`, `scan`, `search`, `show`, `resolve`). Follow-ups: WP-13b, WP-17i, WP-18c/s/w.
+
+**Exit evidence (plan §8 Phase 1):**
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Reproduces OKF's 4,778 logical assets and 18,219 companion links on KayKit | match: 4,778 model assets with identical keys and formats; 18,219 references (4,324 / 4,437 / 4,659 / 4,799), 0 unresolved | `docs/evidence/phase1/qa-1b/oracle-report.json` (also at `8852778` and `34bbfed`) |
+| `resolve` still works after the pack folder moves | `pack locate` to the second copy of the Dungeon pack verifies 64 sampled files; `resolve` returns paths under the new root with exists:true. On another drive: not run (Eric, Windows) | `qa-1b/report.md` |
+| `just ci` | 238 tests, fmt and clippy clean | `qa-1b/ci.tail.log` |
+
+**Real data:** `pack add` of KayKit Dungeon Pack 1.1 (1,754 files) gives 328 assets in 18.6 s through the VM mount. `search` takes 0.035 s on a 3,000-file fixture (debug build). At 250k synthetic files, p95 is 1.4–38.7 ms across all query classes, and cold open is 0.83–1.06 s against a 1 s bar (issue 13).
+
+**Review:** FE-1 found 1 High, 6 Medium and 9 Low problems; all are fixed and recorded in contract v2 (`docs/implementation-plan.md` §16). QA-1b re-verified after the fixes.
+
+**Not run (Windows-only or later phases):** native Windows build and `just ci`; long paths, junctions, rename retry, OneDrive placeholders; `pack add` of the whole KayKit collection (it exceeds the VM's 180 s call limit; run natively); cold-open re-measure (issue 13).
+
+**Choices made under ambiguity:** repository license still open (`publish = false`); the sibling cap's side effect on KayKit textures (issue 15); index refs cache in `cache.sqlite3` with self-healing from roots (contract v2 §6).
+
+**How this session built:** a cloud container clone with one git worktree per work package, merged by the lead and fast-forwarded to your repo through git bundles. The real-data runs used static Linux builds on your machine's VM.
 
 ## WP-00 scaffold (2026-11-17)
 

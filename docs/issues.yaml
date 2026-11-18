@@ -170,3 +170,16 @@ issues:
     attempts: []
     resolution: "WP-18w: SyncReport errors and warnings go to stderr for packs, search, show, resolve, scan (test per_pack_load_failures_are_stderr_warnings_with_clean_json). MCP `warnings` in Phase 2"
     lesson: ""
+
+  - id: 15
+    date: 2026-11-17
+    title: "Sibling cap turns some KayKit textures into standalone assets that Phase 4 will tombstone"
+    status: open
+    description: |
+      The 64-FBX-per-folder sibling cap (contract v2 §5.1) left images in large FBX folders as standalone
+      assets: KayKit total assets went from 5,448 to 5,666 (model assets unchanged at 4,778; companion rows
+      49,224 -> 2,374). When Phase 4 parses FBX references these textures become companions, and reconcile
+      would tombstone their asset IDs (and could trip the 20% tombstone gate for a sub-pack).
+    attempts: []
+    resolution: "Phase 4 work package: decide between keeping referenced textures as assets (standalone_overrides) or accepting the tombstones with --accept-tombstones; the oracle should report sibling_capped_folders"
+    lesson: ""

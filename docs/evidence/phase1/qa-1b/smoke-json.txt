@@ -1,0 +1,13 @@
+# QA-1b smoke --json outputs (VM home replaced by $HOME; trimmed). Catalog $HOME/qa2/cat, data $HOME/qa2/data
+packs --json: {"packs":[{"pack":"kaykit-dungeon","commitToRepo":false,"release":"1.1.0","assets":328,"available":true}]}
+scan --json: {"packs":[{"pack":"kaykit-dungeon","files":1754,"available":true,"checked":"stat","drift":{"missing":0,"changed":0,"extra":0}}],"generation":1}
+doctor --json (clean): problems [] ; pack root = v6.1 "KayKit Dungeon Pack 1.1", available true, 328 assets, pending 0
+search banner --json: total 42; search --files "*/gltf/*" --limit 3 --json: total 567
+show ast_m71yvm90 --json: reps fbx, fbx-unity, gltf, obj; companions gltf [.bin via ref, dungeon_texture.png via ref], obj [.mtl via ref, dungeon_texture.png via ref]
+resolve (v6.1) and after pack locate (v5): 3 files, exists [true,true,true], root switches to the v5 folder
+pack locate v5: "(64 files verified)"
+4a: deleted data/cache.sqlite3*, scan --rebuild -> "index generation 2 (rebuilt)", cache.sqlite3 recreated, show --json byte-identical to before (4 x via:ref)
+4b doctor --json on VM-local copy after rm banner_blue.bin + add extra.txt (exit 4): problems [{"code":"drift","detail":"kaykit-dungeon: 1 missing, 0 changed, 1 extra (first missing: Assets/gltf/banner_blue.bin); run `scan kaykit-dungeon` for the list"}]
+4b2: cache deleted + rebuild on the drifted copy: exit 4 (drift listed), show still 4 x via:ref
+4c pack add again (exit 5): "denied: pack kaykit-dungeon is already added to this catalog. To point this machine at its folder use `pack locate ...`; to refresh ... `scan ...`; for a new release use `pack update`"
+4e relative root: doctor exit 4 problems roots_unreadable "root of pack kaykit-dungeon is not an absolute path" + no_root; resolve exit 1, packs exit 1 same message
