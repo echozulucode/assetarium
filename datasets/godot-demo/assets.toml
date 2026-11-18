@@ -1,0 +1,6 @@
+assetarium = 1
+
+[project]
+engine = "godot4"
+vendor_dir = "assets/vendor"
+commit_assets = false
