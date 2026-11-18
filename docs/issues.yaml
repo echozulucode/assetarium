@@ -330,3 +330,30 @@ issues:
     attempts: []
     resolution: "Check in QA-5 that `--rules kenney` groups them; the prototype runbook always names the rule pack"
     lesson: ""
+
+  - id: 25
+    date: 2026-11-18
+    title: "Full-collection classification coverage not measured with the Rust engine"
+    status: open
+    description: |
+      QA-5: the VM mount hashed only 2-3 files/s during QA-5, so the full KayKit (28,220 files) and Kenney
+      collections were not added. Rust coverage was measured on subsets: LimeZu ME_Theme_Sorter_16x16 70.92 %
+      vs Python 71.40 % (like for like); KayKit 6 of 22 sub-packs 90.9 %; Kenney Platformer + Survival Kit
+      74.6 %. Audits by eye: Kenney and KayKit samples 17/20 = 85 %.
+    attempts: []
+    resolution: "Eric runs the prototype runbook natively (W12) and records `classify` coverage per pack"
+    lesson: ""
+
+  - id: 26
+    date: 2026-11-18
+    title: "Low classification UX findings from QA-5"
+    status: open
+    description: |
+      D2 `taxonomy --json` lists `color1` as not in the taxonomy while the writer accepts `colorN`; D4 `audit
+      report` prints `kind: 0.0000` with no kind verdicts, ignores verdict ids outside the sample silently,
+      and `audit accept` with no verdicts says accuracy 0.0; D5 `tag --remove X` of a tag the overlay added
+      leaves `remove: [X]` instead of cancelling the add. Audit errors seen by eye: `ammo_crate` labelled
+      weapon, a gift box sign-decor, a ramp building-part, a rock vegetation, a coaster track terrain.
+    attempts: []
+    resolution: "Rule-pack tuning and small CLI fixes after Eric has used the prototype"
+    lesson: ""

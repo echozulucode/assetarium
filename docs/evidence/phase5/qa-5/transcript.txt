@@ -1,0 +1,37 @@
+# condensed; VM home shown as $HOME; A = assetarium-cli built at 9c8e50b (container debug build / VM static build)
+$ git rev-parse HEAD                          -> 9c8e50b1d1eb5ab8fe5ba46574fbe45461649509
+$ just ci-core                                -> 627 passed, 0 failed, EXIT 0
+## VM
+$ pack add limezu --from $HOME/mnt/game-assets/modernexteriors-win/Modern_Exteriors_16x16/Modern_Exteriors_Complete_Singles_16x16 --version 1.0 --rules limezu --budget-secs 150
+    added limezu release 1.0: 3479 files, 3479 assets
+$ classify limezu   -> final 0, classified 2185 (62.8 % of 3479), residual 1294 in 149 families / 7 sheets
+$ pack add limezu-l1 --from .../Modern_Exteriors_16x16 (ignore Animated, Character_Generator, ME_Theme_Sorter)  -> 3481 assets
+$ classify limezu-l1 -> classified 2254 (64.8 % of 3480), residual 1226 in 143 families / 6 sheets   (limezu-root: identical)
+$ pack add limezu-me --from .../modernexteriors-win (ignore all but ME_Theme_Sorter)   -> 3508 assets
+$ classify limezu-me -> classified 2485 (70.9 % of 3504), provisional 227, residual 1019 in 134 families / 6 sheets
+$ pack add kaykit --from "$HOME/mnt/game-assets/The Complete KayKit Collection v6.1" ... (full)  -> "hash: 256 of 28220", "379", "635", "661 of 28220"; exit 6 x4; abandoned
+$ pack add kaykit-sub (6 of 22 sub-packs, 1953 files)  -> 494 assets;  classify -> classified 193 (90.9 % of 450), final 216, residual 41 / 41 families / 2 sheets
+$ pack add kenney-l3d --from ".../Kenney.../3D assets" (Platformer Kit + Survival Kit) -> 486 assets (233 with fbx+glb+obj in one asset); classify 74.6 % of 468, residual 119 / 61 / 3
+$ pack add kenney-top --from ".../Kenney..." (same two kits)  -> 491 assets; classify 74.6 % (identical)
+$ classify llm prepare limezu-l1  -> lb_QQ7JZCJ4: 6 requests, 143 families, 1226 assets, ~$0.0029 (no network)
+$ classify llm prepare kaykit-sub limezu-me -> lb_1GR0E865: 8 requests, 176 families, 1061 assets
+$ migrate asset-index $HOME/mnt/game-assets/asset-index --pack limezu-me --collection modern-exteriors-win  -> 7 kits, 0 unmatched (dry run)
+$ ... --apply  -> wrote demo/packs/limezu-me/kits.yaml; again -> nothing to write
+$ kits -> limezu-me/city_road 41, condo_1_yellow 5, condo_2_gray 5, condo_3_complete 3, grass_terrain 9, modern-exteriors-terrain-roles 8, modular_building_system 259
+$ sha256 of 340 files in asset-index before/after: identical
+$ audit sample kaykit-sub|kenney-l3d|limezu-me --n 200  -> rules-6accc2ca / rules-6b3d1ea4 / rules-1e1cb50b (verdicts empty)
+## container (staged samples)
+$ pack add kaykit --rules kaykit (226 files, 103 assets); kenney --rules kenney (153 files, 100 assets); kenney3d from "3D assets"
+$ classify  -> kaykit 76.7 % ... warning: kaykit: dropped 1 value(s) outside the taxonomy (kinds 0, categories 0, facets 1)
+$ classify kaykit --rules-dir <copy without 'neutral' in colour_folders> -> warning gone
+$ classify kenney -> 62.0 % ; kenney3d -> 72.0 %
+$ audit sample kenney3d --n 20; verdicts by eye -> judged 20, correct 17, accuracy 0.8500
+$ audit sample kaykit --n 20; verdicts by eye   -> judged 20, correct 17, accuracy 0.8500
+$ classify llm prepare kenney3d -> lb_AX21ZDF3 ... ; ingest --results fixture-results.jsonl -> 28 labels, oov dropped 2, unparsable 2
+$ audit accept (no verdicts) -> not accepted: accuracy 0.0000 is below 0.9 (exit 4)
+$ tag ast_642x2dwn --add "My Tag" --category furniture -> ok; --category spaceship -> invalid; --facet theme=bogus -> invalid (nothing written)
+$ mcp (no flag) tools/list: no tag_assets;  mcp --allow-tagging: tag_assets add ok, category nonsense -> isError invalid
+$ race: 15x classify || 30x tag --add  -> 30/30 tags present, no errors
+$ bind-mounted read-only catalog: tag, classify -> "error: Read-only file system (os error 30)"
+$ injection fixtures -> legend only (BEGIN DATA / END DATA), system prompt clean
+$ migrate asset-index (staged, kenney3d pack) -> 7 kits, all unmatched, source unchanged

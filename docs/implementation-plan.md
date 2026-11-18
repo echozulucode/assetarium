@@ -1535,3 +1535,17 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 9 | Read commands exit 1 with "catalog folder <path> does not exist" when the catalog folder is missing; `pack add` creates it. The asset-catalog replay example is `replay_s1_e2e` | WP-61 note, QA-4 |
 | 7, 19.5 | `rigged=false` and `animated=false` filters match models only, like the facet counts | FE-4 follow-up |
 | 19.5 | The app's `list_related` mode `rig` uses cached rig signatures (as `compatible_clips`) while the core mode is unavailable. `start_drag` sends no drag preview image; `reveal` selects the first file only (Iconarium can select several) | WP-64 |
+
+### 19.18 WP-55 changes and QA-5 rulings (lead, 2026-11-18)
+
+| § | Change | Source |
+|---|---|---|
+| 19.4.5 | A model or rules label never replaces `rigged`, `animated` or `tile_size`; only `tags.yaml` can. An asset whose effective category is provisional carries a tag `provisional` (source of the winning label). `tag` over several packs holds one lock and restores earlier files on failure | FE-5 M1, M5, L5 |
+| 19.4.4 | The index build drops kinds, categories and facet values outside the taxonomy from tag files and `tags.yaml` and reports them as warnings; LLM lines whose blob differs from the asset's current primary blob are ignored as stale, with a warning | FE-5 M2, L3; QA-5 D3 |
+| 19.4.6 | `audit accept` needs at least min(sample size, 50) judged items (`--min-judged N`), else exit 5; sample items take sheet and cell from the drawn legend (0 = not drawn) | FE-5 M4, L4 |
+| 19.4.8 | `prepare` restores cached answers as LLM lines for assets that have none; `ingest` writes tag files before the cache; `submit` keeps the POST response in `submit.marker`; redirects are never followed (any 3xx is an error); legend names lose control, separator and format characters; ureq logs are capped at debug when trace logging is asked for | FE-5 H1, M3, L1, L2, L7 |
+| 19.4.7 | `migrate` extras never overwrite `id`, `role`, `order`, `tile`, `note` or `relative_path` | FE-5 L6 |
+| 19.5.9 | A POST to the bridge's `/api/*` must carry `Content-Type: application/json` (415 otherwise) | FE-5 L8 |
+| 4.0 | `ASSETARIUM_LOCK_WAIT_MS` applies to every catalog-lock user (`CatalogLock::acquire_default` reads it) | FE-5 minor |
+| 19.4.10 | KayKit's `neutral` colour folder maps to `grey` through `colour_aliases` (taxonomy v1 has no `neutral`) | QA-5 D1 |
+| 19.4 | Rule packs depend on the folder level a pack is added from: Kenney sub-pack rules match only when the pack is added from the level holding the sub-pack folders (for the all-in-one bundle, add each top folder such as `3D assets` as its own pack or from that level); LimeZu coverage differs by about 2 points by level. The runbook names the level | QA-5, WP-53 note |

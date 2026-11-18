@@ -55,8 +55,15 @@ impl CatalogLock {
     }
 
     /// `acquire` with the default 10 s wait.
+    /// Waits `DEFAULT_WAIT`, or `ASSETARIUM_LOCK_WAIT_MS` milliseconds when that variable is set
+    /// (contract §19.16; every catalog-lock user honours it).
     pub fn acquire_default(catalog: &Path) -> Result<CatalogLock, CoreError> {
-        Self::acquire(catalog, DEFAULT_WAIT)
+        let wait = std::env::var("ASSETARIUM_LOCK_WAIT_MS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map(std::time::Duration::from_millis)
+            .unwrap_or(DEFAULT_WAIT);
+        Self::acquire(catalog, wait)
     }
 }
 

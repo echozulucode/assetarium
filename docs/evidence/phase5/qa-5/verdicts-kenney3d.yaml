@@ -1,0 +1,45 @@
+assetarium: 1
+verdicts:
+  ast_ehdprefq:
+    ok: true
+  ast_642x2dwn:
+    ok: true
+  ast_v6qghpfq:
+    ok: true
+  ast_z8y2608p:
+    ok: true
+  ast_fbdz0pkb:
+    ok: false
+    note: "track piece, token hill mapped to terrain"
+  ast_t531pw3z:
+    ok: true
+  ast_ngskzp24:
+    ok: true
+  ast_gv30edzz:
+    ok: false
+    note: "grey rock, not vegetation"
+  ast_73s3pg1h:
+    ok: true
+  ast_542ffp1m:
+    ok: true
+  ast_a0mb6v7a:
+    ok: true
+  ast_e5dztp01:
+    ok: true
+  ast_taymg5w5:
+    ok: true
+  ast_e9wdzpvv:
+    ok: true
+  ast_jg9r6jpp:
+    ok: true
+  ast_kv94fyag:
+    ok: true
+  ast_vvz1rmsq:
+    ok: true
+  ast_xtr86fdm:
+    ok: false
+    note: "green ramp slab looks like terrain, not building-part"
+  ast_j2a0dzzx:
+    ok: true
+  ast_3x2jfzc0:
+    ok: true

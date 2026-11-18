@@ -14,6 +14,8 @@ classification:
   # Grammar: Base_Part_Variant, lower or Title case, '_' separated; colour either a trailing token
   # (Tree_5_D_Color6, diamond_yellow) or a folder (Color1, blue).
   colour_folders: [color1, color2, color3, color4, color5, color6, color7, color8, blue, green, red, yellow, neutral]
+  # `neutral` is not a taxonomy colour (QA-5 D1): folder colours go through the aliases.
+  colour_aliases: {gray: grey, neutral: grey}
   # Leading role folders dropped when forming the short unit key.
   role_folders_dropped: [assets, characters, character, unity]
   # Folder roles (confidence 0.7, provisional): lower-case folder name -> category.

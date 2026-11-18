@@ -1,0 +1,45 @@
+assetarium: 1
+verdicts:
+  ast_esvf5mab:
+    ok: true
+  ast_wmvrphen:
+    ok: false
+    note: gift box is a prop, not sign-decor
+  ast_h2e3bcke:
+    ok: true
+  ast_zk6n1qba:
+    ok: true
+  ast_bq33mvs7:
+    ok: true
+  ast_p5w4fvxx:
+    ok: true
+  ast_yaqpxre1:
+    ok: true
+  ast_57av8f4g:
+    ok: false
+    note: ammo crate is a container, not weapon
+  ast_2n01nz7x:
+    ok: true
+  ast_wqmvpgj0:
+    ok: true
+  ast_dzn50ezx:
+    ok: true
+  ast_56ywa490:
+    ok: true
+  ast_dc2fg11c:
+    ok: true
+  ast_sn38agwr:
+    ok: true
+  ast_ge1gxejz:
+    ok: true
+  ast_23w2e19m:
+    ok: false
+    note: ammo crate is a container, not weapon
+  ast_jw6gtacg:
+    ok: true
+  ast_ah5mdd51:
+    ok: true
+  ast_r82e64rk:
+    ok: true
+  ast_hgdybk2y:
+    ok: true
