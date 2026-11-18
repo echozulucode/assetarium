@@ -867,41 +867,57 @@ fn revive(
         return;
     }
     tomb.sort_by(|&x, &y| pl.entries[x].id.cmp(&pl.entries[y].id));
+    // Lookups by (sub-pack, key) and by digest; each list holds positions in `tomb` (ascending
+    // ID), so the first untaken position is the lower ID (no scan of every tombstone per group).
+    let mut by_key_map: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
+    let mut by_digest: HashMap<String, Vec<usize>> = HashMap::new();
+    for (pos, &i) in tomb.iter().enumerate() {
+        let e = &pl.entries[i];
+        by_key_map
+            .entry((e.subpack.as_str(), e.key.as_str()))
+            .or_default()
+            .push(pos);
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for f in e.reps.values() {
+            if seen.insert(f.h.to_string()) {
+                by_digest.entry(f.h.to_string()).or_default().push(pos);
+            }
+        }
+    }
+    let first_free = |list: &[usize], taken: &[bool]| -> Option<usize> {
+        list.iter().copied().find(|&pos| !taken[tomb[pos]])
+    };
     for &g in order {
         if took[g].is_some() {
             continue;
         }
         let a = &groups.assets[g];
-        let by_key = tomb.iter().copied().find(|&i| {
-            let e = &pl.entries[i];
-            !taken[i] && e.subpack == a.subpack && e.key == group_key(a)
-        });
-        let primaries: Vec<&ManifestEntry> = a
-            .representations
-            .iter()
-            .filter_map(|r| next.get(&r.file.path))
-            .collect();
+        let by_key = by_key_map
+            .get(&(a.subpack.as_str(), group_key(a)))
+            .and_then(|l| first_free(l, taken));
         let pick = by_key.or_else(|| {
-            tomb.iter().copied().find(|&i| {
-                !taken[i]
-                    && pl.entries[i]
-                        .reps
-                        .values()
-                        .any(|f| primaries.iter().any(|e| same_digest(&f.h, e)))
-            })
+            let mut best: Option<usize> = None;
+            for r in &a.representations {
+                let Some(e) = next.get(&r.file.path) else {
+                    continue;
+                };
+                let keys = [
+                    e.blake3.map(|b| ContentHash::B3(b).to_string()),
+                    e.sha256.map(|s| ContentHash::Sha256(s).to_string()),
+                ];
+                for k in keys.into_iter().flatten() {
+                    if let Some(pos) = by_digest.get(&k).and_then(|l| first_free(l, taken)) {
+                        best = Some(best.map_or(pos, |b| b.min(pos)));
+                    }
+                }
+            }
+            best
         });
-        if let Some(i) = pick {
+        if let Some(pos) = pick {
+            let i = tomb[pos];
             taken[i] = true;
             took[g] = Some(Took::Revived(i));
         }
-    }
-}
-
-/// A ledger `h` equals the entry's digest in the same algorithm.
-fn same_digest(h: &ContentHash, e: &ManifestEntry) -> bool {
-    match h {
-        ContentHash::B3(b) => e.blake3.as_ref() == Some(b),
-        ContentHash::Sha256(s) => e.sha256.as_ref() == Some(s),
     }
 }
 

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Instant, UNIX_EPOCH};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use rayon::prelude::*;
@@ -153,6 +153,50 @@ impl IgnoreSet {
     }
 }
 
+/// A file's identity on its volume where std exposes it (the inode on Unix; `None` elsewhere, as
+/// the NTFS file index is not stable in std). Part of the hash-cache key (WP-33 M1): an extracted
+/// archive that keeps size and mtime still gets new IDs.
+pub fn file_id(md: &Metadata) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(md.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = md;
+        None
+    }
+}
+
+/// A stat is "racily clean" when its mtime is zero (unknown) or not at least this long before the
+/// moment the hash was recorded: a write in the same clock tick would leave size and mtime equal.
+pub const RACY_WINDOW_NS: i64 = 2_000_000_000;
+
+/// True when a hash recorded at `recorded_ns` for a file with `mtime_ns` must not be reused
+/// (`recorded_ns` 0 = unknown).
+pub fn racily_clean(mtime_ns: i64, recorded_ns: i64) -> bool {
+    mtime_ns == 0 || recorded_ns == 0 || mtime_ns >= recorded_ns.saturating_sub(RACY_WINDOW_NS)
+}
+
+/// Now, ns since the epoch.
+pub fn now_ns() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+}
+
+/// Same as [`file_id`] for a path (stat, links not followed).
+pub fn file_id_of(abs: &Path) -> Option<u64> {
+    fs::symlink_metadata(abs).ok().and_then(|m| file_id(&m))
+}
+
+/// Size, mtime and file ID from one stat.
+pub fn stat_of(md: &Metadata) -> (u64, i64, Option<u64>) {
+    (md.len(), mtime_ns(md), file_id(md))
+}
+
 fn mtime_ns(md: &Metadata) -> i64 {
     md.modified()
         .ok()
@@ -176,6 +220,35 @@ fn lossy_rel(root: &Path, abs: &Path) -> String {
 }
 
 fn walk(root: &Path, ignore: &IgnoreSet) -> Result<Walked, CoreError> {
+    match walk_step(root, ignore, None, Walked::default(), None)? {
+        (w, None) => Ok(w),
+        (_, Some(_)) => Err(CoreError::other("walk paused without a deadline")),
+    }
+}
+
+fn rel_comps(root: &Path, p: &Path) -> Vec<String> {
+    p.strip_prefix(root)
+        .unwrap_or(p)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Entries between deadline checks (and the least progress a resumed walk makes per call).
+const WALK_CHECK_EVERY: usize = 64;
+
+/// The walk, optionally stopping at `deadline` and continuing a paused one. `resume` is the path
+/// (components) of the first entry not yet handled: entries before it are skipped without being
+/// handled again (a folder that sorts before it is not entered, an ancestor of it is entered but
+/// not handled again). Returns the state so far and, when paused, the next entry's components.
+fn walk_step(
+    root: &Path,
+    ignore: &IgnoreSet,
+    deadline: Option<Instant>,
+    mut w: Walked,
+    mut resume: Option<Vec<String>>,
+) -> Result<(Walked, Option<Vec<String>>), CoreError> {
+    let mut handled = 0usize;
     let md = fs::metadata(root)?;
     if !md.is_dir() {
         return Err(CoreError::Invalid(format!(
@@ -183,7 +256,6 @@ fn walk(root: &Path, ignore: &IgnoreSet) -> Result<Walked, CoreError> {
             root.display()
         )));
     }
-    let mut w = Walked::default();
     let mut it = WalkDir::new(root)
         .follow_links(false)
         .sort_by_file_name()
@@ -206,6 +278,27 @@ fn walk(root: &Path, ignore: &IgnoreSet) -> Result<Walked, CoreError> {
         if entry.depth() == 0 {
             continue;
         }
+        if resume.is_some() || deadline.is_some() {
+            let comps = rel_comps(root, entry.path());
+            if let Some(r) = &resume {
+                if comps.len() < r.len() && r[..comps.len()] == comps[..] {
+                    continue; // an ancestor of the resume point: enter it, handled before
+                }
+                if comps < *r {
+                    if entry.file_type().is_dir() {
+                        it.skip_current_dir();
+                    }
+                    continue;
+                }
+                resume = None;
+            }
+            if let Some(d) = deadline {
+                if handled >= WALK_CHECK_EVERY && Instant::now() >= d {
+                    return Ok((w, Some(comps)));
+                }
+            }
+        }
+        handled += 1;
         let ft = entry.file_type();
         let md = entry.metadata().ok();
         if is_link(ft) {
@@ -265,7 +358,7 @@ fn walk(root: &Path, ignore: &IgnoreSet) -> Result<Walked, CoreError> {
             }),
         }
     }
-    Ok(w)
+    Ok((w, None))
 }
 
 /// One read of the file feeds every enabled hash.
@@ -274,6 +367,18 @@ fn hash_file(
     sha: bool,
     buf: &mut [u8],
 ) -> io::Result<(BlobHash, Option<Sha256Hash>, u64)> {
+    hash_file_keep(path, sha, buf, false).map(|(b, s, n, _)| (b, s, n))
+}
+
+/// [`hash_file`] that also keeps the first `extract_prefix_len()` bytes when `keep`.
+fn hash_file_keep(
+    path: &Path,
+    sha: bool,
+    buf: &mut [u8],
+    keep: bool,
+) -> io::Result<(BlobHash, Option<Sha256Hash>, u64, Vec<u8>)> {
+    let cap = crate::refs::extract_prefix_len();
+    let mut prefix: Vec<u8> = Vec::new();
     let mut f = File::open(path)?;
     let mut b3 = blake3::Hasher::new();
     let mut s256 = sha.then(Sha256::new);
@@ -289,12 +394,17 @@ fn hash_file(
         if let Some(h) = s256.as_mut() {
             h.update(&buf[..n]);
         }
+        if keep && prefix.len() < cap {
+            let take = (cap - prefix.len()).min(n);
+            prefix.extend_from_slice(&buf[..take]);
+        }
         total += n as u64;
     }
     Ok((
         BlobHash::from_hasher(b3),
         s256.map(|h| Sha256Hash(h.finalize().into())),
         total,
+        prefix,
     ))
 }
 
@@ -441,6 +551,91 @@ pub fn walk_tree(root: &Path, opts: &ScanOptions) -> Result<WalkResult, CoreErro
     })
 }
 
+/// A walk stopped at its deadline: what was found so far (entries in walk order, not sorted) and
+/// the components of the next entry to handle.
+#[derive(Clone, Debug)]
+pub struct WalkProgress {
+    pub partial: WalkResult,
+    pub cursor: Vec<String>,
+}
+
+/// Result of [`walk_tree_until`].
+#[derive(Clone, Debug)]
+pub enum WalkStep {
+    Done(WalkResult),
+    Paused(WalkProgress),
+}
+
+/// [`walk_tree`] that stops after `deadline` (checked every 64 entries, and only once at least 64
+/// entries were handled in this call, so every call makes progress) and continues from a
+/// [`WalkProgress`]. Continuing a walk gives the same entries as one uninterrupted walk of an
+/// unchanged tree.
+pub fn walk_tree_until(
+    root: &Path,
+    opts: &ScanOptions,
+    deadline: Option<Instant>,
+    resume: Option<WalkProgress>,
+) -> Result<WalkStep, CoreError> {
+    let ignore = IgnoreSet::new(&opts.ignore)?;
+    let (start, cursor) = match resume {
+        Some(p) => (
+            Walked {
+                candidates: p
+                    .partial
+                    .entries
+                    .into_iter()
+                    .map(|e| Candidate {
+                        rel: e.path,
+                        abs: e.abs,
+                        size: e.size,
+                        mtime_ns: e.mtime_ns,
+                    })
+                    .collect(),
+                ignored: p.partial.ignored,
+                skipped_links: p.partial.skipped_links,
+                nested_repos: p.partial.nested_repos,
+                unindexable: p.partial.unindexable,
+                unreadable: p.partial.unreadable,
+            },
+            Some(p.cursor),
+        ),
+        None => (Walked::default(), None),
+    };
+    let (w, next) = walk_step(root, &ignore, deadline, start, cursor)?;
+    let mut entries: Vec<WalkEntry> = w
+        .candidates
+        .into_iter()
+        .map(|c| WalkEntry {
+            path: c.rel,
+            abs: c.abs,
+            size: c.size,
+            mtime_ns: c.mtime_ns,
+        })
+        .collect();
+    let mut result = WalkResult {
+        entries: Vec::new(),
+        ignored: w.ignored,
+        skipped_links: w.skipped_links,
+        nested_repos: w.nested_repos,
+        unindexable: w.unindexable,
+        unreadable: w.unreadable,
+    };
+    match next {
+        Some(cursor) => {
+            result.entries = entries;
+            Ok(WalkStep::Paused(WalkProgress {
+                partial: result,
+                cursor,
+            }))
+        }
+        None => {
+            entries.sort_by(|a, b| a.path.as_str().as_bytes().cmp(b.path.as_str().as_bytes()));
+            result.entries = entries;
+            Ok(WalkStep::Done(result))
+        }
+    }
+}
+
 /// The hashes of one file and, when asked and the file is reference-bearing, its parsed references.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HashedPath {
@@ -450,6 +645,8 @@ pub struct HashedPath {
     pub mtime_ns: i64,
     pub blake3: BlobHash,
     pub sha256: Option<Sha256Hash>,
+    /// File ID from the stat taken before the read, where available.
+    pub file_id: Option<u64>,
     /// `Some` only when `extract_refs` and the extension is `.gltf`, `.glb`, `.obj` or `.mtl`.
     pub refs: Option<crate::refs::RefsResult>,
 }
@@ -465,14 +662,15 @@ pub fn hash_path(
 ) -> io::Result<HashedPath> {
     let before = fs::metadata(abs)?;
     let mut buf = vec![0u8; READ_BUF];
-    let (blake3, sha, size) = hash_file(abs, sha256, &mut buf)?;
-    let refs = match rel.ext_lower() {
-        Some(ext) if extract_refs && crate::refs::is_ref_bearing_ext(&ext) => {
-            let bytes = crate::refs::read_for_extract(abs, rel)?;
-            Some(crate::refs::extract(rel, &bytes))
-        }
-        _ => None,
-    };
+    // One read feeds the hashers and, for a reference-bearing file, a bounded copy of its first
+    // bytes: the references are parsed from the very bytes the hashes cover (WP-33 H1).
+    let keep = extract_refs
+        && rel
+            .ext_lower()
+            .is_some_and(|e| crate::refs::is_ref_bearing_ext(&e));
+    let (blake3, sha, size, prefix) = hash_file_keep(abs, sha256, &mut buf, keep)?;
+    let refs = keep
+        .then(|| crate::refs::extract(rel, crate::refs::extract_bytes_from_prefix(rel, &prefix)));
     let after = fs::metadata(abs)?;
     if before.len() != after.len() || mtime_ns(&before) != mtime_ns(&after) || size != after.len() {
         return Err(io::Error::other("file changed while it was being read"));
@@ -482,6 +680,7 @@ pub fn hash_path(
         mtime_ns: mtime_ns(&before),
         blake3,
         sha256: sha,
+        file_id: file_id(&before),
         refs,
     })
 }

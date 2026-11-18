@@ -38,14 +38,20 @@ fn manifest_err(file: &str, msg: String) -> CoreError {
 }
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>, CatalogError> {
-    let len = std::fs::metadata(path)?.len();
+    let named = |e: std::io::Error| {
+        CatalogError::Io(std::io::Error::new(
+            e.kind(),
+            format!("report {}: {e}", path.display()),
+        ))
+    };
+    let len = std::fs::metadata(path).map_err(named)?.len();
     if len > MAX_REPORT_BYTES {
         return Err(CatalogError::Invalid(format!(
             "{} is larger than {MAX_REPORT_BYTES} bytes: not a report",
             path.display()
         )));
     }
-    Ok(std::fs::read(path)?)
+    std::fs::read(path).map_err(named)
 }
 
 /// Left-aligned label, right-aligned number rows.

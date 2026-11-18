@@ -163,6 +163,28 @@ pub(crate) fn refuse_catalog_in_roots(
     Ok(())
 }
 
+/// Machine-local derived data (staging, hash cache, `projects.toml`, the index and its cache) never
+/// lives inside the catalog, which is a git repository others may clone (I2, WP-33 L1). `local` is
+/// (what, path) pairs; the paths need not exist yet.
+pub(crate) fn refuse_local_in_catalog(
+    catalog: &Path,
+    local: &[(&str, PathBuf)],
+) -> Result<(), CatalogError> {
+    let cat = canonical_lenient(catalog)?;
+    for (what, path) in local {
+        let p = canonical_lenient(path)?;
+        if p.starts_with(&cat) {
+            return Err(CatalogError::Denied(format!(
+                "the {what} {} would be inside the catalog {}: machine-local data never lives in \
+                 the catalog; point --index/--roots (or their environment variables) elsewhere",
+                p.display(),
+                cat.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// What the catalog already holds for a pack, for `pack add`.
 enum PackState {
     /// Nothing: a first add.
@@ -377,6 +399,84 @@ pub fn pack_add_with(
     clock: &dyn Clock,
     minter: &mut IdMinter,
 ) -> Result<PackAddResult, CatalogError> {
+    pack_add_inner(cfg, req, clock, minter, None)
+}
+
+/// `--budget-secs` / `--rescan` of `pack add --from`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AddResume {
+    pub budget: Option<std::time::Duration>,
+    pub rescan: bool,
+}
+
+/// Result of [`pack_add_resumable`].
+#[derive(Debug)]
+pub enum PackAddOutcome {
+    Added(Box<PackAddResult>),
+    /// The budget ran out: the walk and hashes so far are saved (exit 6); run the same command.
+    Incomplete(crate::update::stage::Progress),
+}
+
+/// [`pack_add_with`] whose walk and hashing run through the resumable hasher of §18.6
+/// (`update::stage::hash_folder`, outside the catalog lock): the hash cache and the saved walk are
+/// shared with `pack update --from` and `--refs-from`. When the budget runs out nothing is written
+/// to the catalog.
+pub fn pack_add_resumable(
+    cfg: &Config,
+    req: &PackAddRequest,
+    resume: AddResume,
+    clock: &dyn Clock,
+    minter: &mut IdMinter,
+) -> Result<PackAddOutcome, CatalogError> {
+    use crate::update::stage::{self, HashOutcome, HashRequest};
+    let catalog = cfg.catalog()?.to_path_buf();
+    let from = canonical_dir(&req.from, "--from")?;
+    refuse_catalog_in_roots(&catalog, Some(&from), &cfg.roots)?;
+    refuse_local_in_catalog(&catalog, &stage::local_paths(cfg))?;
+    if from.starts_with(canonical_lenient(&catalog)?) {
+        return Err(CatalogError::Denied(format!(
+            "the pack folder {} is inside the catalog",
+            from.display()
+        )));
+    }
+    let yaml_path = PackYaml::path_in(&catalog, &req.pack);
+    let mut py = if yaml_path.exists() {
+        PackYaml::load(&yaml_path).map_err(map_core)?
+    } else {
+        PackYaml::new(req.pack.clone())
+    };
+    merge_flags(&mut py, req)?;
+    let opts = py.scan_options();
+    let scope = format!("add:{}:{}", req.pack, req.version);
+    let hash_req = HashRequest {
+        dir: &from,
+        opts: &opts,
+        sha256: opts.sha256,
+        only: None,
+        deadline: resume.budget.map(|b| std::time::Instant::now() + b),
+        max_files: None,
+        rescan: resume.rescan,
+        scope: &scope,
+    };
+    match stage::hash_folder(cfg, &hash_req, clock)? {
+        HashOutcome::Incomplete(p) => Ok(PackAddOutcome::Incomplete(p)),
+        HashOutcome::Complete(scanned) => Ok(PackAddOutcome::Added(Box::new(pack_add_inner(
+            cfg,
+            req,
+            clock,
+            minter,
+            Some(scanned),
+        )?))),
+    }
+}
+
+fn pack_add_inner(
+    cfg: &Config,
+    req: &PackAddRequest,
+    clock: &dyn Clock,
+    minter: &mut IdMinter,
+    prescanned: Option<scan::ScanResult>,
+) -> Result<PackAddResult, CatalogError> {
     let catalog = cfg.catalog()?.to_path_buf();
     let from = canonical_dir(&req.from, "--from")?;
     let rules_packs = RulePacks::embedded();
@@ -389,6 +489,14 @@ pub fn pack_add_with(
     }
     // I5, before anything is created or written.
     refuse_catalog_in_roots(&catalog, Some(&from), &cfg.roots)?;
+    refuse_local_in_catalog(
+        &catalog,
+        &[
+            ("index", cfg.index.clone()),
+            ("index cache", cfg.cache.clone()),
+            ("roots file", cfg.roots.clone()),
+        ],
+    )?;
     let cat_canon = canonical_lenient(&catalog)?;
     if from.starts_with(&cat_canon) {
         return Err(CatalogError::Denied(format!(
@@ -436,7 +544,10 @@ pub fn pack_add_with(
 
     // Scan (asset files are opened read-only and links are never followed).
     let opts = py.scan_options();
-    let scanned = scan::scan(&from, &opts, clock).map_err(map_core)?;
+    let scanned = match prescanned {
+        Some(s) => s,
+        None => scan::scan(&from, &opts, clock).map_err(map_core)?,
+    };
     if !scanned.unreadable.is_empty() {
         let list: Vec<String> = scanned
             .unreadable
@@ -698,6 +809,14 @@ pub fn pack_add_listed_with(
     }
     // I5, before anything is created or written. No pack folder is involved.
     refuse_catalog_in_roots(&catalog, None, &cfg.roots)?;
+    refuse_local_in_catalog(
+        &catalog,
+        &[
+            ("index", cfg.index.clone()),
+            ("index cache", cfg.cache.clone()),
+            ("roots file", cfg.roots.clone()),
+        ],
+    )?;
     fs::create_dir_all(&catalog)?;
     cfg.ensure_dirs()?;
 
@@ -947,37 +1066,16 @@ pub fn locate_sample(manifest: &Manifest) -> Vec<usize> {
         .collect()
 }
 
-/// `pack locate <pack> DIR` (§8): verify a sample of the committed release's files by size and
-/// hash, then write the root to `roots.toml` and sync the index. Anything that does not match is
-/// `Denied` and nothing is written.
-pub fn pack_locate(
-    cfg: &Config,
+/// Check a sample of `manifest`'s files in `root` by size and hash ([`locate_sample`]); `Denied`
+/// naming what differs. Returns the sample size. Used by `pack locate` and by `--relink`.
+pub(crate) fn verify_root_sample(
     pack: &PackId,
-    dir: &Path,
-) -> Result<PackLocateResult, CatalogError> {
-    let catalog = cfg.catalog()?.to_path_buf();
-    let pack_dir = build::packs_dir(&catalog).join(pack.as_str());
-    let (release, _seq) = committed_release(&pack_dir.join(build::LEDGER_NAME))
-        .map_err(map_data)?
-        .ok_or_else(|| {
-            CatalogError::NotFound(format!(
-                "pack {pack} has no committed release in the catalog"
-            ))
-        })?;
-    let manifest = Manifest::read(&manifest_path(&pack_dir, &release)).map_err(map_data)?;
-    let root = canonical_dir(dir, "folder")?;
-    cfg.ensure_dirs()?;
-    refuse_catalog_in_roots(&catalog, Some(&root), &cfg.roots)?;
-    // Like `pack add`: a pack folder inside the catalog is refused (I5).
-    if root.starts_with(canonical_lenient(&catalog)?) {
-        return Err(CatalogError::Denied(format!(
-            "the folder {} is inside the catalog: a pack folder never lives there",
-            root.display()
-        )));
-    }
-
-    let roots = Roots::from_map([(pack.clone(), root.clone())]);
-    let sample = locate_sample(&manifest);
+    root: &Path,
+    manifest: &Manifest,
+) -> Result<usize, CatalogError> {
+    let release = &manifest.header.version;
+    let roots = Roots::from_map([(pack.clone(), root.to_path_buf())]);
+    let sample = locate_sample(manifest);
     let mut bad: Vec<String> = Vec::new();
     for &i in &sample {
         let e = &manifest.entries[i];
@@ -1025,6 +1123,39 @@ pub fn pack_locate(
             if bad.len() > 5 { "; ..." } else { "" }
         )));
     }
+    Ok(sample.len())
+}
+
+/// `pack locate <pack> DIR` (§8): verify a sample of the committed release's files by size and
+/// hash, then write the root to `roots.toml` and sync the index. Anything that does not match is
+/// `Denied` and nothing is written.
+pub fn pack_locate(
+    cfg: &Config,
+    pack: &PackId,
+    dir: &Path,
+) -> Result<PackLocateResult, CatalogError> {
+    let catalog = cfg.catalog()?.to_path_buf();
+    let pack_dir = build::packs_dir(&catalog).join(pack.as_str());
+    let (release, _seq) = committed_release(&pack_dir.join(build::LEDGER_NAME))
+        .map_err(map_data)?
+        .ok_or_else(|| {
+            CatalogError::NotFound(format!(
+                "pack {pack} has no committed release in the catalog"
+            ))
+        })?;
+    let manifest = Manifest::read(&manifest_path(&pack_dir, &release)).map_err(map_data)?;
+    let root = canonical_dir(dir, "folder")?;
+    cfg.ensure_dirs()?;
+    refuse_catalog_in_roots(&catalog, Some(&root), &cfg.roots)?;
+    // Like `pack add`: a pack folder inside the catalog is refused (I5).
+    if root.starts_with(canonical_lenient(&catalog)?) {
+        return Err(CatalogError::Denied(format!(
+            "the folder {} is inside the catalog: a pack folder never lives there",
+            root.display()
+        )));
+    }
+
+    let sampled = verify_root_sample(pack, &root, &manifest)?;
     let shown = paths::display_path(&root);
     paths::set_root(&cfg.roots, pack, Path::new(&shown)).map_err(map_core)?;
     let opts = sync::SyncOptions {
@@ -1041,7 +1172,7 @@ pub fn pack_locate(
     Ok(PackLocateResult {
         pack: pack.to_string(),
         root: shown,
-        verified: sample.len(),
+        verified: sampled,
     })
 }
 

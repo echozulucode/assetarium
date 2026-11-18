@@ -35,19 +35,20 @@ pub struct Args {
     #[arg(long)]
     pub from_manifest: Option<PathBuf>,
     /// Listing format: assetarium, okf or hashlist
-    #[arg(long, requires = "from_manifest", default_value = "assetarium")]
-    pub format: String,
+    #[arg(long, requires = "from_manifest")]
+    pub format: Option<String>,
     /// Folder holding the same bytes (for example a later release), read for the listing's references
     #[arg(long, requires = "from_manifest")]
     pub refs_from: Option<PathBuf>,
     /// Add even when reference-bearing files have no references (grouping will differ)
     #[arg(long, requires = "from_manifest")]
     pub allow_missing_refs: bool,
-    /// Stop reading --refs-from after this many seconds; the same command continues (exit 6)
-    #[arg(long, requires = "refs_from")]
+    /// Stop walking and hashing --from (or reading --refs-from) after this many seconds; progress
+    /// is kept and the same command continues (exit 6)
+    #[arg(long)]
     pub budget_secs: Option<u64>,
-    /// Forget the saved walk of --refs-from and walk it again
-    #[arg(long, requires = "refs_from")]
+    /// Forget the saved walk and walk again
+    #[arg(long)]
     pub rescan: bool,
     /// Release version label, e.g. 1.0.0
     #[arg(long)]
@@ -82,8 +83,15 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
         ));
     };
     support::run(global, |cfg| {
+        if args.refs_from.is_some() || args.format.is_some() || args.allow_missing_refs {
+            return Err(CatalogError::Invalid(
+                "--refs-from, --format and --allow-missing-refs belong to --from-manifest"
+                    .to_owned(),
+            ));
+        }
         let pack: PackId = args.pack.parse().map_err(map_core)?;
         let version: ReleaseVersion = args.version.parse().map_err(map_core)?;
+        crate::commands::pack_update::install_progress(global);
         let req = PackAddRequest {
             pack,
             from,
@@ -95,7 +103,19 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             sha256: args.sha256,
             ignore: args.ignore,
         };
-        let r = ingest::pack_add(cfg, &req)?;
+        let clock = ingest::clock_from_env();
+        let mut minter = ingest::minter_from_env()?;
+        let resume = ingest::AddResume {
+            budget: args.budget_secs.map(Duration::from_secs),
+            rescan: args.rescan,
+        };
+        let r = match ingest::pack_add_resumable(cfg, &req, resume, clock.as_ref(), &mut minter)? {
+            ingest::PackAddOutcome::Added(r) => *r,
+            ingest::PackAddOutcome::Incomplete(p) => {
+                print_incomplete(global, &p);
+                return Ok(crate::exit::INCOMPLETE);
+            }
+        };
         if global.json {
             support::print_json(&r);
         } else {
@@ -114,9 +134,15 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
 /// `pack add <pack> --from-manifest FILE --format F --version V ...` (§18.3).
 fn run_listed(global: &Global, args: Args, listing: PathBuf) -> ExitCode {
     support::run(global, |cfg| {
+        if args.refs_from.is_none() && (args.budget_secs.is_some() || args.rescan) {
+            return Err(CatalogError::Invalid(
+                "--budget-secs and --rescan with --from-manifest need --refs-from".to_owned(),
+            ));
+        }
+        crate::commands::pack_update::install_progress(global);
         let pack: PackId = args.pack.parse().map_err(map_core)?;
         let version: ReleaseVersion = args.version.parse().map_err(map_core)?;
-        let format: ListingFormat = args.format.parse()?;
+        let format: ListingFormat = args.format.as_deref().unwrap_or("assetarium").parse()?;
         let files = stage::read_listing(&listing, format)?;
         let mut refs = RefsTable::new();
         if let Some(dir) = &args.refs_from {

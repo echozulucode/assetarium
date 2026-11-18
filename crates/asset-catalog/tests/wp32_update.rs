@@ -431,9 +431,15 @@ fn apply_refuses_the_wrong_kind_and_pack() {
     ));
     let mut req = apply_req(&staged.dir, &[]);
     req.relink = true;
-    // The fake report names a folder source, so --relink is accepted and points roots.toml at it.
+    // The report names a folder source (the real v2 folder, which --relink now verifies against
+    // the staged manifest, WP-33 L5), so --relink points roots.toml at it.
+    let shown = asset_core::paths::display_path(&v2.canonicalize().unwrap());
+    let rp = staged.dir.join(STAGED_REPORT);
+    let mut rep = UpdateReport::read(&rp).unwrap();
+    rep.source.path = shown.clone();
+    fs::write(&rp, rep.to_bytes()).unwrap();
     let r = apply::apply(&env.cfg, &req).unwrap();
-    assert_eq!(r.relinked.as_deref(), Some("/fixture/source"));
+    assert_eq!(r.relinked.as_deref(), Some(shown.as_str()));
 }
 
 #[test]
@@ -755,6 +761,24 @@ fn listing_ignores_match_the_scanner() {
 // Resumable hashing
 // ------------------------------------------------------------------------------------------
 
+fn fs_(size: u64, mtime_ns: i64) -> asset_catalog::update::stage::FileStat {
+    asset_catalog::update::stage::FileStat {
+        size,
+        mtime_ns,
+        file_id: None,
+    }
+}
+
+/// Give every file of `dir` an mtime two hours ago: a hash recorded for a file modified within 2 s
+/// of the recording is never reused (WP-33 M1), and fixtures written a moment ago are all like that.
+fn age_tree(dir: &Path) {
+    let t = std::time::SystemTime::now() - Duration::from_secs(7200);
+    for f in common::walkdir_files(dir) {
+        let h = fs::OpenOptions::new().write(true).open(&f).unwrap();
+        h.set_modified(t).unwrap();
+    }
+}
+
 fn hash_req<'a>(dir: &'a Path, opts: &'a ScanOptions, max: Option<usize>) -> HashRequest<'a> {
     HashRequest {
         dir,
@@ -764,6 +788,7 @@ fn hash_req<'a>(dir: &'a Path, opts: &'a ScanOptions, max: Option<usize>) -> Has
         deadline: None,
         max_files: max,
         rescan: false,
+        scope: "test",
     }
 }
 
@@ -789,6 +814,7 @@ fn resumable_hashing_matches_scan() {
     fs::create_dir_all(dir.join("Gamma Pack 1.0/nested/.git")).unwrap();
     fs::write(dir.join("Gamma Pack 1.0/nested/.git/HEAD"), "ref").unwrap();
     fs::write(dir.join("Gamma Pack 1.0/nested/model.obj"), "v 1 1 1\n").unwrap();
+    age_tree(&dir);
     let opts = ScanOptions {
         sha256: true,
         ignore: vec!["*.url".into()],
@@ -858,6 +884,7 @@ fn rescan_picks_up_files_added_mid_run() {
     let env = Env::new();
     let dir = env.dir("src/r2");
     common::write_fixture(&dir);
+    age_tree(&dir);
     let opts = ScanOptions::default();
     let clock = FixedClock(CLOCK.into());
     let n = scan::scan(&dir, &opts, &clock).unwrap().files.len();
@@ -888,6 +915,7 @@ fn budget_zero_walks_and_stops() {
     let env = Env::new();
     let dir = env.dir("src/b");
     common::write_fixture(&dir);
+    age_tree(&dir);
     let opts = ScanOptions::default();
     let clock = FixedClock(CLOCK.into());
     let mut req = hash_req(&dir, &opts, None);
@@ -922,6 +950,7 @@ fn hash_cache_ignores_changed_stat_and_torn_line() {
     let env = Env::new();
     let dir = env.dir("src/c");
     common::write_fixture(&dir);
+    age_tree(&dir);
     let opts = ScanOptions::default();
     let clock = FixedClock(CLOCK.into());
     let n = scan::scan(&dir, &opts, &clock).unwrap().files.len();
@@ -934,7 +963,7 @@ fn hash_cache_ignores_changed_stat_and_torn_line() {
     // A touched file (mtime) is hashed again, nothing else is.
     let touched = dir.join("License.txt");
     let f = fs::OpenOptions::new().write(true).open(&touched).unwrap();
-    f.set_modified(std::time::SystemTime::now() + Duration::from_secs(3600))
+    f.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600))
         .unwrap();
     drop(f);
     let HashOutcome::Incomplete(p) =
@@ -975,33 +1004,40 @@ fn hash_cache_ignores_changed_stat_and_torn_line() {
     let mut c = HashCache::open(&env.cfg, &dir).unwrap();
     let key: RelPath = "License.txt".parse().unwrap();
     let e = c
-        .get(&key, new.size, new.mtime_ns, false)
+        .get(&key, &fs_(new.size, new.mtime_ns), false)
         .expect("the good lines load");
     assert_eq!(e.blake3, new.blake3);
     assert!(
-        c.get(&key, new.size, old.mtime_ns, false).is_none(),
+        c.get(&key, &fs_(new.size, old.mtime_ns), false).is_none(),
         "mtime differs"
     );
     assert!(
-        c.get(&key, new.size + 1, new.mtime_ns, false).is_none(),
+        c.get(&key, &fs_(new.size + 1, new.mtime_ns), false)
+            .is_none(),
         "size differs"
     );
     assert!(
-        c.get(&key, new.size, new.mtime_ns, true).is_none(),
+        c.get(&key, &fs_(new.size, new.mtime_ns), true).is_none(),
         "no SHA-256 recorded"
     );
-    assert!(c.get(&"torn.bin".parse().unwrap(), 1, 2, false).is_none());
+    assert!(c
+        .get(&"torn.bin".parse().unwrap(), &fs_(1, 2), false)
+        .is_none());
     c.record(HashCacheEntry {
         path: "new.bin".parse().unwrap(),
         size: 4,
         mtime_ns: 5,
         blake3: BlobHash::of(b"new"),
         sha256: None,
+        file_id: None,
+        recorded_ns: 10_000_000_000,
     });
     c.flush().unwrap();
     let c2 = HashCache::open(&env.cfg, &dir).unwrap();
-    assert!(c2.get(&"new.bin".parse().unwrap(), 4, 5, false).is_some());
-    assert!(c2.get(&key, new.size, new.mtime_ns, false).is_some());
+    assert!(c2
+        .get(&"new.bin".parse().unwrap(), &fs_(4, 5), false)
+        .is_some());
+    assert!(c2.get(&key, &fs_(new.size, new.mtime_ns), false).is_some());
     // The cache never stores an absolute path.
     let all = fs::read_to_string(&file).unwrap();
     assert!(!all.contains(dir.to_str().unwrap()));
@@ -1398,16 +1434,11 @@ fn regroup_with_unchanged_rules_changes_nothing() {
     let before = env.ledger(PACK);
     let mut req = apply_req(&staged.dir, &[]);
     req.kind = ReportKind::Regroup;
-    apply::apply(&env.cfg, &req).unwrap();
+    // WP-33 D6: nothing changed, so there is nothing to apply and nothing is written.
+    let r = apply::apply(&env.cfg, &req).unwrap();
+    assert!(!r.applied);
     let after = env.ledger(PACK);
-    assert_eq!(
-        after.ledger.entries, before.ledger.entries,
-        "entries identical"
-    );
-    let (mut h0, mut h1) = (before.ledger.header.clone(), after.ledger.header.clone());
-    assert_eq!(h1.prev, Some(before.hash));
-    (h0.created, h1.created, h0.prev, h1.prev) = Default::default();
-    assert_eq!(h0, h1, "the header differs only in created and prev");
+    assert_eq!(after.hash, before.hash, "the ledger file is untouched");
 }
 
 #[test]

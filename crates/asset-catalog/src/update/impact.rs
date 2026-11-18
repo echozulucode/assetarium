@@ -174,6 +174,9 @@ pub fn add(cfg: &Config, dir: &Path) -> Result<ProjectsList, CatalogError> {
         }
     }
     let file = projects_path(cfg);
+    if let Some(catalog) = cfg.catalog.as_deref() {
+        crate::ingest::refuse_local_in_catalog(catalog, &[("projects registry", file.clone())])?;
+    }
     let mut reg = ProjectsToml::load(&file)?;
     let shown = paths::display_path(&canon);
     if !reg.projects.iter().any(|p| p.path == shown) {

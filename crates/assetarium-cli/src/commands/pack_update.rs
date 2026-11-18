@@ -76,16 +76,65 @@ pub(crate) fn parse_slugs(raw: &[String]) -> Result<Vec<SubpackId>, CatalogError
         .collect()
 }
 
-/// Print the progress of an interrupted run (exit 6): the contract's JSON, or one line.
+/// Print the progress of an interrupted run (exit 6): the contract's JSON, or one line with the
+/// same stage name. A stopped walk has no total yet (`total` 0).
 pub(crate) fn print_incomplete(global: &Global, p: &Progress) {
     if global.json {
         support::print_json(p);
+    } else if p.total == 0 {
+        println!(
+            "incomplete ({}): {} found so far; run the same command again to continue",
+            p.stage, p.done
+        );
     } else {
         println!(
             "incomplete ({}): {} of {} done; run the same command again to continue",
             p.stage, p.done, p.total
         );
     }
+}
+
+/// In text mode, print the progress of a long hashing run to stderr at most once every 5 s
+/// (never with `--json`, which keeps stderr quiet).
+pub(crate) fn install_progress(global: &Global) {
+    if global.json {
+        return;
+    }
+    let last = std::sync::Mutex::new(Instant::now());
+    stage::set_progress_hook(Some(Box::new(move |p: &Progress| {
+        let Ok(mut l) = last.lock() else { return };
+        if l.elapsed() >= Duration::from_secs(5) {
+            *l = Instant::now();
+            if p.total == 0 {
+                eprintln!("{}: {} found so far", p.stage, p.done);
+            } else {
+                eprintln!("{}: {} of {}", p.stage, p.done, p.total);
+            }
+        }
+    })));
+}
+
+/// `assetarium-cli pack <cmd> <pack> --apply <report>`, with `--accept-tombstones <slug>…` when
+/// the report holds a blocking tombstone gate.
+pub(crate) fn apply_hint(cmd: &str, staged: &stage::Staged) -> String {
+    let mut slugs: Vec<&str> = staged
+        .report
+        .attention
+        .iter()
+        .filter(|a| a.blocking)
+        .filter_map(|a| a.subpack.as_deref())
+        .collect();
+    slugs.dedup();
+    let mut h = format!(
+        "assetarium-cli pack {cmd} {} --apply {}",
+        staged.report.pack,
+        staged.dir.join(stage::STAGED_REPORT).display()
+    );
+    if !slugs.is_empty() {
+        h.push_str(" --accept-tombstones ");
+        h.push_str(&slugs.join(" "));
+    }
+    h
 }
 
 pub fn run(global: &Global, args: Args) -> ExitCode {
@@ -128,10 +177,17 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             if global.json {
                 support::print_json(&r);
             } else {
-                println!(
-                    "applied {} release {} (seq {}); ledger {}",
-                    r.pack, r.release, r.seq, r.ledger
-                );
+                if r.applied {
+                    println!(
+                        "applied {} release {} (seq {}); ledger {}",
+                        r.pack, r.release, r.seq, r.ledger
+                    );
+                } else {
+                    println!(
+                        "nothing to apply: {} release {} is already committed unchanged",
+                        r.pack, r.release
+                    );
+                }
                 for w in &r.warnings {
                     eprintln!("warning: {w}");
                 }
@@ -143,6 +199,7 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             .ok_or_else(|| CatalogError::Invalid("--version is required".to_owned()))?
             .parse()
             .map_err(map_core)?;
+        install_progress(global);
         let clock = clock_from_env();
         let mut minter = minter_from_env()?;
         let budget = budget_secs.map(Duration::from_secs);
@@ -201,11 +258,7 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
                 } else {
                     print!("{}", staged.report.render_text());
                     println!("staged in {}", staged.dir.display());
-                    println!(
-                        "apply with: assetarium-cli pack update {} --apply {}",
-                        staged.report.pack,
-                        staged.dir.join(stage::STAGED_REPORT).display()
-                    );
+                    println!("apply with: {}", apply_hint("update", &staged));
                 }
                 Ok(exit::OK)
             }

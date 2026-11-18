@@ -22,12 +22,14 @@ use asset_core::ledger::guard;
 use asset_core::ledger::reconcile::tombstone_tally;
 use asset_core::ledger::write::{commit_release, manifest_path};
 use asset_core::ledger::Ledger;
+use asset_core::ledger::LedgerStatus;
 use asset_core::lock::{hash_file, CatalogLock};
 use asset_core::manifest::ManifestHeader;
 use asset_core::pack::PackYaml;
 use asset_core::paths::{self, Roots};
 use asset_core::rules::RulePacks;
-use asset_core::types::{AssetId, BlobHash, PackId, ReleaseVersion, SubpackId};
+use asset_core::types::{AssetId, BlobHash, ContentHash, PackId, ReleaseVersion, SubpackId};
+use asset_core::RelPath;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
@@ -108,21 +110,25 @@ pub fn apply(cfg: &Config, req: &ApplyRequest) -> Result<ApplyResult, CatalogErr
     // Everything below happens under the catalog lock (§4.0, I9).
     let lock = CatalogLock::acquire_default(&catalog).map_err(keep_guard)?;
 
+    // The staged files are read once; the digests, the checks and the commit all use these
+    // bytes, so a file changed after the digest cannot be committed (WP-33 M2).
+    let manifest_bytes = read_staged(&staging.join(STAGED_MANIFEST), "staged manifest")?;
+    let ledger_bytes = read_staged(&staging.join(STAGED_LEDGER), "staged ledger")?;
+
     // 1. Every input digest, as the catalog and the staging folder are now.
-    let now = current_inputs(cfg, &req.pack, &from, &staging)?;
+    let now = current_inputs_for(cfg, &req.pack, &from, &manifest_bytes, &ledger_bytes)?;
     if let Some(input) = first_stale(&report.inputs, &now) {
         return Err(guard_err(GuardError::StaleReport { input }));
     }
 
     // 2. The staged files, parsed. The ledger is written back through `Ledger::to_bytes`, so it
     //    must be in that canonical form (staging writes it that way).
-    let manifest_bytes = fs::read(staging.join(STAGED_MANIFEST))?;
-    let ledger_bytes = fs::read(staging.join(STAGED_LEDGER))?;
     let ledger_text = std::str::from_utf8(&ledger_bytes)
-        .map_err(|e| CatalogError::Invalid(format!("staged ledger is not UTF-8: {e}")))?;
+        .map_err(|e| data_err(STAGED_LEDGER, format!("staged ledger is not UTF-8: {e}")))?;
     let staged = Ledger::parse(ledger_text, STAGED_LEDGER).map_err(map_data)?;
     if staged.to_bytes() != ledger_bytes {
-        return Err(CatalogError::Invalid(
+        return Err(data_err(
+            STAGED_LEDGER,
             "the staged ledger is not in canonical form; stage the update again".to_owned(),
         ));
     }
@@ -133,7 +139,8 @@ pub fn apply(cfg: &Config, req: &ApplyRequest) -> Result<ApplyResult, CatalogErr
         || manifest_head.version != staged.header.release
         || manifest_head.seq != u64::from(staged.header.seq)
     {
-        return Err(CatalogError::Invalid(
+        return Err(data_err(
+            STAGED_MANIFEST,
             "the staged manifest, ledger and report name different releases".to_owned(),
         ));
     }
@@ -142,6 +149,31 @@ pub fn apply(cfg: &Config, req: &ApplyRequest) -> Result<ApplyResult, CatalogErr
         .ok_or_else(|| {
             CatalogError::NotFound(format!("pack {} is not in this catalog", req.pack))
         })?;
+
+    // Nothing to apply: the staged release is the committed one (a regroup that changes no ledger
+    // line), its manifest is byte-identical and the ledger body (every line after the header) is
+    // equal. Nothing is written, not even the ledger header.
+    if staged.header.release == prev.ledger.header.release
+        && staged.header.seq == prev.ledger.header.seq
+        && staged.entries == prev.ledger.entries
+        && fs::read(manifest_path(&pack_dir, &prev.ledger.header.release))
+            .ok()
+            .as_deref()
+            == Some(manifest_bytes.as_slice())
+    {
+        return Ok(ApplyResult {
+            applied: false,
+            ledger: prev.hash.to_string(),
+            pack: req.pack.to_string(),
+            kind: report.kind,
+            release: report.to,
+            seq: report.seq,
+            relinked: None,
+            warnings: vec![
+                "nothing to apply: the staged release equals the committed one".to_owned(),
+            ],
+        });
+    }
 
     // 3. The tombstone gate, recomputed from the ledgers (the report's text is never trusted).
     let tally = tombstone_tally(&prev.ledger, &staged);
@@ -188,6 +220,10 @@ pub fn apply(cfg: &Config, req: &ApplyRequest) -> Result<ApplyResult, CatalogErr
     guard::check_minted_ids(&minted, &other_refs).map_err(keep_guard)?;
     guard::check_handles(&staged, &other_refs).map_err(keep_guard)?;
 
+    // The staged ledger must describe the staged manifest: every active representation and
+    // companion file is in it with the same hash (WP-33 M2).
+    check_ledger_against_manifest(&staged, &manifest_bytes)?;
+
     // 5. Commit: the staged manifest bytes, then the ledger (the commit point).
     commit_release(&pack_dir, &manifest_bytes, Some(&prev), &staged, &lock).map_err(keep_guard)?;
     drop(lock);
@@ -197,14 +233,56 @@ pub fn apply(cfg: &Config, req: &ApplyRequest) -> Result<ApplyResult, CatalogErr
     let mut warnings = Vec::new();
     let mut relinked = None;
     if req.relink {
+        // The report is a machine-local file anyone with write access to the staging folder could
+        // have edited: check the folder like `pack locate` does before it becomes the root (L5).
         let shown = report.source.path.clone();
-        match paths::set_root(&cfg.roots, &req.pack, Path::new(&shown)) {
+        let verified = (|| -> Result<(), CatalogError> {
+            let root = crate::ingest::canonical_dir(Path::new(&shown), "--relink folder")?;
+            let manifest = asset_core::manifest::Manifest::parse(
+                std::str::from_utf8(&manifest_bytes).map_err(|e| {
+                    data_err(
+                        STAGED_MANIFEST,
+                        format!("staged manifest is not UTF-8: {e}"),
+                    )
+                })?,
+                STAGED_MANIFEST,
+            )
+            .map_err(map_data)?;
+            crate::ingest::refuse_catalog_in_roots(&catalog, Some(&root), &cfg.roots)?;
+            crate::ingest::verify_root_sample(&req.pack, &root, &manifest).map(|_| ())
+        })();
+        let set = verified.and_then(|()| {
+            paths::set_root(&cfg.roots, &req.pack, Path::new(&shown)).map_err(map_core)
+        });
+        match set {
             Ok(()) => relinked = Some(shown),
             Err(e) => warnings.push(format!(
                 "root_not_recorded: the release is committed but roots.toml could not be updated \
                  ({e}); run `pack locate {} DIR`",
                 req.pack
             )),
+        }
+    }
+    // D7: without --relink, tell when the machine's root for this pack no longer matches the
+    // release just committed (the same sample `pack locate` checks).
+    if relinked.is_none() {
+        if let Ok(roots) = Roots::load(&cfg.roots) {
+            if let Some(root) = roots.configured(&req.pack) {
+                let checked = std::str::from_utf8(&manifest_bytes)
+                    .ok()
+                    .and_then(|t| asset_core::manifest::Manifest::parse(t, STAGED_MANIFEST).ok())
+                    .map(|m| crate::ingest::verify_root_sample(&req.pack, root, &m));
+                if let Some(Err(e)) = checked {
+                    warnings.push(format!(
+                        "root_mismatch: the folder recorded for pack {} ({}) does not match the \
+                         release just committed ({e}); run `pack locate {} DIR` or apply with \
+                         --relink",
+                        req.pack,
+                        root.display(),
+                        req.pack
+                    ));
+                }
+            }
         }
     }
     let opts = sync::SyncOptions {
@@ -244,18 +322,113 @@ pub fn apply(cfg: &Config, req: &ApplyRequest) -> Result<ApplyResult, CatalogErr
 fn manifest_header_of(bytes: &[u8]) -> Result<ManifestHeader, CatalogError> {
     let first = bytes.split(|b| *b == b'\n').next().unwrap_or(&[]);
     serde_json::from_slice(first).map_err(|e| {
-        CatalogError::Invalid(format!("the staged manifest has no readable header: {e}"))
+        data_err(
+            STAGED_MANIFEST,
+            format!("the staged manifest has no readable header: {e}"),
+        )
     })
+}
+
+/// A staged file that is unreadable or inconsistent: a data error (exit 1), not a usage error.
+fn data_err(file: &str, msg: impl Into<String>) -> CatalogError {
+    CatalogError::Core(asset_core::CoreError::Manifest {
+        file: file.to_owned(),
+        line: 1,
+        msg: msg.into(),
+    })
+}
+
+fn read_staged(path: &Path, what: &str) -> Result<Vec<u8>, CatalogError> {
+    match fs::read(path) {
+        Ok(b) => Ok(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(CatalogError::NotFound(format!(
+            "{what} not found: {}",
+            path.display()
+        ))),
+        Err(e) => Err(CatalogError::Io(std::io::Error::new(
+            e.kind(),
+            format!("{what} {}: {e}", path.display()),
+        ))),
+    }
+}
+
+/// Every active ledger line's representation and companion files (`p`, `h`) are in the staged
+/// manifest with that hash (compared in the algorithm of the ledger's `h`). Else `Invalid`.
+fn check_ledger_against_manifest(
+    ledger: &Ledger,
+    manifest_bytes: &[u8],
+) -> Result<(), CatalogError> {
+    let text = std::str::from_utf8(manifest_bytes).map_err(|e| {
+        data_err(
+            STAGED_MANIFEST,
+            format!("staged manifest is not UTF-8: {e}"),
+        )
+    })?;
+    let manifest =
+        asset_core::manifest::Manifest::parse(text, STAGED_MANIFEST).map_err(map_data)?;
+    let bad = |what: &str, id: &AssetId, p: &str, why: &str| {
+        data_err(
+            STAGED_MANIFEST,
+            format!(
+                "the staged ledger does not match the staged manifest: {what} {p} of {id} {why}; \
+             stage the update again"
+            ),
+        )
+    };
+    let check = |id: &AssetId, what: &str, p: &str, h: &ContentHash| -> Result<(), CatalogError> {
+        let Ok(rel) = p.parse::<RelPath>() else {
+            return Err(bad(what, id, p, "is not a valid path"));
+        };
+        let Some(e) = manifest.get(&rel) else {
+            return Err(bad(what, id, p, "is not in the manifest"));
+        };
+        let same = match h {
+            ContentHash::B3(b) => e.blake3.as_ref() == Some(b),
+            ContentHash::Sha256(s) => e.sha256.as_ref() == Some(s),
+        };
+        if same {
+            Ok(())
+        } else {
+            Err(bad(what, id, p, "has another hash in the manifest"))
+        }
+    };
+    for e in &ledger.entries {
+        if e.status != LedgerStatus::Active {
+            continue;
+        }
+        for f in e.reps.values() {
+            check(&e.id, "representation", &f.p, &f.h)?;
+        }
+        for c in e.companions.values().flatten() {
+            check(&e.id, "companion", &c.p, &c.h)?;
+        }
+    }
+    Ok(())
 }
 
 /// The input digests as the catalog and staging folder are now (§18.7). Used by staging to fill
 /// the report and by apply to compare. `from` is the committed release the report starts from
-/// (the release itself for a regroup); `staging` holds `manifest.ndjson` and `ledger.ndjson`.
+/// (the release itself for a regroup); `staging` holds `manifest.ndjson` and `ledger.ndjson`,
+/// each read once here.
 pub fn current_inputs(
     cfg: &Config,
     pack: &PackId,
     from: &ReleaseVersion,
     staging: &Path,
+) -> Result<ReportInputs, CatalogError> {
+    let manifest = read_staged(&staging.join(STAGED_MANIFEST), "staged manifest")?;
+    let ledger = read_staged(&staging.join(STAGED_LEDGER), "staged ledger")?;
+    current_inputs_for(cfg, pack, from, &manifest, &ledger)
+}
+
+/// [`current_inputs`] with the staged manifest and ledger bytes already in memory: the two
+/// digests are of exactly these bytes (WP-33 M2).
+pub fn current_inputs_for(
+    cfg: &Config,
+    pack: &PackId,
+    from: &ReleaseVersion,
+    staged_manifest: &[u8],
+    staged_ledger: &[u8],
 ) -> Result<ReportInputs, CatalogError> {
     let catalog = cfg.catalog()?.to_path_buf();
     let pack_dir = packs_dir(&catalog).join(pack.as_str());
@@ -277,8 +450,8 @@ pub fn current_inputs(
     Ok(ReportInputs {
         prev_ledger: b3(&pack_dir.join(LEDGER_NAME), "ledger")?,
         prev_manifest: b3(&manifest_path(&pack_dir, from), "committed manifest")?,
-        manifest: b3(&staging.join(STAGED_MANIFEST), "staged manifest")?,
-        ledger: b3(&staging.join(STAGED_LEDGER), "staged ledger")?,
+        manifest: BlobHash::of(staged_manifest).to_string(),
+        ledger: BlobHash::of(staged_ledger).to_string(),
         rules: rules.digest().to_string(),
         pack_yaml: b3(&yaml_path, "pack.yaml")?,
         taxonomy,

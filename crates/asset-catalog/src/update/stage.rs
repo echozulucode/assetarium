@@ -25,7 +25,7 @@ use asset_core::index::schema;
 use asset_core::ledger::reconcile::{
     reconcile, AssetStatus, HashAlgo, ReconcileInput, ReconcileOutput, SubpackTally,
 };
-use asset_core::ledger::write::{manifest_path, LedgerSnapshot};
+use asset_core::ledger::write::{manifest_path, pending_manifests_lenient, LedgerSnapshot};
 use asset_core::ledger::Ledger;
 use asset_core::lock::{atomic_write, hash_file};
 use asset_core::manifest::{kind_key, Manifest, ManifestEntry, ManifestHeader, MANIFEST_FORMAT};
@@ -45,10 +45,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 use crate::ingest::{
-    canonical_dir, canonical_lenient, issued_in_catalog, refuse_catalog_in_roots, WARN_CAP,
+    canonical_dir, canonical_lenient, issued_in_catalog, refuse_catalog_in_roots,
+    refuse_local_in_catalog, WARN_CAP,
 };
 use crate::reader::{map_core, map_data};
-use crate::update::apply::current_inputs;
+use crate::update::apply::current_inputs_for;
 use crate::update::impact::{self, ProjectsToml};
 use crate::update::report::{
     guard, keep_guard, AttentionCode, AttentionItem, FileTally, ReportKind, ReportSource,
@@ -72,7 +73,9 @@ pub const HASHCACHE_FLUSH_EVERY: usize = 256;
 const MAX_LISTING_LINES: usize = 2_000_000;
 const MAX_LISTING_LINE: usize = 64 * 1024;
 /// `$walk` value of the saved walk file.
-const WALK_FORMAT: u32 = 1;
+const WALK_FORMAT: u32 = 2;
+/// A saved walk older than this is discarded (WP-33 H1): the folder may have changed arbitrarily.
+const WALK_MAX_AGE_SECS: i64 = 24 * 3600;
 /// Largest header line read from a committed manifest.
 const MAX_HEADER_LINE: u64 = 16 * 1024 * 1024;
 
@@ -98,6 +101,16 @@ pub fn staging_dir(cfg: &Config, pack: &PackId, version: &ReleaseVersion) -> Pat
 /// `<index dir>/hashcache`.
 pub fn hashcache_dir(cfg: &Config) -> PathBuf {
     index_dir(cfg).join(HASHCACHE_DIR)
+}
+
+/// The machine-local locations a staging run writes, for the check that none is in the catalog.
+pub(crate) fn local_paths(cfg: &Config) -> Vec<(&'static str, PathBuf)> {
+    vec![
+        ("staging folder", staging_root(cfg)),
+        ("hash cache folder", hashcache_dir(cfg)),
+        ("projects registry", impact::projects_path(cfg)),
+        ("index cache", cfg.cache.clone()),
+    ]
 }
 
 /// First 16 hex of BLAKE3 of the folder's display path (the hash cache file stem, §18.6).
@@ -330,6 +343,9 @@ pub struct ListingSkips {
     pub unindexable: Vec<Skipped>,
     /// Paths whose `key()` equals an earlier path's (counted as the scanner does).
     pub key_collision: usize,
+    /// Folders that hold a `.git` entry (other than the root): the scanner skips such a folder
+    /// whole, so the listing's files below it are skipped too (WP-33 L4). Sorted, unique.
+    pub nested_repos: Vec<String>,
 }
 
 /// The scanner's ignore rules (§4.2) applied to listing paths: built-ins plus `pack.yaml` globs.
@@ -382,23 +398,41 @@ pub fn manifest_from_listing(
     let ignore = ListingIgnore::new(&pack_yaml.ignore)?;
     let mut skips = ListingSkips::default();
     let mut kept: Vec<(RelPath, &ListedFile)> = Vec::with_capacity(files.len());
+    let mut parsed: Vec<(RelPath, &ListedFile)> = Vec::with_capacity(files.len());
     for f in files {
-        let rel = match RelPath::parse(&f.path) {
-            Ok(r) => r,
-            Err(e) => {
-                skips.unindexable.push(Skipped {
-                    path: f.path.clone(),
-                    reason: e.to_string(),
-                });
+        match RelPath::parse(&f.path) {
+            Ok(r) => parsed.push((r, f)),
+            Err(e) => skips.unindexable.push(Skipped {
+                path: f.path.clone(),
+                reason: e.to_string(),
+            }),
+        }
+    }
+    // A folder below the root with a `.git` entry (file or folder) is a nested repository.
+    let mut nested: BTreeSet<String> = BTreeSet::new();
+    for (rel, _) in &parsed {
+        let segs: Vec<&str> = rel.as_str().split('/').collect();
+        for i in 1..segs.len() {
+            if segs[i] == ".git" {
+                nested.insert(segs[..i].join("/"));
+            }
+        }
+    }
+    for (rel, f) in parsed {
+        if !nested.is_empty() {
+            let s = rel.as_str();
+            let under = s.match_indices('/').any(|(i, _)| nested.contains(&s[..i]));
+            if under {
                 continue;
             }
-        };
+        }
         if ignore.is_ignored(&rel) {
             skips.ignored += 1;
             continue;
         }
         kept.push((rel, f));
     }
+    skips.nested_repos = nested.into_iter().collect();
     kept.sort_by(|a, b| a.0.as_str().as_bytes().cmp(b.0.as_str().as_bytes()));
     if let Some(w) = kept.windows(2).find(|w| w[0].0 == w[1].0) {
         return Err(CatalogError::Invalid(format!(
@@ -441,6 +475,15 @@ pub fn manifest_from_listing(
             sha256: f.sha256.filter(|_| all_sha),
         })
         .collect();
+    // Sizes come from an untrusted listing: a hostile sum must not wrap (WP-33 L4).
+    let total_bytes = entries
+        .iter()
+        .try_fold(0u64, |acc, e| acc.checked_add(e.size))
+        .ok_or_else(|| {
+            CatalogError::Invalid(
+                "the listing's file sizes add up to more than 2^64 bytes".to_owned(),
+            )
+        })?;
     let header = ManifestHeader {
         format: MANIFEST_FORMAT,
         pack: pack.clone(),
@@ -448,7 +491,7 @@ pub fn manifest_from_listing(
         seq,
         hashes,
         files: entries.len() as u64,
-        bytes: entries.iter().map(|e| e.size).sum(),
+        bytes: total_bytes,
         ignored: skips.ignored as u64,
         source: "import".to_owned(),
         created: String::new(),
@@ -535,20 +578,24 @@ impl RefsTable {
 /// reference-bearing entries that carry a BLAKE3.
 pub fn refs_from_cache(cfg: &Config, entries: &[ManifestEntry]) -> Result<RefsTable, CatalogError> {
     let mut t = RefsTable::new();
-    let wanted: Vec<(BlobHash, Option<Sha256Hash>)> = entries
+    let wanted: Vec<(BlobHash, Option<Sha256Hash>, &RelPath)> = entries
         .iter()
         .filter(|e| is_ref_bearing(&e.path))
-        .filter_map(|e| e.blake3.map(|b| (b, e.sha256)))
+        .filter_map(|e| e.blake3.map(|b| (b, e.sha256, &e.path)))
         .collect();
     if wanted.is_empty() || !cfg.cache.exists() {
         return Ok(t);
     }
     let conn = schema::open_cache(&cfg.cache).map_err(map_data)?;
-    for (b3, sha) in wanted {
+    for (b3, sha, path) in wanted {
         if t.by_b3.contains_key(&b3) {
             continue;
         }
-        if let Some(r) = schema::get_refs(&conn, &b3).map_err(map_data)? {
+        // Only a result extracted under this file's own extension class counts (WP-33 L3).
+        if let Some(r) = schema::get_refs(&conn, &b3)
+            .map_err(map_data)?
+            .filter(|r| r.is_for(path))
+        {
             t.insert(Some(b3), sha, r);
         }
     }
@@ -571,10 +618,15 @@ pub(crate) fn store_refs_in_cache(
     entries: &[ManifestEntry],
     refs: &RefsTable,
 ) -> Result<(), CatalogError> {
-    let todo: Vec<(BlobHash, &RefsResult)> = entries
+    // Each result is stored under the extension class of the file it belongs to (WP-33 L3).
+    let todo: Vec<(BlobHash, RefsResult)> = entries
         .iter()
         .filter(|e| is_ref_bearing(&e.path))
-        .filter_map(|e| Some((e.blake3?, refs.get_entry(e)?)))
+        .filter_map(|e| {
+            let mut r = refs.get_entry(e)?.clone();
+            r.class = refs::class_of(&e.path).map(str::to_owned);
+            Some((e.blake3?, r))
+        })
         .collect();
     if todo.is_empty() {
         return Ok(());
@@ -588,7 +640,7 @@ pub(crate) fn store_refs_in_cache(
     let mut seen = HashSet::new();
     for (b3, r) in todo {
         if seen.insert(b3) {
-            schema::put_refs(&conn, &b3, r).map_err(map_data)?;
+            schema::put_refs(&conn, &b3, &r).map_err(map_data)?;
         }
     }
     conn.execute_batch("COMMIT")
@@ -614,6 +666,20 @@ pub struct HashCacheEntry {
     /// Ledger form (`sha256:` + hex) in this machine-local file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<Sha256Hash>,
+    /// File ID (inode) at the time of hashing, where the platform gives one (WP-33 M1).
+    #[serde(rename = "i", default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<u64>,
+    /// When this line was recorded, ns since the epoch; 0 = unknown, never reused (WP-33 M1).
+    #[serde(rename = "w", default)]
+    pub recorded_ns: i64,
+}
+
+/// What one stat of a file says; the key of a hash-cache lookup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileStat {
+    pub size: u64,
+    pub mtime_ns: i64,
+    pub file_id: Option<u64>,
 }
 
 /// Append-only per-folder hash cache: `<hashcache>/<id>.ndjson`, `id` = the first 16 hex of
@@ -682,17 +748,19 @@ impl HashCache {
         }
         Ok(c)
     }
-    /// A remembered hash valid for this stat: same size and mtime, and SHA-256 present if needed.
-    pub fn get(
-        &self,
-        path: &RelPath,
-        size: u64,
-        mtime_ns: i64,
-        need_sha256: bool,
-    ) -> Option<&HashCacheEntry> {
+    /// A remembered hash valid for this stat: same size and mtime, the same file ID when both
+    /// sides have one, SHA-256 present if needed, and not racily clean (WP-33 M1): a line with
+    /// mtime 0, or an mtime within 2 s of the moment the line was written, is never reused,
+    /// because a rewrite in the same clock tick would keep size and mtime.
+    pub fn get(&self, path: &RelPath, st: &FileStat, need_sha256: bool) -> Option<&HashCacheEntry> {
         self.entries
             .get(path)
-            .filter(|e| e.size == size && e.mtime_ns == mtime_ns)
+            .filter(|e| e.size == st.size && e.mtime_ns == st.mtime_ns)
+            .filter(|e| match (e.file_id, st.file_id) {
+                (Some(a), Some(b)) => a == b,
+                _ => true,
+            })
+            .filter(|e| !scan::racily_clean(e.mtime_ns, e.recorded_ns))
             .filter(|e| !need_sha256 || e.sha256.is_some())
     }
     /// Remember a hash (buffered; written by [`HashCache::flush`]).
@@ -759,6 +827,26 @@ impl Progress {
     }
 }
 
+type ProgressHook = Box<dyn Fn(&Progress) + Send + Sync>;
+static PROGRESS_HOOK: std::sync::Mutex<Option<ProgressHook>> = std::sync::Mutex::new(None);
+
+/// Install a function called with the progress of a long hashing run (after the walk is stopped
+/// and after every flushed chunk of files); the CLI prints it to stderr in text mode. The hook
+/// does its own throttling.
+pub fn set_progress_hook(hook: Option<ProgressHook>) {
+    if let Ok(mut g) = PROGRESS_HOOK.lock() {
+        *g = hook;
+    }
+}
+
+fn report_progress(p: &Progress) {
+    if let Ok(g) = PROGRESS_HOOK.lock() {
+        if let Some(h) = g.as_ref() {
+            h(p);
+        }
+    }
+}
+
 /// What to hash in one folder.
 pub struct HashRequest<'a> {
     pub dir: &'a Path,
@@ -774,6 +862,9 @@ pub struct HashRequest<'a> {
     pub max_files: Option<usize>,
     /// Forget the saved walk of this folder and walk again.
     pub rescan: bool,
+    /// What the run is for (`update:<pack>:<version>`, `refs-from`, ...). A saved walk made for
+    /// another scope, or another source folder, is discarded (WP-33 H1).
+    pub scope: &'a str,
 }
 
 /// Result of [`hash_folder`].
@@ -794,6 +885,16 @@ struct SkippedDto {
 struct WalkHeader {
     #[serde(rename = "$walk")]
     format: u32,
+    /// Pack and version (or the borrowing command) the walk was made for.
+    scope: String,
+    /// The folder's display path (machine-local file, like the hash cache's name).
+    source: String,
+    /// Unix seconds.
+    created: i64,
+    /// Set when the walk itself was stopped by `--budget-secs`: the components of the next entry
+    /// to handle. The lines are then what was found so far, and a resumed run continues the walk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cursor: Option<Vec<String>>,
     ignore: Vec<String>,
     ignored: usize,
     skipped_links: Vec<String>,
@@ -827,9 +928,24 @@ fn dto_skipped(s: Vec<SkippedDto>) -> Vec<Skipped> {
         .collect()
 }
 
-fn save_walk(file: &Path, w: &WalkResult, ignore: &[String]) -> Result<(), CatalogError> {
+fn unix_secs() -> i64 {
+    scan::now_ns() / 1_000_000_000
+}
+
+fn save_walk(
+    file: &Path,
+    w: &WalkResult,
+    ignore: &[String],
+    scope: &str,
+    root: &Path,
+    cursor: Option<&[String]>,
+) -> Result<(), CatalogError> {
     let header = WalkHeader {
         format: WALK_FORMAT,
+        scope: scope.to_owned(),
+        source: paths::display_path(root),
+        created: unix_secs(),
+        cursor: cursor.map(<[String]>::to_vec),
         ignore: ignore.to_vec(),
         ignored: w.ignored,
         skipped_links: w.skipped_links.clone(),
@@ -858,12 +974,24 @@ fn save_walk(file: &Path, w: &WalkResult, ignore: &[String]) -> Result<(), Catal
     atomic_write(file, text.as_bytes()).map_err(map_data)
 }
 
-/// The saved walk, if it exists, is whole, and was made with the same ignore globs.
-fn load_walk(file: &Path, root: &Path, ignore: &[String]) -> Option<WalkResult> {
+/// The saved walk, if it exists, is whole, was made with the same ignore globs, for the same
+/// scope and source folder, and is not older than [`WALK_MAX_AGE_SECS`].
+fn load_walk(
+    file: &Path,
+    root: &Path,
+    ignore: &[String],
+    scope: &str,
+) -> Option<(WalkResult, Option<Vec<String>>)> {
     let text = fs::read_to_string(file).ok()?;
     let mut lines = text.lines();
     let header: WalkHeader = serde_json::from_str(lines.next()?).ok()?;
-    if header.format != WALK_FORMAT || header.ignore != ignore {
+    let age = unix_secs() - header.created;
+    if header.format != WALK_FORMAT
+        || header.ignore != ignore
+        || header.scope != scope
+        || header.source != paths::display_path(root)
+        || !(0..=WALK_MAX_AGE_SECS).contains(&age)
+    {
         return None;
     }
     let mut entries = Vec::new();
@@ -876,30 +1004,30 @@ fn load_walk(file: &Path, root: &Path, ignore: &[String]) -> Option<WalkResult> 
             mtime_ns: w.m,
         });
     }
-    Some(WalkResult {
-        entries,
-        ignored: header.ignored,
-        skipped_links: header.skipped_links,
-        nested_repos: header.nested_repos,
-        unindexable: dto_skipped(header.unindexable),
-        unreadable: dto_skipped(header.unreadable),
-    })
-}
-
-enum Work {
-    Hash,
-    RefsOnly,
-}
-
-enum Done {
-    Hashed(scan::HashedPath),
-    Refs(RefsResult),
+    Some((
+        WalkResult {
+            entries,
+            ignored: header.ignored,
+            skipped_links: header.skipped_links,
+            nested_repos: header.nested_repos,
+            unindexable: dto_skipped(header.unindexable),
+            unreadable: dto_skipped(header.unreadable),
+        },
+        header.cursor,
+    ))
 }
 
 /// Walk (or reuse the saved walk `<hashcache>/<id>.walk.ndjson`), then hash every selected file
 /// the cache does not know (`scan::hash_path`, in parallel), recording each in the hash cache and
-/// the references of reference-bearing files in `cache.sqlite3`. The saved walk is deleted when a
-/// run completes. Read errors are `unreadable` in the result, as in `scan`.
+/// the references of reference-bearing files in `cache.sqlite3`. Read errors are `unreadable` in
+/// the result, as in `scan`.
+///
+/// A reused walk is only a list of paths: every entry is stat'ed again before the cache is
+/// consulted and the cache is keyed on that current stat (size, mtime, file ID, never racily
+/// clean), so a folder that changed between an incomplete run and its resume is re-hashed where
+/// it changed; a file that vanished is dropped. The saved walk is deleted on every exit except an
+/// incomplete run (exit 6) (WP-33 H1/M1). References are stored only under the hash computed from
+/// the same bytes they were parsed from (`scan::hash_path` reads once).
 ///
 /// Progress stages: `walk` when this run finished the walk and the deadline had already passed
 /// (nothing was hashed yet; the walk is saved), `hash` otherwise.
@@ -912,25 +1040,97 @@ pub fn hash_folder(
     cfg.ensure_dirs()?;
     let dir = hashcache_dir(cfg);
     fs::create_dir_all(&dir)?;
-    let id = hashcache_id(&canon);
-    let walk_file = dir.join(format!("{id}.walk.ndjson"));
-    if req.rescan {
+    let walk_file = dir.join(format!("{}.walk.ndjson", hashcache_id(&canon)));
+    let r = hash_folder_inner(cfg, req, clock, &canon, &walk_file);
+    if !matches!(r, Ok(HashOutcome::Incomplete(_))) {
         let _ = fs::remove_file(&walk_file);
     }
-    let mut cache = HashCache::open(cfg, &canon)?;
+    r
+}
+
+fn hash_folder_inner(
+    cfg: &Config,
+    req: &HashRequest<'_>,
+    clock: &dyn Clock,
+    canon: &Path,
+    walk_file: &Path,
+) -> Result<HashOutcome, CatalogError> {
+    if req.rescan {
+        let _ = fs::remove_file(walk_file);
+    }
+    let mut cache = HashCache::open(cfg, canon)?;
     let past_deadline = |d: Option<Instant>| d.is_some_and(|d| Instant::now() >= d);
 
     let mut walked_now = false;
-    let mut walk = match load_walk(&walk_file, &canon, &req.opts.ignore) {
-        Some(w) => w,
-        None => {
-            let w = scan::walk_tree(&canon, req.opts).map_err(map_core)?;
-            save_walk(&walk_file, &w, &req.opts.ignore)?;
-            walked_now = true;
-            w
+    let mut reused_walk = true;
+    let resume = match load_walk(walk_file, canon, &req.opts.ignore, req.scope) {
+        Some((w, None)) => Some((w, None)),
+        Some((w, Some(cursor))) => {
+            Some((w.clone(), Some(scan::WalkProgress { partial: w, cursor })))
+        }
+        None => None,
+    };
+    let mut walk = match resume {
+        Some((w, None)) => w,
+        other => {
+            let progress = other.and_then(|(_, p)| p);
+            // A resumed (stopped) walk continues; entries found by the earlier call are
+            // stat'ed again below like any reused walk.
+            reused_walk = progress.is_some();
+            match scan::walk_tree_until(canon, req.opts, req.deadline, progress)
+                .map_err(map_core)?
+            {
+                scan::WalkStep::Done(w) => {
+                    save_walk(walk_file, &w, &req.opts.ignore, req.scope, canon, None)?;
+                    walked_now = true;
+                    w
+                }
+                scan::WalkStep::Paused(p) => {
+                    save_walk(
+                        walk_file,
+                        &p.partial,
+                        &req.opts.ignore,
+                        req.scope,
+                        canon,
+                        Some(&p.cursor),
+                    )?;
+                    report_progress(&Progress::new("walk", p.partial.entries.len(), 0));
+                    return Ok(HashOutcome::Incomplete(Progress::new(
+                        "walk",
+                        p.partial.entries.len(),
+                        0,
+                    )));
+                }
+            }
         }
     };
-    let entries = std::mem::take(&mut walk.entries);
+    let walked = std::mem::take(&mut walk.entries);
+    // A reused walk is stale by nature: stat every entry again. A fresh walk just did.
+    let mut unreadable: Vec<Skipped> = Vec::new();
+    let mut entries: Vec<WalkEntry> = Vec::with_capacity(walked.len());
+    for mut e in walked {
+        if reused_walk {
+            match fs::symlink_metadata(&e.abs) {
+                Ok(md) if md.is_file() => {
+                    let (size, mtime_ns, _) = scan::stat_of(&md);
+                    e.size = size;
+                    e.mtime_ns = mtime_ns;
+                }
+                Ok(_) => continue,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(err) => {
+                    if req.only.is_none_or(|f| f(&e.path)) {
+                        unreadable.push(Skipped {
+                            path: e.path.as_str().to_owned(),
+                            reason: err.to_string(),
+                        });
+                    }
+                    continue;
+                }
+            }
+        }
+        entries.push(e);
+    }
     let selected: Vec<&WalkEntry> = entries
         .iter()
         .filter(|e| req.only.is_none_or(|f| f(&e.path)))
@@ -938,17 +1138,39 @@ pub fn hash_folder(
     let total = selected.len();
 
     let conn = schema::open_cache(&cfg.cache).map_err(map_data)?;
-    let mut todo: Vec<(usize, Work)> = Vec::new();
+    let mut todo: Vec<usize> = Vec::new();
+    // Entries whose cached hash is reused as it stands.
+    let mut reused: HashMap<RelPath, ScannedFile> = HashMap::new();
     for (i, e) in selected.iter().enumerate() {
-        match cache.get(&e.path, e.size, e.mtime_ns, req.sha256) {
+        let st = FileStat {
+            size: e.size,
+            mtime_ns: e.mtime_ns,
+            file_id: scan::file_id_of(&e.abs),
+        };
+        match cache.get(&e.path, &st, req.sha256) {
             Some(c) => {
-                if is_ref_bearing(&e.path)
-                    && !schema::has_refs(&conn, &c.blake3.to_string()).map_err(map_data)?
-                {
-                    todo.push((i, Work::RefsOnly));
+                // A reference-bearing file needs usable references of its own class under this
+                // hash; else it is hashed (and parsed) again from one read of its bytes.
+                let refs_ok = !is_ref_bearing(&e.path)
+                    || schema::get_refs(&conn, &c.blake3)
+                        .map_err(map_data)?
+                        .is_some_and(|r| r.is_for(&e.path));
+                if refs_ok {
+                    reused.insert(
+                        e.path.clone(),
+                        ScannedFile {
+                            path: c.path.clone(),
+                            size: c.size,
+                            mtime_ns: c.mtime_ns,
+                            blake3: c.blake3,
+                            sha256: c.sha256.filter(|_| req.sha256),
+                        },
+                    );
+                } else {
+                    todo.push(i);
                 }
             }
-            None => todo.push((i, Work::Hash)),
+            None => todo.push(i),
         }
     }
     let todo_full_len = todo.len();
@@ -957,10 +1179,9 @@ pub fn hash_folder(
     }
 
     let mut hashed: HashMap<RelPath, ScannedFile> = HashMap::new();
-    let mut unreadable: Vec<Skipped> = Vec::new();
     let mut attempted = 0usize;
 
-    if todo_full_len > 0 && past_deadline(req.deadline) {
+    if todo_full_len > 0 && walked_now && past_deadline(req.deadline) {
         // Nothing starts after the deadline; the walk (if made now) is saved.
         let stage = if walked_now { "walk" } else { "hash" };
         return Ok(HashOutcome::Incomplete(Progress::new(
@@ -970,27 +1191,24 @@ pub fn hash_folder(
         )));
     }
 
+    // Each call hashes at least one chunk, so a budget too small for anything still makes
+    // progress and repeated calls finish.
+    let mut first_chunk = true;
     'chunks: for chunk in todo.chunks(HASHCACHE_FLUSH_EVERY) {
-        if past_deadline(req.deadline) {
+        if !first_chunk && past_deadline(req.deadline) {
             break;
         }
-        let deadline = req.deadline;
+        let deadline = if first_chunk { None } else { req.deadline };
+        first_chunk = false;
         let sha = req.sha256;
-        let results: Vec<(usize, Option<Result<Done, String>>)> = chunk
+        let results: Vec<(usize, Option<Result<scan::HashedPath, String>>)> = chunk
             .par_iter()
-            .map(|(i, work)| {
+            .map(|i| {
                 if deadline.is_some_and(|d| Instant::now() >= d) {
                     return (*i, None);
                 }
                 let e = selected[*i];
-                let r = match work {
-                    Work::Hash => scan::hash_path(&e.abs, &e.path, sha, true)
-                        .map(Done::Hashed)
-                        .map_err(|err| err.to_string()),
-                    Work::RefsOnly => refs::read_for_extract(&e.abs, &e.path)
-                        .map(|b| Done::Refs(refs::extract(&e.path, &b)))
-                        .map_err(|err| err.to_string()),
-                };
+                let r = scan::hash_path(&e.abs, &e.path, sha, true).map_err(|err| err.to_string());
                 (*i, Some(r))
             })
             .collect();
@@ -1001,7 +1219,7 @@ pub fn hash_folder(
             let e = selected[i];
             match r {
                 None => deferred = true,
-                Some(Ok(Done::Hashed(h))) => {
+                Some(Ok(h)) => {
                     attempted += 1;
                     if let Some(r) = &h.refs {
                         schema::put_refs(&conn, &h.blake3, r).map_err(map_data)?;
@@ -1012,6 +1230,8 @@ pub fn hash_folder(
                         mtime_ns: h.mtime_ns,
                         blake3: h.blake3,
                         sha256: h.sha256,
+                        file_id: h.file_id,
+                        recorded_ns: scan::now_ns(),
                     });
                     hashed.insert(
                         e.path.clone(),
@@ -1023,12 +1243,6 @@ pub fn hash_folder(
                             sha256: h.sha256.filter(|_| req.sha256),
                         },
                     );
-                }
-                Some(Ok(Done::Refs(r))) => {
-                    attempted += 1;
-                    if let Some(c) = cache.get(&e.path, e.size, e.mtime_ns, false) {
-                        schema::put_refs(&conn, &c.blake3, &r).map_err(map_data)?;
-                    }
                 }
                 Some(Err(reason)) => {
                     attempted += 1;
@@ -1042,6 +1256,11 @@ pub fn hash_folder(
         conn.execute_batch("COMMIT")
             .map_err(|e| map_data(e.into()))?;
         cache.flush()?;
+        report_progress(&Progress::new(
+            "hash",
+            total - (todo_full_len - attempted),
+            total,
+        ));
         if deferred {
             break 'chunks;
         }
@@ -1056,27 +1275,18 @@ pub fn hash_folder(
         )));
     }
 
-    // Complete: assemble the scan from this run's hashes and the cache.
+    // Complete: assemble the scan from this run's hashes and the reused cache lines.
     let failed: HashSet<&str> = unreadable.iter().map(|u| u.path.as_str()).collect();
     let mut files: Vec<ScannedFile> = Vec::with_capacity(total);
     for e in &selected {
         if failed.contains(e.path.as_str()) {
             continue;
         }
-        if let Some(f) = hashed.remove(&e.path) {
+        if let Some(f) = hashed.remove(&e.path).or_else(|| reused.remove(&e.path)) {
             files.push(f);
-        } else if let Some(c) = cache.get(&e.path, e.size, e.mtime_ns, req.sha256) {
-            files.push(ScannedFile {
-                path: c.path.clone(),
-                size: c.size,
-                mtime_ns: c.mtime_ns,
-                blake3: c.blake3,
-                sha256: c.sha256.filter(|_| req.sha256),
-            });
         }
     }
     let result = scan::finish_scan(walk, files, unreadable, clock);
-    let _ = fs::remove_file(&walk_file);
     Ok(HashOutcome::Complete(result))
 }
 
@@ -1097,6 +1307,9 @@ pub fn borrow_refs(
     rescan: bool,
     clock: &dyn Clock,
 ) -> Result<BorrowOutcome, CatalogError> {
+    if let Some(catalog) = cfg.catalog.as_deref() {
+        refuse_local_in_catalog(catalog, &local_paths(cfg))?;
+    }
     let opts = ScanOptions {
         sha256: true,
         ignore: Vec::new(),
@@ -1110,6 +1323,7 @@ pub fn borrow_refs(
         deadline,
         max_files: None,
         rescan,
+        scope: "refs-from",
     };
     let scanned = match hash_folder(cfg, &req, clock)? {
         HashOutcome::Incomplete(p) => {
@@ -1137,7 +1351,10 @@ pub fn borrow_refs(
     let conn = schema::open_cache(&cfg.cache).map_err(map_data)?;
     let mut table = RefsTable::new();
     for f in &scanned.files {
-        if let Some(r) = schema::get_refs(&conn, &f.blake3).map_err(map_data)? {
+        if let Some(r) = schema::get_refs(&conn, &f.blake3)
+            .map_err(map_data)?
+            .filter(|r| r.is_for(&f.path))
+        {
             table.insert(Some(f.blake3), f.sha256, r);
         }
     }
@@ -1334,6 +1551,19 @@ fn check_version_rules(
             "release {version} of pack {pack} is already committed; releases are immutable"
         )));
     }
+    // A manifest above the committed seq that is not this version is left by a crashed apply
+    // (the ledger never named it). Once any later release commits at that seq or above, it would
+    // read as committed, so it is refused here (WP-33 M3); the remedy is to delete that file.
+    for (v, s, path) in pending_manifests_lenient(&st.pack_dir, cur).map_err(map_data)? {
+        if v != *version {
+            return Err(CatalogError::Denied(format!(
+                "pack {pack} has a pending manifest for release {v} (seq {s}) left by an \
+                 interrupted apply: {}. Apply or discard that update first (delete the file if it \
+                 is abandoned), then stage {version} again",
+                path.display()
+            )));
+        }
+    }
     match seq {
         Some(s) if s <= cur_seq => Err(CatalogError::Denied(format!(
             "--seq {s} is not above the committed seq {cur_seq} of pack {pack}"
@@ -1377,6 +1607,7 @@ pub fn stage_update(
         input,
     } = req;
     let st = load_pack(cfg, &pack)?;
+    refuse_local_in_catalog(&st.catalog, &local_paths(cfg))?;
     let seq = check_version_rules(&pack, &st, &version, seq)?;
     cfg.ensure_dirs()?;
     let prev_has_b3 = HashAlgo::declared(&st.prev_manifest.header).contains(&HashAlgo::Blake3);
@@ -1411,6 +1642,7 @@ pub fn stage_update(
                     deadline,
                     max_files: None,
                     rescan,
+                    scope: &format!("update:{pack}:{version}"),
                 },
                 env.clock,
             )? {
@@ -1549,6 +1781,7 @@ pub fn stage_regroup(
     env: StageEnv<'_>,
 ) -> Result<Staged, CatalogError> {
     let st = load_pack(cfg, pack)?;
+    refuse_local_in_catalog(&st.catalog, &local_paths(cfg))?;
     cfg.ensure_dirs()?;
     let release = st.snapshot.ledger.header.release.clone();
     let committed_path = manifest_path(&st.pack_dir, &release);
@@ -1684,9 +1917,11 @@ fn finish_staging(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
+    // The bytes written are the bytes digested (WP-33 M2): no second read of the staged files.
+    let ledger_bytes = out.ledger.to_bytes();
     atomic_write(&dir.join(STAGED_MANIFEST), &manifest_bytes).map_err(map_data)?;
-    atomic_write(&dir.join(STAGED_LEDGER), &out.ledger.to_bytes()).map_err(map_data)?;
-    let inputs = current_inputs(cfg, &pack, &from, &dir)?;
+    atomic_write(&dir.join(STAGED_LEDGER), &ledger_bytes).map_err(map_data)?;
+    let inputs = current_inputs_for(cfg, &pack, &from, &manifest_bytes, &ledger_bytes)?;
     if inputs.prev_ledger != st.snapshot.hash.to_string()
         || inputs.pack_yaml != st.pack_yaml_hash.to_string()
     {
