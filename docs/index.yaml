@@ -59,6 +59,14 @@ docs:
     type: reference
     status: active
     note: "What only Eric can verify on Windows (W1-W12 and earlier items)"
+  - file: docs/evidence/phase5/qa-5/report.md
+    type: reference
+    status: active
+    note: "Phase 5 evidence: QA-5 (FE-5 in docs/evidence/phase5/fe-5-review.md)"
+  - file: docs/evidence/phase6/README.md
+    type: reference
+    status: active
+    note: "Phase 6 evidence: QA-6, FE-6"
   - file: features/README.md
     type: reference
     status: active

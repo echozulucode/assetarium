@@ -1,0 +1,31 @@
+/tmp/qa6/src/synth/Synth Pack 1.0
+added kaykit release 6.1.0: 226 files, 103 assets (0 ignored, 0 unindexable)
+added kenney release 3.5.0: 153 files, 100 assets (0 ignored, 0 unindexable)
+added wp64-synth release 1.0.0: 4 files, 4 assets (0 ignored, 0 unindexable)
+analyze: kaykit 31/140
+kaykit: 145 files, 140 blobs: analyzed 140 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: fbx 2, gltf 103, image 33, mtl 1, obj 1
+kenney: 148 files, 138 blobs: analyzed 138 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: gltf 100, image 38
+wp64-synth: 4 files, 4 blobs: analyzed 4 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: audio 1, font 1, image 2
+complete in 633 ms
+
+real	0m0.641s
+user	0m0.595s
+sys	0m0.025s
+thumbs: 3/207
+thumbs: 207 assets: rendered 207, cached 0, placeholders 0, failed 0; render p50 19.2 ms, p95 53.3 ms; 996 KB written in 4815 ms
+
+real	0m4.842s
+user	0m3.948s
+sys	0m0.210s
+kaykit: 103 assets (0 excluded or kind-only), final 70, classified 9 (76.7 % of 103), provisional 11, residual 24 in 24 families / 1 sheets, changed 103, written
+kenney: 100 assets (0 excluded or kind-only), final 62, classified 0 (62.0 % of 100), provisional 0, residual 38 in 37 families / 2 sheets, changed 100, written
+wp64-synth: 4 assets (2 excluded or kind-only), final 0, classified 1 (50.0 % of 2), provisional 0, residual 1 in 1 families / 1 sheets, changed 4, written
+
+real	0m0.216s
+user	0m0.074s
+sys	0m0.000s
+/tmp/qa6/godot-demo  [ok, 0 locked asset(s)]
+/tmp/qa6/godot-demo  [ok, 0 locked asset(s)]

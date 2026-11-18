@@ -1,0 +1,21 @@
+
+up to date in 360ms
+npx tsc -b
+npm test
+
+> assetarium@0.1.0 test
+> vitest run --passWithNoTests
+
+
+ RUN  v5.1.0 /work/wt/qa-6
+
+
+ Test Files  15 passed (15)
+      Tests  118 passed | 2 skipped (120)
+   Start at  04:15:42
+   Duration  14.07s (environment 87%, transform 5%, import 4%, tests 4%)
+
+Environment  jsdom was created 15 times · 10.65s total, 87% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+

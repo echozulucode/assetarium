@@ -1,0 +1,12 @@
+import { chromium } from "/work/wt/qa-6/node_modules/playwright/index.mjs";
+const PUB="/work/wt/qa-6/docs/evidence/phase6/qa-6"; const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox","--use-angle=swiftshader","--use-gl=angle","--enable-unsafe-swiftshader","--ignore-gpu-blocklist","--autoplay-policy=no-user-gesture-required"] });
+const p = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+const errs=[]; p.on("pageerror",e=>errs.push(e.message)); p.on("console",m=>m.type()==="error"&&errs.push(m.text()));
+await p.goto("http://localhost:1420/#/selftest"); 
+await p.waitForSelector("[data-selftest='pass'],[data-selftest='fail']",{timeout:120000}); await sleep(500);
+const r=await p.evaluate(()=>window.__selftestResult);
+await (await import("node:fs/promises")).writeFile(`${PUB}/selftest-bridge-result.json`,JSON.stringify(r,null,2));
+await p.screenshot({path:`/work/qa6-shots/selftest-page.png`});
+console.log(r.backend, JSON.stringify(r.summary), r.checks.map(c=>`${c.status} ${c.name}: ${String(c.detail).slice(0,90)}`).join("\n"), "\nerrs",errs);
+await b.close();

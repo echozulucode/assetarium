@@ -1,0 +1,27 @@
+{
+ "MODE": "html",
+ "tPaint": 644,
+ "tDetail": 445,
+ "mainThreadLagMs": 0,
+ "tSearchMs": 32,
+ "pwned": {
+  "pwned": null,
+  "injected": false,
+  "scripts": 1,
+  "imgsWithOnerror": 0,
+  "svgOnload": 0,
+  "titleText": "Assetarium"
+ },
+ "rendererRssMB": 232,
+ "foreignRequests": [
+  "http://127.0.0.1:1430/thumb/ast_e7tzqx6e/256?v=1%26x%3D..%2F..%2Fapi%2Fget_app_state%23",
+  "http://127.0.0.1:1430/thumb/ast_kbrn5bdz/256?v=1%26x%3D..%2F..%2Fapi%2Fget_app_state%23",
+  "http://127.0.0.1:1430/thumb/ast_6sr3666w/256?v=1%26x%3D..%2F..%2Fapi%2Fget_app_state%23",
+  "http://127.0.0.1:1430/thumb/ast_crh5q2b1/256?v=1%26x%3D..%2F..%2Fapi%2Fget_app_state%23",
+  "http://127.0.0.1:1430/thumb/ast_nx0bbhrb/256?v=1%26x%3D..%2F..%2Fapi%2Fget_app_state%23",
+  "http://127.0.0.1:1430/thumb/ast_p1p8qx0y/256?v=1%26x%3D..%2F..%2Fapi%2Fget_app_state%23",
+  "http://127.0.0.1:1430/thumb/ast_2zmfq5cb/256?v=1%26x%3D..%2F..%2Fapi%2Fget_app_state%23",
+  "http://127.0.0.1:1430/thumb/ast_8kb6jqga/256?v=1%26x%3D..%2F..%2Fapi%2Fget_app_state%23"
+ ],
+ "errs": []
+}

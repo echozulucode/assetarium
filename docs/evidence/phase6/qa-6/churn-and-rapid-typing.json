@@ -1,0 +1,30 @@
+{
+ "rapidTyping": {
+  "final": "stone_0012",
+  "cardsShown": 5,
+  "allMatchFinal": true,
+  "sample": [
+   "stone_001203_door",
+   "stone_001243_door",
+   "stone_001283_door"
+  ],
+  "statusBar": "5 assets of 250,000 in 36 ms",
+  "serverTotal": 827478849
+ },
+ "churn": {
+  "genBefore": 1,
+  "genAfter": 3,
+  "cliOut": [
+   "ast_f674d8n6: category -, tags churn-0\nwrote packs/big/tags.yaml",
+   "ast_4pk2sycg: category -, tags churn-1\nwrote packs/big/tags.yaml"
+  ],
+  "scrollEnd": 321080,
+  "visibleReady": 40,
+  "visiblePlaceholders": 0,
+  "footer": "250,000 assets in 1 pack | Ready | Jobs | 1 selected | BRIDGE DATA | gen 3",
+  "anchorBefore": "ast_59rny8hv",
+  "anchorAfter": "ast_qaj8ydm4"
+ },
+ "afterChurnSearchCards": 5,
+ "errs": []
+}

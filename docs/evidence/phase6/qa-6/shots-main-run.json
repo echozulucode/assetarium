@@ -1,0 +1,55 @@
+{
+  "firstPaintMs": 599,
+  "badRegex": [
+    "invalid regular expression: regex parse error: door_(wood ^ error: unclosed group"
+  ],
+  "chips": "kaykit\ncharacter\ngltf\nClear all",
+  "chipsAfterClear": 0,
+  "facetsPanelText": "FILTERS\nFolders\nKayKit (staged sample)\n103\nKenney (staged sample)\n100\nWP-64 synthetic\n4\nPack\n3\nKayKit (staged sample)\n103\nKenney (staged sample)\n100\nWP-64 synthetic\n4\nKind\n7\nmodel\n187\nanimation\n16\nimage\n2\naudio\n1\nfont\n1\nsheet\n1\nsprite\n1\nCategory\n20\ncharacter\n27\nbuilding-part\n21\nbuilding\n14\nterrain\n14\ncreature\n12\nprop\n11\nsign-decor\n10\nfurniture\n9\nShow 12 more\nTags\n116\nbuilding\n12\nprovisional\n11\ncharacter\n9\nwall\n9\nskeleton\n6\nwindow\n6\nhill\n5\npresent\n5\nanimal\n4\ncliff\n4\nfloor\n4\nslope\n4\ncrate\n3\nfence\n3\nriver\n3\nrock\n3\nammo\n2\nbanner\n2\nbarbarian\n2\ncorridor\n2\nd6\n2\ndebris\n2\ngate\n2\ngrass\n2\nmage\n2\nmannequin\n2\npallet\n2\npillar\n2\nroad\n2\nsoldier\n2\nanvil\n1\narch\n1\narrow\n1\nballoon\n1\nbarracks\n1\nbarrel\n1\nbarricade\n1\nbattery\n1\nbillboard\n1\nblaster\n1\nboat\n1\nbookcase\n1\nbow\n1\nbush\n1\ncabin\n1\ncabinet\n1\ncactus\n1\ncandy\n1\ncar\n1\ncard\n1\n+ 66 more not listed\nFormat\n7\ngltf\n110\nglb\n93\nfbx\n2\npng\n2\nobj\n1\nttf\n1\nwav\n1\nTile size\n1\n16 px\n1\nLicense\n1\ncc0-1.0\n207\nStatus\n1\nActive\n207\nColour\n8\nblue\n9\ncolor1\n4\nyellow\n3\ngreen\n2\nred\n2\nbrown\n1\ngrey\n1\npurple\n1\nTheme\n11\nVariant\n71\nProperties\nRigged\n27\nAnimated\n16",
+  "selectionBar": "3 selected\nCopy paths\nImport…",
+  "keyboardDetail": 1,
+  "knightDrag": {
+    "az0": 0.5404,
+    "az1": 1.4534,
+    "tris": "5800"
+  },
+  "bounds": "1.94 x 2.54 x 1.31 · 5,800 tris · 23 joints",
+  "clipOptions": 12,
+  "sharedClip": {
+    "label": "Jump_Full_Long (Rig_Medium_MovementBasic)",
+    "t": [
+      0.8575,
+      1.38
+    ]
+  },
+  "relatedRig": 13,
+  "relatedKit": 0,
+  "relatedFamily": 0,
+  "pixelReadout": "48 x 48",
+  "gridSummary": "4 x 2 cells · detected 16x16 (name, 95%)",
+  "hover": "Click a cell to see its column, row and pixel rectangle, and to play its row.",
+  "audio": {
+    "time": "0.445",
+    "meta": "22.05 kHz · mono",
+    "timeLbl": "0:00.4 / 0:01.2"
+  },
+  "audioAfterSeek": "0.179",
+  "tagSaved": true,
+  "importResult": "5 written\n· assets.lock updated\nWRITTEN\nassets/vendor/kaykit/KayKit Adventurers 2.0/Assets/gltf/\nammo_crate.bin\nWRITTEN\nassets/vendor/kaykit/KayKit Adventurers 2.0/Assets/gltf/\nammo_crate.gltf\nWRITTEN\nassets/vendor/kaykit/KayKit Adventurers 2.0/Assets/gltf/\nammo_crate_withLid.bin\nWRITTEN\nassets/vendor/kaykit/KayKit Adventurers 2.0/Assets/gltf/\nammo_crate_withLid.gltf\nWRITTEN\nassets/vendor/kaykit/KayKit Adventurers 2.0/Assets/gltf/\nengineer_texture.png",
+  "syncCheck": {
+    "exit": 0,
+    "out": "ok\n"
+  },
+  "jsHeapMB": 12,
+  "rendererRssMB": 239,
+  "notes": [],
+  "errors": [
+    "console: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+    "console: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+    "pageerror: max_assets must be 1..=200, got 500",
+    "console: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+    "pageerror: max_assets must be 1..=200, got 500",
+    "console: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+    "pageerror: max_assets must be 1..=200, got 500"
+  ]
+}

@@ -1,0 +1,235 @@
+{
+  "startedAt": "2026-11-18T10:54:33.139Z",
+  "finishedAt": "2026-11-18T10:54:35.555Z",
+  "origin": "http://localhost:1420",
+  "href": "http://localhost:1420/#/selftest",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.0.0 Safari/537.36",
+  "backend": "bridge",
+  "glRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "checks": [
+    {
+      "name": "origin",
+      "status": "pass",
+      "detail": "location.origin = http://localhost:1420",
+      "data": {
+        "origin": "http://localhost:1420",
+        "protocol": "http:"
+      },
+      "ms": 0
+    },
+    {
+      "name": "webgl",
+      "status": "pass",
+      "detail": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "ms": 0
+    },
+    {
+      "name": "sample assets",
+      "status": "pass",
+      "detail": "found: rigged, model, audio, font, image, sheet",
+      "ms": 455
+    },
+    {
+      "name": "model loads",
+      "status": "pass",
+      "detail": "Rig_Medium_MovementBasic: 6916 tris, 23 joints, 11 own clips, 0 failed companions",
+      "data": {
+        "triangles": 6916,
+        "joints": 23,
+        "ownClips": [
+          "Jump_Full_Long",
+          "Jump_Full_Short",
+          "Jump_Idle",
+          "Jump_Land",
+          "Jump_Start",
+          "Running_A",
+          "Running_B",
+          "T-Pose",
+          "Walking_A",
+          "Walking_B",
+          "Walking_C"
+        ],
+        "size": [
+          1.978475604675425,
+          2.203704600566115,
+          1.0056136846542358
+        ],
+        "center": [
+          8.704773013512579e-9,
+          1.1018252452826731,
+          0.03306382894515991
+        ],
+        "radius": 1.5638045408247092,
+        "failed": []
+      },
+      "ms": 106
+    },
+    {
+      "name": "drag rotates (200 px)",
+      "status": "pass",
+      "detail": "azimuth 0.540 -> -3.387",
+      "ms": 21
+    },
+    {
+      "name": "clip plays",
+      "status": "pass",
+      "detail": "Jump_Full_Long: 69 tracks, 0 unbound, pose delta 1.080, mixer advanced 1.22 s in 1.2 s",
+      "data": {
+        "clip": "Jump_Full_Long",
+        "duration": 2.3333332538604736,
+        "tracks": 69,
+        "unbound": []
+      },
+      "ms": 1254
+    },
+    {
+      "name": "dispose returns memory",
+      "status": "pass",
+      "detail": "geometries 6 -> 0, textures 2 -> 1 after 3 reloads",
+      "data": {
+        "base": {
+          "geometries": 6,
+          "textures": 2,
+          "programs": 1
+        },
+        "after": {
+          "geometries": 0,
+          "textures": 1,
+          "programs": 0
+        }
+      },
+      "ms": 262
+    },
+    {
+      "name": "image decodes",
+      "status": "pass",
+      "detail": "synth_gem: 48 x 48",
+      "data": {
+        "grid": null
+      },
+      "ms": 11
+    },
+    {
+      "name": "sheet decodes",
+      "status": "pass",
+      "detail": "synth_tiles_16x16: 64 x 32",
+      "data": {
+        "grid": {
+          "cols": 4,
+          "confidence": 0.949999988079071,
+          "frames": [],
+          "margin": 0,
+          "method": "name",
+          "rows": 2,
+          "spacing": 0,
+          "tileH": 16,
+          "tileW": 16
+        }
+      },
+      "ms": 6
+    },
+    {
+      "name": "audio decodes",
+      "status": "pass",
+      "detail": "synth_chime: 1.20 s, 44100 Hz, 1 ch",
+      "ms": 52
+    },
+    {
+      "name": "protocol probes",
+      "status": "pass",
+      "detail": "13/13 answered as expected",
+      "data": [
+        {
+          "path": "%zz",
+          "expected": 400,
+          "status": 400,
+          "layer": "decode"
+        },
+        {
+          "path": "%ff.png",
+          "expected": 400,
+          "status": 400,
+          "layer": "decode"
+        },
+        {
+          "path": "..%2fsecret.png",
+          "expected": 403,
+          "status": 403,
+          "layer": "RelPath"
+        },
+        {
+          "path": "a%2fb",
+          "expected": 403,
+          "status": 403,
+          "layer": "RelPath (encoded slash)"
+        },
+        {
+          "path": "%5c..%5csecret.png",
+          "expected": 403,
+          "status": 403,
+          "layer": "RelPath (backslash)"
+        },
+        {
+          "path": "%5c%5cserver%5cshare",
+          "expected": 403,
+          "status": 403,
+          "layer": "RelPath (backslash)"
+        },
+        {
+          "path": "C:%5cWindows",
+          "expected": 403,
+          "status": 403,
+          "layer": "RelPath (colon)"
+        },
+        {
+          "path": "x.bin%00.png",
+          "expected": 403,
+          "status": 403,
+          "layer": "RelPath (nul)"
+        },
+        {
+          "path": "%00",
+          "expected": 403,
+          "status": 403,
+          "layer": "RelPath (nul)"
+        },
+        {
+          "path": "x.bin%20",
+          "expected": 403,
+          "status": 403,
+          "layer": "RelPath (trailing space)"
+        },
+        {
+          "path": "CON",
+          "expected": 403,
+          "status": 403,
+          "layer": "RelPath (device name)"
+        },
+        {
+          "path": "%252e%252e/secret.png",
+          "expected": 404,
+          "status": 404,
+          "layer": "canonicalize (decoded once)"
+        },
+        {
+          "path": "nope/x.bin",
+          "expected": 404,
+          "status": 404,
+          "layer": "pack lookup"
+        }
+      ],
+      "ms": 35
+    },
+    {
+      "name": "a pack file is served",
+      "status": "pass",
+      "detail": "HTTP 200, model/gltf-binary, ACAO none",
+      "ms": 7
+    }
+  ],
+  "summary": {
+    "pass": 12,
+    "fail": 0,
+    "skip": 0
+  }
+}

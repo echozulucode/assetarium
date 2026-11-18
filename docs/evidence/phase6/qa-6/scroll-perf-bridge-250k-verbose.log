@@ -1,0 +1,30 @@
+  "crate" 133 ms
+  "door" 168 ms
+  "tree" 184 ms
+  "stone" 294 ms
+  "wall" 193 ms
+  "banner" 246 ms
+  "chest" 341 ms
+  "barrel" 221 ms
+  "knight" 198 ms
+  "sword" 221 ms
+  "bush" 313 ms
+  "rock" 191 ms
+  "grass" 197 ms
+  "fence" 269 ms
+  "gate" 389 ms
+  "pillar" 265 ms
+  "torch" 198 ms
+  "tile" 231 ms
+  "hex" 197 ms
+  "road" 211 ms
+  "crate_0001*" 213 ms
+  "*_door" 427 ms
+  "re:^bar.*_00" 238 ms
+  "\"door_000\"" 178 ms
+search -> first cards: n=24 p50=220.5 ms  p95=389.1 ms  max=426.6 ms
+scroll 10s @100px/frame: frames=578 scrolled=57800px mountedMax=44 median=59.2 fps (frame 16.9 ms)  p95 frame=25.2 ms (39.7 fps)  worst=39.8 ms
+memory: renderer RSS=328 MB  JS heap=25 MB
+FAIL  search p95 <= 150 ms
+PASS  scroll median >= 55 fps
+PASS  renderer memory <= 600 MB

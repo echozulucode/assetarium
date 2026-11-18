@@ -1,0 +1,6 @@
+search -> first cards: n=24 p50=162.8 ms  p95=306.3 ms  max=336.6 ms
+scroll 10s @100px/frame: frames=583 scrolled=58300px mountedMax=44 median=59.9 fps (frame 16.7 ms)  p95 frame=22.7 ms (44.1 fps)  worst=72.1 ms
+memory: renderer RSS=688 MB  JS heap=59 MB
+FAIL  search p95 <= 150 ms
+PASS  scroll median >= 55 fps
+FAIL  renderer memory <= 600 MB

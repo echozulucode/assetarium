@@ -1,0 +1,21 @@
+import { chromium } from "/work/wt/qa-6/node_modules/playwright/index.mjs";
+const PUB="/work/wt/qa-6/docs/evidence/phase6/qa-6"; const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const p = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+const errs=[]; p.on("pageerror",e=>errs.push(e.message));
+await p.goto("http://localhost:1420/"); await p.waitForSelector("[data-ready='1'] img");
+await p.locator("input[aria-label='Search assets']").fill("synth_tiles"); await p.keyboard.press("Enter"); await sleep(700);
+await p.locator("[data-asset-id]").first().click(); await p.waitForSelector("[data-viewer='sheet'],[data-viewer='image']"); await sleep(700);
+const pv=p.getByLabel("Image preview. Scroll to zoom, drag to pan."); const bx=await pv.boundingBox(); console.log(bx);
+// cell (1,1): second column, second row: image 64x32 at 400% centred
+const html=await p.locator("[data-viewer='sheet']").first().evaluate(e=>e.outerHTML.slice(0,600)).catch(()=>"none"); console.log(html);
+await p.mouse.move(bx.x+bx.width/2+8, bx.y+bx.height/2+20); await sleep(300);
+console.log("hover:", await p.getByTestId("pixel-readout").innerText().catch(()=>null));
+await p.screenshot({path:`${PUB}/12c-sheet-slicer-hover-synthetic.png`,clip:{x:1100,y:50,width:340,height:400}});
+await p.mouse.click(bx.x+bx.width/2+8, bx.y+bx.height/2+20); await sleep(400);
+console.log("cell:", await p.getByTestId("selected-cell").innerText().catch(()=>null));
+await p.screenshot({path:`${PUB}/12d-sheet-cell-selected-synthetic.png`,clip:{x:1100,y:50,width:340,height:480}});
+const anim=await p.getByRole("button",{name:/play|animate/i}).allInnerTexts().catch(()=>[]); console.log("anim buttons",anim);
+await p.getByRole("button",{name:/Play row animation/}).first().click().catch(e=>console.log("no play",e.message.split("\n")[0])); await sleep(900);
+console.log("row anim play state after:", await p.getByLabel("Selected row animation").evaluate(c=>c.width+"x"+c.height)); await p.screenshot({path:`${PUB}/12e-sheet-row-animation-synthetic.png`,clip:{x:1100,y:50,width:340,height:600}});
+console.log("errs",errs); await b.close();
