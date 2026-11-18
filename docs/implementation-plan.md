@@ -991,3 +991,13 @@ Data folder `DIR` (never committed): `v5.okf.ndjson` (OKF `5e984888` path index)
 Recorded, not asserted: handle changes (expected 1, the Dungeon `.blend` moved by blob only to a new stem), `subpack_new` 1. These numbers replace "S1's logical rollup" (5,698 / 5,510 / 182), which used S1's simpler grouping without companions.
 
 Lead rulings on the WP-30 open questions (2026-11-17): the §18.10 asset-level numbers, including "the 8 MM6 rig-animation files are 4 assets", are hard acceptance; exit code 6 means "incomplete, run the same command again"; missing references refuse unless `--allow-missing-refs`; sub-pack identity runs the content round for every folder before the structure round. Eric (22:30): revival per §18.5 as proposed (either rule was fine with him); KayKit enters his real catalog at v5 first, then updates to 6.1.0 (plan decision 19).
+
+### 18.11 WP-31 clarifications (lead, 2026-11-17)
+
+| § | Clarification |
+|---|---|
+| 18.9 | `ledger_release_summary` derives status from ledger fields alone, so a revived asset (its `changed_in` equals the release) counts as `changed`, not carried. Exact revival counts come from the update report. KayKit v5 → v6.1 has 0 revivals |
+| 18.4 | `SubpackTally.signal` is read back from the manifest header (`blob:0.975` → 975/1000); `None` for headers written before v4 |
+| 5.3 | Key twins: only the first file (path order) with a given key matches by key; a later twin matches an old file only at its exact path, else by hash, else new. This makes a regroup of a manifest against itself all `unchanged` |
+| 18.5 | Revival runs per group in step-3 order, key first, then hash in the ledger's hash algorithm; the hash match does not require the same sub-pack (plan decision 20) |
+| 5.5 | New IDs are minted in ascending group key, as `first_mint`. `reconcile` refuses `Invalid` when the previous manifest is not the one the ledger commits, or the new `seq` is not above it (regroup excepted) |
