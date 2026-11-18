@@ -5,8 +5,87 @@
 //! * `thumb`: `http://thumb.localhost/{asset_id}/{size}?v=...` -> WebP/PNG from `PreviewService`.
 //!   Cached thumbs answer at once; misses go to the thumbnail pool and answer when rendered.
 //!   `Cache-Control: max-age=31536000, immutable` (the `v` token changes with the content).
+//!
+//! The `v` token is [`thumb_token`] of the thumbnail's render key. A request whose `v` is not the
+//! token of what is served (an empty `v` from a card whose token is not known yet, or an old one)
+//! gets the bytes with `Cache-Control: no-cache` instead, so a WebView never pins a thumbnail
+//! under a URL that later means different content.
 
+use http::{header, HeaderValue, Method, Request, Response, StatusCode};
+
+use asset_catalog::preview::Thumb;
+
+use crate::thumbs::DROPPED;
 use crate::AppCore;
+
+/// Thumbnail sizes (§19.3.2); a request snaps up, anything above 512 is 512.
+pub const THUMB_SIZES: [u32; 4] = [64, 128, 256, 512];
+
+pub const IMMUTABLE: &str = "max-age=31536000, immutable";
+
+pub fn snap_size(px: u32) -> u32 {
+    THUMB_SIZES
+        .iter()
+        .copied()
+        .find(|s| *s >= px)
+        .unwrap_or(512)
+}
+
+/// Cache-busting token for a render key: 12 hex digits of FNV-1a 64 (not a security boundary;
+/// the key itself is a BLAKE3 digest or a placeholder name).
+pub fn thumb_token(key: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in key.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{:012x}", h & 0xffff_ffff_ffff)
+}
+
+/// `{pack}/{rel}` with each segment percent-encoded (RFC 3986 unreserved characters kept), the
+/// form `PackFile.packPath` carries and `serve_pack_request` decodes once.
+pub fn pack_path(pack: &str, rel: &str) -> String {
+    std::iter::once(pack)
+        .chain(rel.split('/'))
+        .map(encode_segment)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+pub fn encode_segment(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn plain(status: StatusCode, msg: &str) -> Response<Vec<u8>> {
+    let body = msg.as_bytes().to_vec();
+    let mut r = Response::new(body);
+    *r.status_mut() = status;
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if status == StatusCode::METHOD_NOT_ALLOWED {
+        h.insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));
+    }
+    if status == StatusCode::SERVICE_UNAVAILABLE {
+        h.insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+    }
+    r
+}
 
 /// `origin` is the page origin the shell saw (for `Access-Control-Allow-Origin`).
 pub fn serve_pack(
@@ -14,8 +93,79 @@ pub fn serve_pack(
     origin: &str,
     req: http::Request<Vec<u8>>,
 ) -> http::Response<Vec<u8>> {
-    let _ = (core, origin, req);
-    todo!("WP-61")
+    match core.inner.session() {
+        Some(s) => asset_core::paths::serve_pack_request(&s.reader.roots(), origin, req),
+        None => {
+            let mut r = plain(StatusCode::SERVICE_UNAVAILABLE, "no catalog");
+            let h = r.headers_mut();
+            if let Ok(v) = HeaderValue::from_str(origin) {
+                h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
+            }
+            h.insert(header::VARY, HeaderValue::from_static("Origin"));
+            r
+        }
+    }
+}
+
+/// `/{asset_id}/{size}` and the `v` query parameter.
+fn parse_thumb(req: &Request<Vec<u8>>) -> Option<(String, u32, Option<String>)> {
+    let path = req.uri().path().strip_prefix('/')?;
+    let mut it = path.split('/');
+    let id = it.next()?;
+    let size: u32 = it.next()?.parse().ok()?;
+    if it.next().is_some() || id.is_empty() || id.len() > 64 || size == 0 {
+        return None;
+    }
+    // IDs and handles never need escaping in a URL; anything else is not ours.
+    if !id
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return None;
+    }
+    // Tokens are hex digits, so the raw query value needs no decoding.
+    let v = req
+        .uri()
+        .query()
+        .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("v=")))
+        .map(str::to_owned);
+    Some((id.to_owned(), snap_size(size), v))
+}
+
+pub(crate) fn thumb_response(t: &Thumb, v: Option<&str>, head: bool) -> Response<Vec<u8>> {
+    let token = thumb_token(&t.key);
+    let len = t.bytes.len();
+    let mut r = Response::new(if head { Vec::new() } else { t.bytes.clone() });
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(t.mime));
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(if v == Some(token.as_str()) {
+            IMMUTABLE
+        } else {
+            "no-cache"
+        }),
+    );
+    if let Ok(e) = HeaderValue::from_str(&format!("\"{token}\"")) {
+        h.insert(header::ETAG, e);
+    }
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    r
+}
+
+/// Error text from the pool or the source (`<kind>: <message>`) to a status.
+fn error_status(e: &str) -> StatusCode {
+    if e.starts_with(DROPPED) || e.starts_with("unavailable") || e.starts_with("no_catalog") {
+        StatusCode::SERVICE_UNAVAILABLE
+    } else if e.starts_with("not_found") {
+        StatusCode::NOT_FOUND
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    }
 }
 
 /// Answer through `respond` exactly once, possibly from a pool thread.
@@ -24,6 +174,71 @@ pub fn serve_thumb(
     req: http::Request<Vec<u8>>,
     respond: Box<dyn FnOnce(http::Response<Vec<u8>>) + Send>,
 ) {
-    let _ = (core, req, respond);
-    todo!("WP-61")
+    let head = match *req.method() {
+        Method::GET => false,
+        Method::HEAD => true,
+        _ => return respond(plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed")),
+    };
+    let Some((id, size, v)) = parse_thumb(&req) else {
+        return respond(plain(StatusCode::BAD_REQUEST, "bad thumbnail request"));
+    };
+    let Some(s) = core.inner.session() else {
+        return respond(plain(StatusCode::SERVICE_UNAVAILABLE, "no catalog"));
+    };
+    if s.reader.snapshot().row_of(&id).is_none() {
+        return respond(plain(StatusCode::NOT_FOUND, "unknown asset"));
+    }
+    let cached = crate::commands::guarded("thumbnail cache", || {
+        s.thumbs
+            .cached(&s.reader, &id, size)
+            .map_err(crate::commands::cat_err)
+    });
+    match cached {
+        Ok(Some(t)) => {
+            core.inner.remember_token(&id, &t.key);
+            respond(thumb_response(&t, v.as_deref(), head))
+        }
+        Ok(None) => core.inner.pool.request(
+            &id,
+            size,
+            Box::new(move |r| match r {
+                Ok(t) => respond(thumb_response(&t, v.as_deref(), head)),
+                Err(e) => respond(plain(error_status(&e), &e)),
+            }),
+        ),
+        Err(e) => {
+            let text = e.to_string();
+            respond(plain(error_status(&text), &text))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_snap_up() {
+        assert_eq!(snap_size(1), 64);
+        assert_eq!(snap_size(64), 64);
+        assert_eq!(snap_size(65), 128);
+        assert_eq!(snap_size(200), 256);
+        assert_eq!(snap_size(4000), 512);
+    }
+
+    #[test]
+    fn pack_paths_encode_each_segment() {
+        assert_eq!(
+            pack_path("dungeon", "Dungeon Pack/a b%c/x#y?.glb"),
+            "dungeon/Dungeon%20Pack/a%20b%25c/x%23y%3F.glb"
+        );
+        assert_eq!(pack_path("p", "é.png"), "p/%C3%A9.png");
+    }
+
+    #[test]
+    fn tokens_are_stable_and_short() {
+        assert_eq!(thumb_token("b3:abc"), thumb_token("b3:abc"));
+        assert_ne!(thumb_token("b3:abc"), thumb_token("b3:abd"));
+        assert_eq!(thumb_token("x").len(), 12);
+    }
 }

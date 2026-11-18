@@ -1,0 +1,32 @@
+{
+  "catalog": null,
+  "jobs": [
+    {
+      "done": 0,
+      "job": "analyze",
+      "message": null,
+      "pack": null,
+      "state": "idle",
+      "total": 0
+    },
+    {
+      "done": 0,
+      "job": "thumbs",
+      "message": null,
+      "pack": null,
+      "state": "idle",
+      "total": 0
+    }
+  ],
+  "platform": "windows",
+  "settings": {
+    "autoAnalyze": true,
+    "background": "checker",
+    "cellSize": 160,
+    "preferredFormat": "gltf",
+    "viewerGrid": true
+  },
+  "setupNeeded": true,
+  "setupProblem": null,
+  "version": "0.1.0"
+}

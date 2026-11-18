@@ -1,0 +1,68 @@
+{
+  "reps": [
+    {
+      "analyzer": "gltf",
+      "facts": {
+        "facts": {
+          "bounds": [
+            [
+              -0.5,
+              0.0,
+              -0.4
+            ],
+            [
+              0.5,
+              0.8,
+              0.4
+            ]
+          ],
+          "clips": [
+            {
+              "channels": 2,
+              "durationS": 0.5,
+              "name": "Open_Lid"
+            },
+            {
+              "channels": 2,
+              "durationS": 0.5,
+              "name": "Close_Lid"
+            }
+          ],
+          "container": "gltf",
+          "extensionsUsed": [],
+          "joints": [
+            "Root",
+            "Lid"
+          ],
+          "materials": [
+            "dungeon_texture"
+          ],
+          "meshes": 2,
+          "morphTargets": 0,
+          "primitives": 2,
+          "skins": 1,
+          "textures": [
+            {
+              "embedded": false,
+              "found": true,
+              "uri": "dungeon_texture.png"
+            }
+          ],
+          "triangles": 412,
+          "vertexColours": false,
+          "vertices": 380,
+          "warnings": []
+        },
+        "index": {
+          "clips": 2,
+          "rig": "rig:3f9a0c21",
+          "triangles": 412
+        }
+      },
+      "format": "gltf",
+      "path": "Dungeon Pack/gltf/chest.gltf",
+      "status": "ok"
+    }
+  ],
+  "truncated": false
+}

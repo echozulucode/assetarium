@@ -1,0 +1,28 @@
+{
+  "animated": null,
+  "categories": [],
+  "facets": [
+    [
+      "theme",
+      "dungeon"
+    ]
+  ],
+  "folder": "Dungeon Pack/gltf",
+  "formats": [
+    "gltf"
+  ],
+  "kinds": [
+    "prop"
+  ],
+  "licenses": [],
+  "packs": [
+    "dungeon"
+  ],
+  "rigged": true,
+  "status": "active",
+  "subpacks": [],
+  "tags": [
+    "chest"
+  ],
+  "tileSize": 16
+}

@@ -1,0 +1,12 @@
+[
+  {
+    "assets": 1234,
+    "available": true,
+    "commitToRepo": true,
+    "license": "CC0-1.0",
+    "pack": "dungeon",
+    "publisher": "Kay Lousberg",
+    "release": "1.0.0",
+    "title": "Dungeon Kit"
+  }
+]

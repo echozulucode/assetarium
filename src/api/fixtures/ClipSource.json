@@ -1,0 +1,17 @@
+[
+  {
+    "assetId": "ast_6HJ0RB5N",
+    "clips": [
+      "Run",
+      "Run_Fast"
+    ],
+    "files": [],
+    "format": "glb",
+    "main": {
+      "packPath": "dungeon/Animations/Rig_Medium_Run.glb",
+      "rel": "Animations/Rig_Medium_Run.glb",
+      "size": 50000
+    },
+    "name": "Run"
+  }
+]

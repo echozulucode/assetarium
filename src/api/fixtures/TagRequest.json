@@ -1,0 +1,18 @@
+{
+  "add": [
+    "treasure"
+  ],
+  "category": "container",
+  "facets": [
+    "theme=dungeon"
+  ],
+  "ids": [
+    "ast_4K7Q2M9T"
+  ],
+  "kind": null,
+  "note": "reviewed in the app",
+  "remove": [
+    "box"
+  ],
+  "reviewed": true
+}

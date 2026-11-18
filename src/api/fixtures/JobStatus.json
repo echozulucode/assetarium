@@ -1,0 +1,18 @@
+[
+  {
+    "done": 120,
+    "job": "analyze",
+    "message": null,
+    "pack": "dungeon",
+    "state": "running",
+    "total": 1234
+  },
+  {
+    "done": 0,
+    "job": "thumbs",
+    "message": null,
+    "pack": null,
+    "state": "idle",
+    "total": 0
+  }
+]
