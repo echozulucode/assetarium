@@ -1484,3 +1484,11 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 19.3 | `model::render_gltf_report` / `render_obj_report` (hidden helpers returning warnings) exist for tests; frozen signatures unchanged |
 | 19.3 | glTF is read without the gltf crate's validation pass; explicit limits, bounds checks and `catch_unwind` (panic → `Malformed`) replace it |
 | 19.3 | WebP uses libwebp method 2; images ≤ 64 px upscale by whole numbers (nearest) up to 8×, others bilinear; fully transparent pixels store RGB 0; unused sheet cells are background. `RENDERER_VERSION` stays 1 |
+
+### 19.13 WP-62 rulings (lead, 2026-11-18)
+
+| § | Ruling |
+|---|---|
+| 19.5 | Facet group names on the wire are the core's (`tile_size`); the UI maps them for display only |
+| 19.5.10 | The 250k scroll bar (≥ 55 fps) applies to the mock; the "search → first cards ≤ 150 ms p95" and "renderer ≤ 600 MB" bars apply to the bridge/Tauri path, where search runs in Rust (mock measured p95 266 ms and 669 MB because the mock searches in JS and draws SVG data-URI thumbnails). Measured again in QA-6 against the bridge |
+| — | `*.tsbuildinfo` is not tracked |
