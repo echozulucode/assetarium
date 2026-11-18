@@ -14,7 +14,7 @@ Everything below was built and tested in a Linux container without WebKitGTK and
 | W8 | Audio | select a sound effect or music file | waveform, playback |
 | W9 | Installer | `just build`, run the NSIS installer | app installs per user; `assetarium-cli` on PATH in a new terminal |
 | W10 | Scroll performance | scroll the whole catalog quickly | smooth; search shows first cards fast |
-| W11 | Long paths | a pack file path over 260 characters through the viewer and drag-out | works |
+| W11 | Long paths | a pack file path over 260 characters through the viewer, drag-out, reveal and copy path (FE-6 L8: such paths keep the `\\?\` prefix) | works, or note which action rejects the path |
 | W12 | Native timings | time `pack add`, `analyze`, `thumbs` on the full collection | record in `docs/status.md` |
 | earlier | Godot `.import` sidecars and GLB texture extraction (issue 17) | import a textured `.glb` with `--dest`, open the project in Godot 4, `git status --porcelain` | no asset file visible to git |
 | earlier | NTFS 8.3 short names (issue 19) | `dir /x` in a Godot project; `assetarium-cli import <id> --dest GIT~1/x` | refused |

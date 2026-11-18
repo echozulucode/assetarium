@@ -2,7 +2,7 @@
 type: plan
 project: "Assetarium"
 status: active
-version: 4
+version: 5
 updated: 2026-11-17
 phases:
   - id: 0
@@ -19,20 +19,20 @@ phases:
     status: complete
   - id: 3
     name: "Pack update"
-    status: in_progress
+    status: complete
   - id: 4
     name: "Analyzers and previews"
-    status: pending
+    status: complete
   - id: 5
     name: "Classification"
-    status: pending
+    status: complete
   - id: 6
     name: "Desktop app"
-    status: pending
+    status: in_progress
   - id: 7
     name: "Release and operations"
     status: pending
-current_phase: 3
+current_phase: 6
 ---
 
 # Assetarium — High-Level Plan
@@ -293,10 +293,10 @@ CLI commands mirror the tools and add the operations agents should not improvise
 | 0b. Contracts | Core types, manifest and ledger, SQLite schema, search API, CLI and MCP schemas, pack paths, taxonomy v1 | `docs/implementation-plan.md` contract v1 frozen 2026-11-17 after a fresh-eyes review (33 findings, all applied); Eric's approval pending |
 | 1. Core and CLI | Scan, hash, manifests, pack registry, logical grouping, ledger, SQLite, search; `scan`, `search`, `show`, `resolve`, `doctor` | Reproduces the OKF repo's 4,778 logical assets and 18,219 companion links on KayKit. `resolve` still works after the pack folder is moved to another drive Done 2026-11-17: oracle match, moved-root pass, 238 tests (`docs/status.md`) |
 | 2. MCP and project import | Read tools, `resolve_asset_files`, `assets.toml`, `assets.lock`, `sync` | An agent in a Godot test project finds and imports ten assets; no absolute path and no asset binary is committed Done 2026-11-17: QA-2 on real KayKit packs, FE-2 review fixed in WP-25, QA-2b re-verified at `a9c7989`, 325 tests (`docs/evidence/phase2/`) |
-| 3. Pack update | `pack update`, `pack diff`, carry-forward, tombstones, impact report | Replay v5 → v6.1 from manifests reproduces S1 exactly (implementation-plan §5.6: unchanged 25,102, moved 2,679, changed 6, new 423, removed 14; 0 old IDs on two paths) and only new or changed payloads are queued |
-| 4. Analyzers and previews | glTF, OBJ, PNG, sheet, audio and font metadata; thumbnails; contact sheets; `preview_assets` | 48-cell sheet in under 2 s warm; pathological dataset passes without a crash |
-| 5. Classification | Taxonomy, rule packs for KayKit, Kenney and LimeZu, `classify`, audit queue, kits migrated from `asset-index/curated` | Rule coverage and model residual measured per pack; audit accuracy recorded |
-| 6. Desktop app | Gallery, facets, 3D viewer with rotation, audio player, sheet slicer, drag-out | Iconarium-level scroll and search performance at 250,000 files |
+| 3. Pack update | `pack update`, `pack diff`, carry-forward, tombstones, impact report | Replay v5 → v6.1 from manifests reproduces S1 exactly (implementation-plan §5.6: unchanged 25,102, moved 2,679, changed 6, new 423, removed 14; 0 old IDs on two paths) and only new or changed payloads are queued Done 2026-11-18: both replays exact; the real folders on the VM give the same numbers (QA-3); fixes re-verified (QA-3b, WP-34) |
+| 4. Analyzers and previews | glTF, OBJ, PNG, sheet, audio and font metadata; thumbnails; contact sheets; `preview_assets` | 48-cell sheet in under 2 s warm; pathological dataset passes without a crash Done 2026-11-18: 0.11–0.18 s warm, 0.95 s cold; pathological set without a panic (QA-4); FE-4 fixed (WP-45) |
+| 5. Classification | Taxonomy, rule packs for KayKit, Kenney and LimeZu, `classify`, audit queue, kits migrated from `asset-index/curated` | Rule coverage and model residual measured per pack; audit accuracy recorded Done 2026-11-18 on subsets: LimeZu ME_Theme_Sorter 70.9 % (Python 71.4 %), KayKit 6 sub-packs 90.9 %, Kenney 2 kits 74.6 %; audits 17/20 on two samples (QA-5); full collections on Windows (issue 25); FE-5 fixed (WP-55) |
+| 6. Desktop app | Gallery, facets, 3D viewer with rotation, audio player, sheet slicer, drag-out | Iconarium-level scroll and search performance at 250,000 files In progress: QA-6 and FE-6 fixes (WP-65); Windows checklist W1–W12 by Eric |
 | 7. Release and operations | NSIS installer, updater, CLI on PATH, maintenance runbooks | Installed build passes the Windows validation checklist |
 
 Phases 1 to 3 deliver your stated top priority without any UI work. Phase 6 can start in parallel after Phase 4 because the UI depends only on frozen contracts.
