@@ -56,3 +56,87 @@ impl Default for Limits {
         }
     }
 }
+
+// ------------------------------------------------------------------ crate-internal helpers
+
+use std::cell::Cell;
+
+use serde::Serialize;
+
+use crate::{AnalysisEnvelope, AnalysisStatus, IndexFacts};
+
+/// A string copied out of a file, cut to `max_name_chars` characters (untrusted data).
+pub(crate) fn cut(s: &str, limits: &Limits) -> String {
+    s.chars().take(limits.max_name_chars).collect()
+}
+
+/// Push a name into a bounded list; returns false (and sets `*truncated`) at `max_names`.
+pub(crate) fn push_name(
+    list: &mut Vec<String>,
+    s: &str,
+    limits: &Limits,
+    truncated: &mut bool,
+) -> bool {
+    if list.len() >= limits.max_names {
+        *truncated = true;
+        return false;
+    }
+    list.push(cut(s, limits));
+    true
+}
+
+/// Build an envelope around serializable facts.
+pub(crate) fn envelope<T: Serialize>(
+    analyzer: &str,
+    version: u32,
+    status: AnalysisStatus,
+    reason: Option<String>,
+    index: IndexFacts,
+    facts: &T,
+) -> AnalysisEnvelope {
+    AnalysisEnvelope {
+        format: 1,
+        analyzer: analyzer.to_owned(),
+        version,
+        status,
+        reason,
+        index,
+        facts: serde_json::to_value(facts).unwrap_or(serde_json::Value::Null),
+    }
+}
+
+/// True when `[`/`{` nesting outside strings exceeds `max` (raw bytes, before parsing).
+pub(crate) fn json_depth_exceeds(b: &[u8], max: usize) -> bool {
+    let (mut depth, mut in_str, mut esc) = (0usize, false, false);
+    for &c in b {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if c == b'\\' {
+                esc = true;
+            } else if c == b'"' {
+                in_str = false;
+            }
+        } else {
+            match c {
+                b'"' => in_str = true,
+                b'[' | b'{' => {
+                    depth += 1;
+                    if depth > max {
+                        return true;
+                    }
+                }
+                b']' | b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+thread_local! {
+    /// Test hook (`panic_is_recorded`): when set on the calling thread, `analyze` panics inside
+    /// its `catch_unwind` body. Thread-local so parallel tests do not interfere.
+    #[doc(hidden)]
+    pub static TEST_PANIC: Cell<bool> = const { Cell::new(false) };
+}

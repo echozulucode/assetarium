@@ -1,0 +1,97 @@
+{
+ "normalize": [
+  {
+   "input": "Root",
+   "expected": "root"
+  },
+  {
+   "input": "upperarm.l",
+   "expected": "upperarml"
+  },
+  {
+   "input": "mixamorig:Hand",
+   "expected": "hand"
+  },
+  {
+   "input": "Armature|Spine_01",
+   "expected": "armaturespine_01"
+  },
+  {
+   "input": "a:b:Hips",
+   "expected": "hips"
+  },
+  {
+   "input": "Bone.001",
+   "expected": "bone001"
+  },
+  {
+   "input": "Ünï",
+   "expected": "n"
+  },
+  {
+   "input": "é",
+   "expected": ""
+  },
+  {
+   "input": "  ",
+   "expected": ""
+  },
+  {
+   "input": "_x_",
+   "expected": "_x_"
+  },
+  {
+   "input": "Hips",
+   "expected": "hips"
+  },
+  {
+   "input": "hips",
+   "expected": "hips"
+  }
+ ],
+ "signatures": [
+  {
+   "joints": [
+    "Root",
+    "upperarm.l",
+    "mixamorig:Hand"
+   ],
+   "expected": "rig:32822072fba6b95c"
+  },
+  {
+   "joints": [
+    "hand",
+    "root",
+    "upperarml"
+   ],
+   "expected": "rig:32822072fba6b95c"
+  },
+  {
+   "joints": [
+    "ROOT",
+    "Root",
+    "root"
+   ],
+   "expected": "rig:92a2b787a06d7272"
+  },
+  {
+   "joints": [
+    "Armature:Hips",
+    "mixamorig:Hips",
+    "Hips"
+   ],
+   "expected": "rig:c12b5e0c0cdf97dc"
+  },
+  {
+   "joints": [],
+   "expected": null
+  },
+  {
+   "joints": [
+    "...",
+    ":"
+   ],
+   "expected": null
+  }
+ ]
+}
