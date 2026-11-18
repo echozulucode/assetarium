@@ -6,6 +6,7 @@ blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
   - "Phase 3: WP-30 interface freeze (architect), then WP-31 and WP-32 in parallel, WP-26 fixes for issues 18 and 20 (plan decisions 17-18), QA-3 replay, FE-3; stop at the Phase 3 gate"
+  - "After the Phase 3 gate: create the real catalog and add KayKit v5 from the OKF listing, then update to 6.1.0 (plan decision 19)"
   - "Eric on Windows: `just ci`; Godot 4 import of a textured .glb with --dest, then `git status` (issue 17); 8.3 short names (issue 19); `pack add` of the whole KayKit folder; cold-open re-measure (issue 13); long paths and junctions"
   - "Eric, on Windows: s5-bench walk on the KayKit folder; S3 tauri-shell selftest"
 ---
@@ -27,7 +28,7 @@ Newest session first.
 **Choices made under ambiguity:**
 - The hash-only replay runs in the container rather than on the VM, where one shell call is capped at 180 s.
 - Lead rulings on WP-30: the replay's asset-level numbers are hard acceptance; exit code 6 = "incomplete, run again"; missing references refuse unless `--allow-missing-refs`; sub-pack identity runs the content round before the structure round.
-- Waiting for Eric, built on the architect's recommendation meanwhile: revival of a removed asset (same sub-pack and key, else same hash) and whether KayKit enters the real catalog at v5 first.
+- Eric (22:30) settled the two open questions: revival as proposed (plan decision 20); KayKit enters his real catalog at v5 first, then `pack update` to 6.1.0, after the Phase 3 gate (decision 19).
 
 ## Phase 2 done: MCP and project import (2026-11-17, late evening)
 
