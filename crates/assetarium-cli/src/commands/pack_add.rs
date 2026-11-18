@@ -50,6 +50,11 @@ pub struct Args {
     /// Forget the saved walk and walk again
     #[arg(long)]
     pub rescan: bool,
+    /// Hash every file again, ignoring the hash cache. The cache is keyed on path, size, mtime
+    /// and file ID, so a content change that keeps the size and restores the mtime is invisible
+    /// to it; use this when that matters
+    #[arg(long)]
+    pub no_cache: bool,
     /// Release version label, e.g. 1.0.0
     #[arg(long)]
     pub version: String,
@@ -92,6 +97,7 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
         let pack: PackId = args.pack.parse().map_err(map_core)?;
         let version: ReleaseVersion = args.version.parse().map_err(map_core)?;
         crate::commands::pack_update::install_progress(global);
+        stage::set_no_cache(args.no_cache);
         let req = PackAddRequest {
             pack,
             from,
@@ -140,6 +146,7 @@ fn run_listed(global: &Global, args: Args, listing: PathBuf) -> ExitCode {
             ));
         }
         crate::commands::pack_update::install_progress(global);
+        stage::set_no_cache(args.no_cache);
         let pack: PackId = args.pack.parse().map_err(map_core)?;
         let version: ReleaseVersion = args.version.parse().map_err(map_core)?;
         let format: ListingFormat = args.format.as_deref().unwrap_or("assetarium").parse()?;

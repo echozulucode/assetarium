@@ -58,6 +58,11 @@ pub struct Args {
     /// Forget the saved walk of the folder and walk it again
     #[arg(long, conflicts_with = "apply")]
     pub rescan: bool,
+    /// Hash every file again, ignoring the hash cache. The cache is keyed on path, size, mtime
+    /// and file ID, so a content change that keeps the size and restores the mtime is invisible
+    /// to it; use this when that matters
+    #[arg(long, conflicts_with = "apply")]
+    pub no_cache: bool,
     /// Apply a staged report.json
     #[arg(long)]
     pub apply: Option<PathBuf>,
@@ -149,6 +154,7 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
         seq,
         budget_secs,
         rescan,
+        no_cache,
         apply,
         accept_tombstones,
         relink,
@@ -188,7 +194,12 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
                         r.pack, r.release
                     );
                 }
-                for w in &r.warnings {
+                // The "nothing to apply" line above already says it (WP-34); JSON keeps the warning.
+                for w in r
+                    .warnings
+                    .iter()
+                    .filter(|w| !w.starts_with("nothing to apply"))
+                {
                     eprintln!("warning: {w}");
                 }
             }
@@ -200,6 +211,7 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             .parse()
             .map_err(map_core)?;
         install_progress(global);
+        stage::set_no_cache(no_cache);
         let clock = clock_from_env();
         let mut minter = minter_from_env()?;
         let budget = budget_secs.map(Duration::from_secs);
