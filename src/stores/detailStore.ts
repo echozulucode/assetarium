@@ -16,6 +16,9 @@ interface DetailStore {
 
   show(id: AssetId | null): void;
   setRelatedMode(mode: RelatedResponse["mode"]): void;
+  /** The catalog changed (tag edit, job, update): drop cached views, re-fetch the shown one in
+   *  place (the old view stays on screen until the new one arrives). */
+  invalidate(): void;
   reset(): void;
 }
 
@@ -69,6 +72,24 @@ export const useDetail = create<DetailStore>((set, get) => ({
     set({ relatedMode: mode });
     const id = get().id;
     if (id) void loadRelated(id, mode);
+  },
+
+  invalidate() {
+    cache.clear();
+    const id = get().id;
+    if (!id) return;
+    const my = ++seq;
+    backend()
+      .getAssetView(id)
+      .then((view) => {
+        if (my !== seq) return;
+        cache.set(id, view);
+        set({ view, loading: false, error: null });
+        void loadRelated(id, get().relatedMode);
+      })
+      .catch(() => {
+        /* keep the old view; the next selection re-fetches */
+      });
   },
 
   reset() {

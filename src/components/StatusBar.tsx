@@ -4,6 +4,7 @@ import { formatCount, plural } from "../lib/format";
 import { useApp } from "../stores/appStore";
 import { useSearch } from "../stores/searchStore";
 import { useSelection } from "../stores/selectionStore";
+import { JobsMenu } from "./JobsMenu";
 
 const JOB_LABEL: Record<JobStatus["job"], string> = { analyze: "Analyzing", thumbs: "Rendering thumbnails" };
 
@@ -56,6 +57,7 @@ export function StatusBar() {
         )}
       </div>
       <div className="flex items-center justify-end gap-3">
+        <JobsMenu />
         {selected > 0 && <span className="text-fg">{formatCount(selected)} selected</span>}
         {(kind === "mock" || kind === "bridge") && <span className="rounded-[4px] border border-line px-1.5 text-[10.5px] tracking-wide text-fg-subtle uppercase">{kind} data</span>}
         <span className="text-fg-subtle">gen {catalog.generation}</span>

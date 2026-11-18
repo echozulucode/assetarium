@@ -2,6 +2,7 @@ import { Copy, Download, FolderSearch, Info, Link2, X } from "lucide-react";
 import { useMemo } from "react";
 import { backend } from "../app/backendRef";
 import { copyPaths, copyText, revealAsset } from "../app/commands";
+import { useDialogs } from "../app/dialogs";
 import { formatCount, modKey } from "../lib/format";
 import { cardCache } from "../stores/cardCache";
 import { useSelection } from "../stores/selectionStore";
@@ -22,6 +23,7 @@ export function buildItems(ids: string[], primary: string): MenuEntry[] {
     return [
       { type: "heading", id: "h", label: `${formatCount(ids.length)} assets selected` },
       { id: "paths", label: "Copy paths", icon: <Link2 size={15} />, shortcut: `${modKey}+C`, onSelect: () => void copyPaths(ids) },
+      { id: "import", label: "Import into project…", icon: <Download size={15} />, onSelect: () => useDialogs.getState().openImport(ids) },
       { id: "details", label: "Show details", icon: <Info size={15} />, onSelect: () => useUi.getState().setDetailOpen(true) },
       { type: "separator", id: "s1" },
       { id: "clear", label: "Clear selection", icon: <X size={15} />, shortcut: "Esc", onSelect: () => useSelection.getState().clear() },
@@ -34,7 +36,7 @@ export function buildItems(ids: string[], primary: string): MenuEntry[] {
     { id: "handle", label: "Copy handle", icon: <Copy size={15} />, disabled: !card, onSelect: () => card && void copyText(card.handle, "handle") },
     { type: "separator", id: "s0" },
     { id: "reveal", label: "Show in Explorer", icon: <FolderSearch size={15} />, disabled: !desktop, secondary: desktop ? undefined : "desktop app", onSelect: () => void revealAsset(id) },
-    { id: "import", label: "Import into project…", icon: <Download size={15} />, onSelect: () => useUi.getState().setDetailOpen(true) },
+    { id: "import", label: "Import into project…", icon: <Download size={15} />, onSelect: () => useDialogs.getState().openImport([id]) },
     { type: "separator", id: "s1" },
     { id: "details", label: "Show details", icon: <Info size={15} />, shortcut: "Enter", onSelect: () => useUi.getState().setDetailOpen(true) },
   ];

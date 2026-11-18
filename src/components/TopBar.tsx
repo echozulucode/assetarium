@@ -5,6 +5,7 @@ import { backend } from "../app/backendRef";
 import { clampCell, MAX_CELL, MIN_CELL } from "../lib/gridMath";
 import { useApp } from "../stores/appStore";
 import { useUi } from "../stores/uiStore";
+import { jobItems } from "./JobsMenu";
 import { Menu, type MenuEntry } from "./Menu";
 import { SearchBar } from "./SearchBar";
 
@@ -130,6 +131,7 @@ const FORMATS: Settings["preferredFormat"][] = ["glb", "gltf", "fbx", "obj"];
 
 function SettingsMenu() {
   const settings = useApp((s) => s.settings);
+  const jobs = useApp((s) => s.jobs);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const items: MenuEntry[] = settings
     ? [
@@ -142,8 +144,7 @@ function SettingsMenu() {
         { id: "auto", label: "Analyze new packs automatically", role: "menuitemcheckbox", checked: settings.autoAnalyze, keepOpen: true, onSelect: () => void useApp.getState().updateSettings({ autoAnalyze: !settings.autoAnalyze }) },
         { id: "grid", label: "Show grid in 3D viewer", role: "menuitemcheckbox", checked: settings.viewerGrid, keepOpen: true, onSelect: () => void useApp.getState().updateSettings({ viewerGrid: !settings.viewerGrid }) },
         { type: "separator", id: "s3" },
-        { id: "analyze", label: "Analyze packs", onSelect: () => void useApp.getState().startJob("analyze") },
-        { id: "thumbs", label: "Render thumbnails", onSelect: () => void useApp.getState().startJob("thumbs") },
+        ...jobItems(jobs, undefined).filter((e) => e.type !== "heading"),
       ]
     : [];
   return (
