@@ -7,3 +7,11 @@ spikes/**/target/
 
 # build output
 /target/
+
+# UI build output (contract v5)
+node_modules/
+/dist/
+/src-tauri/gen/
+/src-tauri/binaries/
+/src-tauri/target/
+/datasets/pathological/

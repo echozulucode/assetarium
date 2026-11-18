@@ -615,6 +615,7 @@ impl CatalogReader {
                 .collect(),
             facets,
             kits,
+            analysis: None,
         })
     }
 

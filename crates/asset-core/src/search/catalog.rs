@@ -1613,3 +1613,60 @@ impl CatalogCell {
         self.current().search(req)
     }
 }
+
+// ---------------------------------------------------------------- app gallery (contract v5 §19.5.4)
+
+/// Every matching asset, ranked, as row numbers into this snapshot (WP-44). A row number is valid
+/// only for the snapshot's `(epoch, generation)`; the app sends both back with `hits_for_rows`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RankedRows {
+    pub epoch: String,
+    pub generation: i64,
+    pub rows: Vec<u32>,
+}
+
+/// Counts of the current result set per facet value (WP-44). `values` sorted by count desc, then
+/// value; at most `max_values` per facet plus `other`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FacetCounts {
+    pub total: usize,
+    /// Facet name (`pack`, `kind`, `category`, `format`, `tag`, `rigged`, `animated`, `tile_size`,
+    /// `license`, `status`, and taxonomy facets such as `theme`) -> `(value, count)`.
+    pub facets: Vec<(String, Vec<(String, usize)>)>,
+    /// Values beyond `max_values`, per facet.
+    pub other: Vec<(String, usize)>,
+}
+
+impl Catalog {
+    /// Asset level only, no limit or cursor; same grammar, filters, ranking and ties as
+    /// [`Catalog::search`] (its first page equals the first rows here). 250k assets: p95 <= the
+    /// §7 bars plus 10 ms.
+    pub fn ranked_rows(&self, query: &str, filters: &Filters) -> Result<RankedRows, CoreError> {
+        let _ = (query, filters);
+        todo!("WP-44")
+    }
+
+    /// Hits for rows of this snapshot, in the given order; `None` for an out-of-range row.
+    /// `matched` is computed against `query` when given (snippet for the card tooltip).
+    pub fn hits_for_rows(&self, rows: &[u32], query: Option<&str>) -> Vec<Option<AssetHit>> {
+        let _ = (rows, query);
+        todo!("WP-44")
+    }
+
+    /// Row of an asset ID in this snapshot.
+    pub fn row_of(&self, asset_id: &str) -> Option<u32> {
+        let _ = asset_id;
+        todo!("WP-44")
+    }
+
+    /// Facet counts over the result set of `query` + `filters` (asset level).
+    pub fn facet_counts(
+        &self,
+        query: &str,
+        filters: &Filters,
+        max_values: usize,
+    ) -> Result<FacetCounts, CoreError> {
+        let _ = (query, filters, max_values);
+        todo!("WP-44")
+    }
+}

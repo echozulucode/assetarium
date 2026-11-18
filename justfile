@@ -5,17 +5,63 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-ExecutionPoli
 default:
     @just --list --unsorted
 
-# The gate: formatting, lints, tests
+# The gate on Windows (Eric): formatting, lints, type check, all tests including the Tauri shell
 ci: check test
 
-# Formatting and clippy with warnings as errors
-check:
+# Formatting, TypeScript and clippy with warnings as errors
+check: deps
     cargo fmt --all -- --check
+    npx tsc -b
     cargo clippy --workspace --all-targets -- -D warnings
 
-# All workspace tests (fixtures only; never the asset folders)
-test:
+# All workspace tests (fixtures only; never the asset folders) and UI unit tests
+test: deps
     cargo test --workspace
+    npm test
+
+# The Rust gate in the Linux build container (no WebKitGTK): everything except the Tauri shell
+# crate `assetarium` (contract v5 §19.5.2)
+ci-core:
+    cargo fmt --all -- --check
+    cargo clippy --workspace --exclude assetarium --all-targets -- -D warnings
+    cargo test --workspace --exclude assetarium
+
+# The UI gate (any machine with Node 22): type check and unit tests
+ci-ui: deps
+    npx tsc -b
+    npm test
+
+# Run the desktop app in dev mode on this machine's catalog (Vite hot reload + Rust backend)
+dev: deps
+    npm run tauri dev
+
+# UI only, in a browser, against the built-in mock backend (no Rust needed)
+dev-ui: deps
+    npm run dev:mock
+
+# UI in a browser against a real catalog through the dev bridge (run `just bridge` first)
+dev-ui-bridge: deps
+    npm run dev:bridge
+
+# Dev bridge: the app's commands over HTTP on 127.0.0.1:1430 (catalog from config.toml or --catalog)
+bridge *ARGS:
+    cargo run -q --release -p assetarium-app --bin assetarium-bridge -- {{ARGS}}
+
+# Installer (NSIS, bundles assetarium-cli) in target/release/bundle/nsis/. Prototype: unsigned, no updater
+build: deps
+    npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
+
+# Debug build of the app without installers
+build-debug: deps
+    npm run tauri build -- --debug --no-bundle
+
+# Install JavaScript dependencies when missing or when package.json / package-lock.json changed
+deps:
+    @node tools/ensure-deps.mjs
+
+# Screenshots of the UI states (mock backend by default; BACKEND=bridge for a real catalog)
+screenshots: deps
+    npm run screenshots
 
 # asset-core tests only
 test-core:
@@ -40,6 +86,14 @@ mcp-inspect:
 # Phase 1 acceptance against the real KayKit folder and the OKF repo (implementation-plan §5.6); not in ci
 oracle-kaykit ROOT OKF *ARGS:
     cargo run -q --release -p asset-core --example oracle_kaykit -- "{{ROOT}}" "{{OKF}}" {{ARGS}}
+
+# Generate the deterministic pathological dataset (hostile files for every analyzer; contract v5 §19.2.10)
+datasets:
+    cargo run -q --release -p asset-analyze --example gen_pathological -- datasets/pathological
+
+# Render benchmark over a folder of models/images (p50/p95 per format; S2 parity)
+bench-render DIR:
+    cargo run -q --release -p asset-render --example bench_render -- "{{DIR}}"
 
 # Phase 3 acceptance, core level (WP-31): v5 -> v6.1 replay from listings, no asset file read
 # (implementation-plan §5.6, §18.10). DIR holds v5.okf.ndjson, v61.manifest.ndjson, refs.ndjson,

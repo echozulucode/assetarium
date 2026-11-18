@@ -1,1 +1,81 @@
-//! Per-format metadata and rig signatures (Phase 4). Owner: analyzer-engineer. Empty until Phase 4.
+//! Per-format metadata and rig signatures (Phase 4). Owner: analyzer-engineer (WP-41).
+//! Contract: `docs/implementation-plan.md` §19.2 (contract v5). Only the lead edits this file.
+//!
+//! Pure functions over bytes: this crate opens no file. The caller (asset-catalog) reads the file
+//! through `resolve`, and gives the analyzer a [`Fetch`] for files a model references, which only
+//! returns files of the same pack release (§19.2.2). Every input is hostile until proven
+//! otherwise: limits apply before parsing, and a failure is a recorded [`AnalysisEnvelope`] with
+//! status `failed`, never a panic or an error that stops a batch.
+
+pub mod atlas;
+pub mod audio;
+pub mod fbx;
+pub mod font;
+pub mod gltf_facts;
+pub mod image_facts;
+pub mod limits;
+pub mod obj;
+pub mod rig;
+pub mod sheet;
+
+pub use asset_core::facts::{AnalysisEnvelope, AnalysisStatus, IndexFacts};
+pub use limits::Limits;
+
+/// Loads a file referenced by the file being analyzed. `uri` is the reference exactly as written
+/// in the file (untrusted). Implementations resolve it relative to the source file, refuse
+/// anything outside the pack release, and enforce `Limits::max_fetch_bytes`.
+pub type Fetch<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;
+
+/// Analyzer versions. Bump one when its output changes; the cache misses on the new version.
+pub mod versions {
+    pub const GLTF: u32 = 1;
+    pub const OBJ: u32 = 1;
+    pub const MTL: u32 = 1;
+    pub const FBX: u32 = 1;
+    pub const IMAGE: u32 = 1;
+    pub const ATLAS: u32 = 1;
+    pub const AUDIO: u32 = 1;
+    pub const FONT: u32 = 1;
+}
+
+/// Which analyzer handles a file, by lowercased extension (§19.2.1). `None`: no analysis.
+pub fn analyzer_for(ext: &str) -> Option<(&'static str, u32)> {
+    Some(match ext {
+        "gltf" | "glb" => ("gltf", versions::GLTF),
+        "obj" => ("obj", versions::OBJ),
+        "mtl" => ("mtl", versions::MTL),
+        "fbx" => ("fbx", versions::FBX),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tga" => ("image", versions::IMAGE),
+        "xml" | "json" | "atlas" => ("atlas", versions::ATLAS),
+        "wav" | "ogg" | "mp3" | "flac" => ("audio", versions::AUDIO),
+        "ttf" | "otf" | "fnt" => ("font", versions::FONT),
+        _ => return None,
+    })
+}
+
+/// Run the analyzer for `ext` on `bytes`. Never panics outward: the body runs under
+/// `catch_unwind`, and a panic becomes status `failed`, reason `panic`. `name` is the file stem
+/// (for sheet hints such as `_16x16`), untrusted.
+pub fn analyze(
+    ext: &str,
+    name: &str,
+    bytes: &[u8],
+    fetch: Fetch<'_>,
+    limits: &Limits,
+) -> Option<AnalysisEnvelope> {
+    let _ = (ext, name, bytes, fetch, limits);
+    todo!("WP-41")
+}
+
+/// A failed envelope (helper for callers that could not even read the file).
+pub fn failed(analyzer: &str, version: u32, reason: impl Into<String>) -> AnalysisEnvelope {
+    AnalysisEnvelope {
+        format: 1,
+        analyzer: analyzer.to_owned(),
+        version,
+        status: AnalysisStatus::Failed,
+        reason: Some(reason.into()),
+        index: IndexFacts::default(),
+        facts: serde_json::Value::Null,
+    }
+}

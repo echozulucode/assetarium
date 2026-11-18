@@ -9,3 +9,20 @@ description = "Per-format metadata and rig signatures (Phase 4)."
 
 [dependencies]
 asset-core = { path = "../asset-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+blake3.workspace = true
+unicode-normalization = "0.1"
+memchr = "2"
+base64 = "0.22"
+# Same pins as spike S2 (render-cpu/Cargo.lock), without the `import` feature: no crate in this
+# workspace lets gltf read the file system; external URIs go through the caller's fetch.
+gltf = { version = "=1.4.1", default-features = false, features = ["utils", "names", "extensions", "KHR_texture_transform", "KHR_materials_unlit"] }
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tga"] }
+# Pure-Rust audio decoding (MPL-2.0). Pinned: bump deliberately.
+symphonia = { version = "=0.6.1", default-features = false, features = ["wav", "pcm", "adpcm", "ogg", "vorbis", "mp3", "flac"] }
+ttf-parser = "=0.25.1"
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,28 @@
+[package]
+name = "assetarium-app"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Assetarium desktop app core without Tauri: commands, protocols, thumbnail pool, jobs, dev bridge (contract v5 §19.5)."
+
+[dependencies]
+asset-core = { path = "../asset-core" }
+asset-catalog = { path = "../asset-catalog" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+http.workspace = true
+crossbeam-channel = "0.5"
+# Dev bridge only (S3 emu-server pin): serves the same commands to a plain browser on 127.0.0.1.
+tiny_http = "=0.12.0"
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "assetarium-bridge"
+path = "src/bin/assetarium-bridge.rs"

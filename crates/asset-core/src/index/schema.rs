@@ -105,11 +105,28 @@ pub const INDEX_MIGRATIONS: &[Migration] = &[Migration {
 }];
 
 /// Cache migrations (separate `user_version`; never rebuilt by an index migration).
-pub const CACHE_MIGRATIONS: &[Migration] = &[Migration {
-    name: "0001_initial",
-    sql: CACHE_V1,
-    rebuild: false,
-}];
+pub const CACHE_MIGRATIONS: &[Migration] = &[
+    Migration {
+        name: "0001_initial",
+        sql: CACHE_V1,
+        rebuild: false,
+    },
+    Migration {
+        name: "0002_previews",
+        sql: CACHE_V2,
+        rebuild: false,
+    },
+];
+
+/// Contract v5 §19.3.3: failed renders are remembered per key and renderer version, so a hostile
+/// file is not re-rendered on every scroll; `analysis` gains an index by analyzer for `analyze`
+/// progress counts. `thumbs.blob` holds the render key (§19.3.2), which is the file's `b3:` hash
+/// for single-file sources.
+const CACHE_V2: &str = "
+CREATE TABLE thumb_failures (key TEXT NOT NULL, renderer_version INTEGER NOT NULL,
+  reason TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (key, renderer_version));
+CREATE INDEX idx_analysis_analyzer ON analysis(analyzer, version);
+";
 
 /// `cache.sqlite3` beside `index.sqlite3`.
 pub fn cache_path_for(index_db: &Path) -> PathBuf {

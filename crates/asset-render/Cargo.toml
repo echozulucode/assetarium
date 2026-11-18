@@ -9,3 +9,15 @@ description = "CPU thumbnail renderer and contact sheets (Phase 4)."
 
 [dependencies]
 asset-core = { path = "../asset-core" }
+serde.workspace = true
+thiserror.workspace = true
+base64 = "0.22"
+# Spike S2 pins (render-cpu/Cargo.lock); `import` off (no file-system access, §19.3.1).
+gltf = { version = "=1.4.1", default-features = false, features = ["utils", "names", "extensions", "KHR_texture_transform", "KHR_materials_unlit"] }
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tga"] }
+# Lossy WebP for the thumbnail cache (S2: q80, 5 ms). Builds libwebp from C (cc); see §19.3.2 fallback.
+webp = "=0.3.1"
+ab_glyph = "=0.2.32"
+
+[dev-dependencies]
+tempfile = "3"

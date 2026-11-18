@@ -6,6 +6,8 @@ members = [
     "crates/asset-render",
     "crates/asset-catalog",
     "crates/assetarium-cli",
+    "crates/assetarium-app",
+    "src-tauri",
 ]
 
 [workspace.package]

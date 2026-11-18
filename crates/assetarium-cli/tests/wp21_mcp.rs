@@ -18,8 +18,10 @@ use serde_json::{json, Value};
 
 const BIN: &str = env!("CARGO_BIN_EXE_assetarium-cli");
 
-const READ_TOOLS: [&str; 8] = [
+// contract v5 §19.3.7: preview_assets is read-only and always listed.
+const READ_TOOLS: [&str; 9] = [
     "search_assets",
+    "preview_assets",
     "get_asset",
     "resolve_asset_files",
     "list_packs",
@@ -191,8 +193,8 @@ async fn default_server_is_read_only_with_schemas_and_guidance() {
     let tools = c.list_all_tools().await.unwrap();
     let names: HashSet<_> = tools.iter().map(|t| t.name.to_string()).collect();
     assert_eq!(names, READ_TOOLS.iter().map(|s| s.to_string()).collect());
-    // Write tools and Phase 4 tools are absent (not merely refused).
-    for absent in ["import_assets", "tag_assets", "preview_assets"] {
+    // Write tools are absent (not merely refused).
+    for absent in ["import_assets", "tag_assets"] {
         assert!(!names.contains(absent), "{absent} must not be listed");
     }
     for t in &tools {
@@ -262,8 +264,8 @@ async fn flags_are_parsed_and_the_server_still_lists_the_read_tools() {
         names.contains("import_assets"),
         "listed with --allow-import"
     );
-    // `tag_assets` is Phase 5: nothing is registered even with --allow-tagging.
-    assert!(!names.contains("tag_assets"));
+    // contract v5 §19.4.5: --allow-tagging registers tag_assets.
+    assert!(names.contains("tag_assets"), "listed with --allow-tagging");
     c.cancel().await.unwrap();
 
     // A folder that does not exist is refused at start-up (usage error, nothing on stdout).

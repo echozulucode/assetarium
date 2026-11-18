@@ -155,6 +155,9 @@ pub struct AssetDetail {
     pub tags: Vec<TagDto>,
     pub facets: BTreeMap<String, Vec<String>>,
     pub kits: Vec<KitMembership>,
+    /// `get_asset include_analysis` / `show --analysis` (contract v5 §19.2.9); absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis: Option<crate::analysis::AssetAnalysis>,
 }
 
 /// One file of a resolved asset.

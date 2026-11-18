@@ -1,0 +1,32 @@
+[package]
+name = "assetarium"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Assetarium desktop application (thin Tauri shell over assetarium-app)"
+
+[lib]
+name = "assetarium_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+# Versions: exactly what Iconarium 0f051f3's Cargo.lock resolves (its installer is proven on
+# Eric's Windows machine). Pinned with `=`; bump deliberately together with package.json.
+[build-dependencies]
+tauri-build = { version = "=2.7.1", features = [] }
+
+[dependencies]
+assetarium-app = { path = "../crates/assetarium-app" }
+asset-catalog = { path = "../crates/asset-catalog" }
+tauri = { version = "=2.12.1", features = [] }
+tauri-plugin-dialog = "=2.8.1"
+tauri-plugin-opener = "=2.7.0"
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+# Native file drag-out (Iconarium `native/drag.rs`).
+drag = "=2.1.1"
+raw-window-handle = "=0.6.2"

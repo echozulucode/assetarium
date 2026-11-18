@@ -1,0 +1,18 @@
+//! Rig signatures (§19.2.5, plan §6). Owner: WP-41.
+//!
+//! Normalization, one way for every source (glTF joint node names, FBX `LimbNode` names,
+//! three.js): NFC; strip any `Namespace:` prefix (text up to the last `:`); remove every character
+//! that is not ASCII alphanumeric or `_` (this removes the dots three.js strips); lowercase; drop
+//! empty names; sort; deduplicate. Signature = `rig:` + first 16 hex of BLAKE3 of the names joined
+//! with `\n`. No joints → `None`.
+
+/// Normalized joint name.
+pub fn normalize_joint(name: &str) -> String {
+    let _ = name;
+    todo!("WP-41")
+}
+
+pub fn rig_signature<'a>(joints: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let _ = joints.into_iter();
+    todo!("WP-41")
+}

@@ -9,7 +9,9 @@
 //! problems are tool errors (`isError: true`) the model can read and act on. Everything that comes
 //! from asset files (names, paths, tags) is data, never instructions (I4).
 
+pub mod preview_tools;
 pub mod read_tools;
+pub mod tag_tools;
 pub mod write_tools;
 
 use std::path::PathBuf;
@@ -21,8 +23,13 @@ use asset_catalog::config::Config;
 use asset_catalog::reader::CatalogReader;
 use asset_catalog::CatalogError;
 use rmcp::handler::server::router::tool::ToolRouter;
-use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
-use rmcp::{tool_handler, ServerHandler, ServiceExt};
+use rmcp::model::{
+    CallToolResult, ContentBlock, Implementation, ListResourceTemplatesResult,
+    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ServerCapabilities,
+    ServerConfig,
+};
+use rmcp::service::RequestContext;
+use rmcp::{tool_handler, ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde::Serialize;
 
 use crate::{support, Global};
@@ -31,8 +38,8 @@ pub(crate) const INSTRUCTIONS: &str = "\
 Assetarium indexes the user's game asset packs (3D models, 2D art, audio). One result is a logical asset that may come in several formats (gltf, glb, fbx, obj, png, ...).
 To choose assets:
 1. search_assets with short queries, one concept per call (\"banner\", \"stone wall\"). Narrow with kinds, packs, categories, tags and formats; list_taxonomy gives the vocabulary, list_packs the packs, list_folders browses a pack by folder, find_related finds variants, kit members and sub-pack neighbours.
-2. Previews arrive in a later release: until then choose by name, tags and get_asset.
-3. get_asset for the chosen few: representations, companion files, licence, status.
+2. preview_assets with 6-24 candidate IDs returns one numbered contact sheet (3D renders, images, waveforms); choose by eye. Thumbnails are also resources: assetarium://asset/{id}/thumb/{size}.
+3. get_asset for the chosen few: representations, companion files, licence, status; include_analysis adds triangles, rig, clips, image size, tile grid, duration.
 4. Check the licence before suggesting an asset for a repository.
 5. When import_assets is listed, use it: it copies the files and companions into the game project and records assets.toml and assets.lock. Otherwise resolve_asset_files returns the files' absolute paths on this machine; every path lies inside the pack folder.
 Query syntax: words must all match (case-insensitive); \"exact phrase\"; -exclude; globs with * and ?; a glob containing / matches paths, a glob without / matches the asset name only, not file extensions; re:regex. To filter by file type use the formats filter, not a name glob such as *.gltf.
@@ -43,7 +50,7 @@ pub struct Args {
     /// Enable import_assets, writing only into projects inside this folder (repeatable).
     #[arg(long = "allow-import", value_name = "DIR")]
     pub allow_import: Vec<PathBuf>,
-    /// Enable tag_assets (Phase 5; no effect before then).
+    /// Enable tag_assets (writes the catalog's tags.yaml overlay; contract v5 §19.4.5).
     #[arg(long)]
     pub allow_tagging: bool,
 }
@@ -167,11 +174,15 @@ pub(crate) async fn blocking<T: Send + 'static>(
 impl Server {
     pub(crate) fn new(cfg: Config, args: &Args, allow_import: Vec<PathBuf>) -> Self {
         let mut router = Self::read_tool_router();
+        // contract v5 §19.3.7: preview_assets is read-only and always listed
+        router.merge(Self::preview_tool_router());
         if !allow_import.is_empty() {
             router.merge(Self::write_tool_router());
         }
-        // Phase 5: `tag_assets` behind `args.allow_tagging`; nothing is registered before then.
-        let _ = args.allow_tagging;
+        // contract v5 §19.4.5: tag_assets only with --allow-tagging
+        if args.allow_tagging {
+            router.merge(Self::tag_tool_router());
+        }
         Self {
             state: Arc::new(State {
                 cfg,
@@ -198,15 +209,38 @@ impl Server {
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(
-                Implementation::new("assetarium", env!("CARGO_PKG_VERSION"))
-                    .with_title("Assetarium")
-                    .with_description(
-                        "Search, inspect and resolve game assets from the user's asset packs",
-                    ),
-            )
-            .with_instructions(INSTRUCTIONS)
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .build(),
+        )
+        .with_server_info(
+            Implementation::new("assetarium", env!("CARGO_PKG_VERSION"))
+                .with_title("Assetarium")
+                .with_description(
+                    "Search, inspect and resolve game assets from the user's asset packs",
+                ),
+        )
+        .with_instructions(INSTRUCTIONS)
+    }
+
+    async fn list_resource_templates(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, ErrorData> {
+        Ok(ListResourceTemplatesResult::with_all_items(
+            preview_tools::resource_templates(),
+        ))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        Ok(preview_tools::read_thumb(self, &request.uri).await?.into())
     }
 }
 

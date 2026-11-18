@@ -1,4 +1,4 @@
-//! Assetarium core. Contracts: `docs/implementation-plan.md` (contract_version 1).
+//! Assetarium core. Contracts: `docs/implementation-plan.md` (contract_version 5).
 //!
 //! Module ownership (implementation-plan §13): only the lead edits this file.
 
@@ -28,6 +28,10 @@ pub mod index;
 pub mod search;
 // WP-31
 pub mod subpack;
+// WP-44 (contract v5 §19.2.6)
+pub mod facts;
+// WP-51 (contract v5 §19.4)
+pub mod classify;
 
 pub use error::{CoreError, GuardError, PathError};
 pub use relpath::RelPath;

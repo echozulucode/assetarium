@@ -1,4 +1,4 @@
-//! `assetarium-cli`: commands and the MCP server. Contract: `docs/implementation-plan.md` §9, §18.
+//! `assetarium-cli`: commands and the MCP server. Contract: `docs/implementation-plan.md` §9, §18, §19.6.
 //! Only the lead edits this file (implementation-plan §13): it declares and dispatches every
 //! command; each command file owns its `Args` and behaviour.
 
@@ -93,6 +93,20 @@ enum Command {
     Sync(commands::sync::Args),
     /// Registered game projects for impact reports (Phase 3)
     Projects(commands::projects::Args),
+    /// Analyze files of the current releases into the cache (Phase 4)
+    Analyze(commands::analyze::Args),
+    /// Warm the thumbnail cache (Phase 4)
+    Thumbs(commands::thumbs::Args),
+    /// Numbered contact sheet of assets (Phase 4)
+    Preview(commands::preview::Args),
+    /// Classify: rules, review queue, LLM batch (Phase 5)
+    Classify(commands::classify::Args),
+    /// Audit a classification run (Phase 5)
+    Audit(commands::audit::Args),
+    /// Edit overlay tags in tags.yaml (Phase 5)
+    Tag(commands::tag::Args),
+    /// Migrate data from older indexes (Phase 5)
+    Migrate(commands::migrate::Args),
 }
 
 #[derive(Subcommand, Debug)]
@@ -143,5 +157,12 @@ fn main() -> ExitCode {
         Command::Import(a) => commands::import::run(g, a),
         Command::Sync(a) => commands::sync::run(g, a),
         Command::Projects(a) => commands::projects::run(g, a),
+        Command::Analyze(a) => commands::analyze::run(g, a),
+        Command::Thumbs(a) => commands::thumbs::run(g, a),
+        Command::Preview(a) => commands::preview::run(g, a),
+        Command::Classify(a) => commands::classify::run(g, a),
+        Command::Audit(a) => commands::audit::run(g, a),
+        Command::Tag(a) => commands::tag::run(g, a),
+        Command::Migrate(a) => commands::migrate::run(g, a),
     }
 }

@@ -202,7 +202,11 @@ fn migrations_are_append_only_and_rebuild_kind_is_reported() {
 fn cache_has_its_own_migrations() {
     let dir = tempfile::tempdir().unwrap();
     let c = schema::open_cache(&dir.path().join("cache.sqlite3")).unwrap();
-    assert_eq!(schema::user_version(&c).unwrap(), 1);
+    // contract v5 §19.3.3 adds 0002_previews
+    assert_eq!(
+        schema::user_version(&c).unwrap(),
+        schema::CACHE_MIGRATIONS.len() as u32
+    );
     let n: i64 = c
         .query_row(
             "SELECT count(*) FROM sqlite_master WHERE name IN ('analysis','thumbs','llm_cache')",

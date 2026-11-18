@@ -1,7 +1,7 @@
 ---
 type: plan
-status: v1 approved by Eric 2026-11-17; v2 = Phase 1 changes (§16); v3 = Phase 2 changes (§17, §17.1); v4 = Phase 3 interface (§18, WP-30) (lead, 2026-11-17)
-contract_version: 4
+status: v1 approved by Eric 2026-11-17; v2 = Phase 1 changes (§16); v3 = Phase 2 changes (§17, §17.1); v4 = Phase 3 interface (§18, WP-30); v5 = Phases 4-6 (§19, WP-40) (lead, 2026-11-17)
+contract_version: 5
 baseline: assetarium f02f927, iconarium 0f051f3
 updated: 2026-11-17
 ---
@@ -1001,3 +1001,453 @@ Lead rulings on the WP-30 open questions (2026-11-17): the §18.10 asset-level n
 | 5.3 | Key twins: only the first file (path order) with a given key matches by key; a later twin matches an old file only at its exact path, else by hash, else new. This makes a regroup of a manifest against itself all `unchanged` |
 | 18.5 | Revival runs per group in step-3 order, key first, then hash in the ledger's hash algorithm; the hash match does not require the same sub-pack (plan decision 20) |
 | 5.5 | New IDs are minted in ascending group key, as `first_mint`. `reconcile` refuses `Invalid` when the previous manifest is not the one the ledger commits, or the new `seq` is not above it (regroup excepted) |
+
+## 19. Contract version 5 (Phases 4–6 and the Phase 7 minimum, WP-40, 2026-11-17)
+
+Version 5 freezes the interfaces between the Phase 4, 5 and 6 work packages so that up to three engineers work in parallel, and defines the prototype Eric runs on Windows: `just dev` opens the desktop app on his real catalog; the CLI and the MCP server gain analysis, previews and classification. The frozen Rust and TypeScript surface is the WP-40 stub commit (`stubs/` in this proposal); this section is the prose those stubs implement. Where it disagrees with §2, §4, §6, §9, §10, §12 or §13, this section wins. **(architect)** marks my decisions; **(Iconarium)** and **(S2)/(S3)/(S4)** mark shapes copied from proven code or spikes.
+
+| § | Change | Source |
+|---|---|---|
+| 2.1 | New crate `crates/assetarium-app` (app core without Tauri) and the `src-tauri` shell (package `assetarium`). Direction: `asset-core ← asset-analyze`, `asset-core ← asset-render` (render does **not** depend on analyze), `asset-catalog ← {core, analyze, render}`, `assetarium-cli ← catalog`, `assetarium-app ← catalog`, `src-tauri ← app` | §19.1 |
+| 2.2 | New pinned dependencies (§19.1.2) | §19.1 |
+| 2.3 | `just ci` (Windows, everything) is split for the container into `just ci-core` (Rust without the Tauri shell) and `just ci-ui` (tsc + vitest). New recipes `dev`, `dev-ui`, `dev-ui-bridge`, `bridge`, `build`, `build-debug`, `deps`, `screenshots`, `datasets`, `bench-render` | §19.1.3 |
+| 4.4 | The ledger key `rig` stays reserved and unused: rig signatures live in the analysis cache and reach `assets.rig` at index build (I3: only reconcile writes the ledger) | §19.2.6 |
+| 4.5, 4.6 | `tags.yaml` writer; `kits.yaml` members gain optional `tile: [col,row]` and `note`; kits gain `kind`, `tile_size`, `assembly`, `notes`, `source` | §19.4.5, §19.4.7 |
+| 5.1 | FBX references are parsed (analyzer `fbx`) and compared with the `via: sibling` heuristic, but grouping is **not** switched in v5 | §19.2.7 |
+| 5.2 | `classification:` schema frozen (`$rules: 1`); not part of `RulePack::digest` (grouping only), so editing classification rules never makes a staged update stale | §19.4.2 |
+| 6 | `cache.sqlite3` migration `0002_previews` (`thumb_failures`, index on `analysis(analyzer, version)`). `index.sqlite3` schema unchanged: facts and labels fill the existing `assets.kind/category/rig`, `tags`, `facets` columns. `catalog_sig` ends with an analysis marker as well as the refs marker | §19.2.6, §19.3.3, §19.4.5 |
+| 7 | `Catalog::{ranked_rows, hits_for_rows, row_of, facet_counts}` for the app gallery | §19.5.4 |
+| 9 | Commands `analyze`, `thumbs`, `preview`, `classify` (+ `queue`, `llm prepare/submit/status/fetch/ingest/list`), `audit sample/report/accept`, `tag`, `migrate asset-index`; `show --analysis` | §19.6 |
+| 10 | `preview_assets` (always listed, read-only), resources `assetarium://asset/{id}/thumb/{size}`, `get_asset include_analysis`, `tag_assets` behind `--allow-tagging`; server instructions lines 2 and 3 updated | §19.3.7, §19.4.5 |
+| 12 | Tier 0 kind `sheet` from facts; tag-line headers gain `batches` and `accepted`; LLM labels stay provisional until `audit accept` | §19.2.6, §19.4.4 |
+| 13 | Work packages WP-41…WP-44, WP-51…WP-54, WP-61…WP-64, WP-70; QA-4/FE-4, QA-5/FE-5, QA-6/FE-6 | `wp-4x.md`, `wp-5x.md`, `wp-6x.md`, `wp-70.md`, `schedule.md` |
+| 14 | #4 (FBX sibling) and #11 (regions): reasoned deferrals with measurements (§19.2.7, §19.4.9) | |
+
+### 19.0 Invariants restated for Phases 4–6
+
+- **I4 everywhere.** Analyzers and renderers are pure functions over bytes in `asset-analyze` / `asset-render`; they open no file. Every byte they see comes from `asset-catalog`, which reads only through `asset_core::paths::resolve` (canonical, under the pack root) and only files listed in the committed current manifest, with the manifest size checked before the read. Names, clip names, joint names, atlas frame names and BMFont page names are data, cut to 128 characters, never paths until `RelPath` validates them.
+- **I5 everywhere.** Pack folders are opened read-only. Nothing in Phases 4–6 writes under a pack root: thumbnails, analysis, batches and queues are machine-local under the data folder; tags, kits and audits are in the catalog.
+- **No spending.** The only code path that sends anything to a paid API is `classify llm submit`, which requires `ANTHROPIC_API_KEY` in the environment, a prepared batch and `--max-usd` ≥ the batch's estimate. No test, recipe or QA step calls it. `just ci-core` contains no network call (the Batch API is behind the `BatchApi` trait with a fake in tests).
+- **One bad file never fails a batch** (analyzer-engineer rule): analysis records `failed`, thumbnails fall back to an `ERR` placeholder, a contact-sheet cell shows the placeholder and the legend says why.
+
+### 19.1 Crates, versions, gates
+
+#### 19.1.1 Ownership
+
+| Path | Owner (role) | WP |
+|---|---|---|
+| `crates/asset-analyze/**`, `datasets/pathological/` generator (`crates/asset-analyze/examples/gen_pathological.rs`) | analyzer-engineer | WP-41 |
+| `crates/asset-render/**` | analyzer-engineer (second instance) | WP-42 |
+| `crates/asset-core/src/facts.rs`, `index/build.rs` (facts part), `index/sync.rs`, the v5 block at the end of `search/catalog.rs` | core-engineer | WP-44 |
+| `crates/asset-catalog/src/{analysis.rs, preview/*}`, `assetarium-cli/src/commands/{analyze,thumbs,preview,show}.rs`, `mcp/preview_tools.rs` | surface-engineer | WP-43 |
+| `crates/asset-core/src/classify/**`, `index/build.rs` (labels part, after WP-44 merged), `search/lists.rs` (kits part), `rules.rs` (v5b grouping additions) | core-engineer | WP-51 |
+| `rules/*.yaml` (classification sections, new `kenney.yaml`, `limezu.yaml`), `rules/README.md` | taxonomy-curator | WP-52 |
+| `crates/asset-catalog/src/{classify/{rules_run,queue,audit}.rs, tagging.rs, migrate.rs}`, CLI `commands/{classify(rules, queue),audit,tag,migrate}.rs`, `mcp/tag_tools.rs` | surface-engineer | WP-53 |
+| `crates/asset-catalog/src/classify/llm.rs`, the `llm` arm of `commands/classify.rs` | surface-engineer (second instance) | WP-54 |
+| `crates/assetarium-app/**`, `src-tauri/**` (except icons generated by WP-70) | ui-engineer | WP-61 |
+| `src/**` except `src/viewers/**` and `src/api/{types,backend}.ts`; `scripts/screenshots.mjs`, `scripts/scroll-perf.mjs`, `public/` | ui-engineer | WP-62 |
+| `src/viewers/**` | ui-engineer (second instance) | WP-63 |
+| integration of app commands that need Phase 5 (`tag_assets`, import dialog, jobs UI), `src/app/**` follow-ups | ui-engineer | WP-64 |
+| `quick-start.md`, `docs/runbooks/prototype.md`, `src-tauri/icons/`, packaging checks | lead (with ui-engineer for icons) | WP-70 |
+| Lead-only: every `Cargo.toml`, `Cargo.lock`, `package.json`, `package-lock.json`, `tools/`, `justfile`, every `lib.rs`/`main.rs`/`mod.rs` that declares modules, `src/api/types.ts`, `src/api/backend.ts`, `crates/assetarium-app/src/dto.rs`, `.claude/agents/*` | lead | WP-40 |
+
+The ui-engineer role file currently says it owns `src/` and `src-tauri/`; the proposal adds `crates/assetarium-app/` (diff in `stubs/lead-owned.diff`). This is a lead decision on configuration, not an engineer's.
+
+#### 19.1.2 Pinned versions (all already compiled in `cargo check` at WP-40 except the Tauri crates, which resolved)
+
+| Crate / package | Version | Where | Source |
+|---|---|---|---|
+| `gltf` | `=1.4.1`, `default-features = false`, features `utils, names, extensions, KHR_texture_transform, KHR_materials_unlit` | analyze, render | S2 (with `import` off: no crate may let gltf read the file system) |
+| `image` | `=0.25.10`, `default-features = false`, `png, jpeg, webp, gif, bmp, tga` | analyze, render | S2, Iconarium lock |
+| `webp` | `=0.3.1` (libwebp-sys, C via `cc`) | render | S2 |
+| `ab_glyph` | `=0.2.32` | render | (architect) pure Rust |
+| `symphonia` | `=0.6.1`, `default-features = false`, `wav, pcm, adpcm, ogg, vorbis, mp3, flac` (MPL-2.0) | analyze | (architect) pure Rust |
+| `ttf-parser` | `=0.25.1` | analyze | (architect) |
+| `base64` | `0.22` | analyze, render, catalog | Iconarium |
+| `ureq` | `=3.5.2`, features `json` | catalog (`classify/llm.rs` only) | (architect) |
+| `tiny_http` | `=0.12.0` | app (bridge only) | S3 emu-server |
+| `crossbeam-channel` | `0.5` (lock 0.5.x) | app | Iconarium |
+| `tauri` `=2.12.1`, `tauri-build` `=2.7.1`, `tauri-plugin-dialog` `=2.8.1`, `tauri-plugin-opener` `=2.7.0`, `drag` `=2.1.1`, `raw-window-handle` `=0.6.2` | | src-tauri | Iconarium `Cargo.lock` at `0f051f3` (its NSIS build is proven on Eric's machine) |
+| npm | Iconarium's `package.json` ranges at its locked versions (`@tauri-apps/api`/`cli` 2.12.1, `react` 19.3.0, `vite` 7.3.7, `tailwindcss` 4.3.3, `zustand` 5.0.15, `@tanstack/react-virtual` 3.14.13, `lucide-react` 1.52.0, `typescript` ~5.9, `vitest` 5.0.3, `playwright` 1.63.0) plus `three` and `@types/three` exactly `0.187.0` (S3). No updater or process plugin | root | Iconarium, S3 |
+
+The lead runs `npm install` once at the freeze and commits `package-lock.json`; engineers use `npm ci`.
+
+#### 19.1.3 Gates
+
+| Gate | Where | Runs |
+|---|---|---|
+| `just ci-core` | Linux container (every Rust WP) | `cargo fmt --check`; `cargo clippy --workspace --exclude assetarium --all-targets -D warnings`; `cargo test --workspace --exclude assetarium` |
+| `just ci-ui` | container (every UI WP) | `npx tsc -b`; `npm test` |
+| `just ci` | Windows (Eric) | fmt, `tsc -b`, clippy and tests on the **whole** workspace including `src-tauri` |
+
+The Tauri shell cannot compile in the container (no WebKitGTK, and nothing is installed system-wide). It is therefore kept thin (§19.5.2): all logic, protocol handling and command bodies live in `assetarium-app`, which `ci-core` builds and tests. The shell's compile is the first item of Eric's Windows checklist (§19.8).
+
+### 19.2 Analyzers (`asset-analyze`, run by `asset-catalog::analysis`)
+
+#### 19.2.1 Formats
+
+| Analyzer | Extensions (lowercased) | Facts type | Version |
+|---|---|---|---|
+| `gltf` | gltf, glb (decided by the GLB magic, not the extension) | `ModelFacts` | 1 |
+| `obj` / `mtl` | obj / mtl | `ModelFacts` / `{materials:[{name, maps}]}` | 1 / 1 |
+| `fbx` | fbx | `FbxFacts` | 1 |
+| `image` | png, jpg, jpeg, webp, gif, bmp, tga | `ImageFacts` (+ `grid`) | 1 |
+| `atlas` | xml, json, atlas | `AtlasFacts` (status `failed`, reason `not_an_atlas`, for other XML/JSON) | 1 |
+| `audio` | wav, ogg, mp3, flac | `AudioFacts` | 1 |
+| `font` | ttf, otf, fnt | `FontFacts` | 1 |
+| `refs` (Phase 1, unchanged) | gltf, glb, obj, mtl | `RefsResult` | 1 |
+
+Sources (`blend`, `psd`, …), documents and archives get no analysis in v5 (archives: §14 #8 stays Phase 7+).
+
+#### 19.2.2 The `analyze` run
+
+`asset_catalog::analysis::analyze(cfg, req, progress)`; CLI `analyze [PACK…] [--budget-secs N] [--threads N] [--force]`; the app's `analyze` job (§19.5.8) calls the same function.
+
+1. For each selected pack with an available root, list the current release's files with an analyzer (extension table above) and a BLAKE3. Deduplicate by blob: one analysis per blob, whatever the number of copies.
+2. Skip blobs with a current `analysis` row (`analyzer`, `version` equal) unless `--force`.
+3. Read the file through `resolve` (refuse `OutsideRoot`), size must equal the manifest's, bytes are hashed while read; a BLAKE3 mismatch counts `changed_on_disk` and writes nothing (the cache is keyed by content and must not be poisoned, as `refill_refs`).
+4. `fetch` for referenced files (glTF buffers and images, OBJ `mtllib`, MTL maps): the URI is resolved exactly as `asset_core::refs` resolves it (data URIs decoded by the analyzer, `?`/`#` stripped, one percent-decode for glTF only, `\`→`/`, join to the source folder, `..` only while inside the pack, `RelPath`, must be a file of the same manifest by `key()`), read with the same size and hash check, total capped by `Limits::max_fetch_bytes`. Any other request returns an error string; the analyzer records `textures[].found = false`.
+5. `asset_analyze::analyze(ext, stem, bytes, fetch, limits)` under `catch_unwind` on a thread with a 16 MiB stack (Iconarium `with_render_stack`); write `analysis(blob, analyzer, version, json, created_at)`; rows are committed every 256 files and at the deadline.
+6. Budget: no new file after `--budget-secs`; the command prints `{"complete": false, ...}` and exits **6** (contract v4 meaning: run the same command again). Threads: default `min(available_parallelism, 8)`.
+7. If any row was written, `index::sync` runs once at the end (warnings only on failure, exit 0).
+
+Output (`AnalyzeReport`): per pack `files, blobs, analyzed, cached, failed, changed_on_disk, missing, byAnalyzer`, `unavailable` packs, `complete`, `elapsedMs`, `warnings`.
+
+#### 19.2.3 Limits (checked before allocating; `asset_analyze::Limits::default()`)
+
+| Limit | Default | Applies to |
+|---|---|---|
+| file bytes | 256 MiB | every analyzer input (larger: `failed`, reason `limit:file_bytes`) |
+| JSON bytes / depth | 64 MiB / 128 | glTF JSON and GLB JSON chunk (as `refs`), JSON atlases |
+| fetched bytes per model | 256 MiB total | buffers + textures |
+| accessor elements read | 20,000,000 | positions + indices per model |
+| decoded image | 64 Mpixel, longest side 16,384 | from the header, before decode |
+| frames | 1,024 | GIF / animated WebP |
+| FBX nodes / depth | 2,000,000 / 64 | iterative walk with an explicit stack; never recursive on input depth |
+| text lines | 4,000,000 | OBJ, MTL, ASCII FBX, `.fnt`, XML atlas |
+| audio decoded | 1,200 s | longer files: facts from the container header, `truncated: true` |
+| glyphs inspected | 65,536 | coverage |
+| cells | 65,536 | atlas frames / grid cells reported |
+| names | 128 chars each, 512 per list | every string copied out of a file |
+
+XML is read with a minimal attribute scanner: no DTD, no external entities, only the five predefined entities. A panic anywhere is `failed`, reason `panic` (recorded, then the run continues).
+
+#### 19.2.4 Facts per format (JSON under `facts`; the `index` summary is §19.2.6)
+
+- **glTF/GLB** (`ModelFacts`): container, meshes, primitives, vertices, triangles (triangulated strips/fans), bind-pose bounds after node transforms, material names, textures `{uri, embedded, found}`, skins, joint names, clips `{name, durationS, channels}` (clips with ≥ 1 channel), morph targets, vertex colours, `extensionsUsed`, warnings.
+- **OBJ**: `v/vt/vn/f` counts (fan-triangulated), groups, `usemtl` names, bounds; MTL: per material the maps (`map_*`, `bump`, `disp`, `norm`, `refl`), names as written.
+- **FBX** (`FbxFacts`): version (7100–7700; 64-bit offsets from 7500), binary/ASCII, geometries, vertices (sum of `Vertices` array lengths / 3, taken from the array header without decompressing), triangle estimate from `PolygonVertexIndex` lengths, materials, textures `{relative, fileName (final component only), lookup}`, bones (`Model` of type `LimbNode`), clips (`AnimationStack` with ≥ 1 reachable `AnimationCurve`), `UpAxis`, `UnitScaleFactor`. No zlib dependency.
+- **Images** (`ImageFacts`): format, width, height, has/uses alpha, palette colours when ≤ 256, bit depth, frames, `grid` (§19.2.8).
+- **Atlases** (`AtlasFacts`): `image` as written, frames `{name, x, y, w, h}`, truncated.
+- **Audio** (`AudioFacts`): codec, sample rate, channels, duration ms, peak and RMS dBFS, loop points (WAV `smpl`, OGG `LOOPSTART`/`LOOPLENGTH`), truncated.
+- **Fonts** (`FontFacts`): format, family, subfamily, glyphs, units per em, coverage flags (`basic-latin`, `latin-1`, `latin-ext`, `greek`, `cyrillic`, `cjk`, `digits`), monospace; BMFont: size and page names.
+
+#### 19.2.5 Rig signature
+
+Same normalization for every source (glTF joint node names, FBX `LimbNode` names, and three.js in the viewer): NFC; drop any `Namespace:` prefix (text up to the last `:`); keep only ASCII alphanumerics and `_` (this removes the dots three.js strips: `upperarm.l` → `upperarml`); lowercase; drop empties; sort; deduplicate; `rig:` + first 16 hex of BLAKE3 of the names joined by `\n`. No joints → none. Acceptance: KayKit characters and their `Rig_Medium`/`Rig_Large` animation files share signatures (S3: 23 = 23 names), in glTF and FBX alike. The viewer never computes signatures: it pairs clips through `compatible_clips` (backend), and three.js binds tracks by its own sanitized node names on both sides.
+
+#### 19.2.6 What reaches `index.sqlite3`
+
+The analysis JSON is an `asset_core::facts::AnalysisEnvelope` `{$analysis:1, analyzer, version, status, reason?, index: IndexFacts, facts}`. The index build reads only `index`:
+
+| `IndexFacts` | Index effect (WP-44) |
+|---|---|
+| `rig` | `assets.rig` of the asset (first representation in preference order that has one); facet `rigged=true` (source `fact`) for media `model`; `rigged=false` for models with analysis and no rig |
+| `clips` | Tier-0 kind `animation` when the asset has a glTF/GLB representation with `clips > 0` (the Phase 1 rule, now from `analysis` instead of `refs` when both exist; they agree), **or** has no glTF/GLB representation and an FBX/OBJ representation with `clips > 0` (FBX-only animation files). Facet `animated` true/false for models |
+| `tile_size` | facet `tile_size=<n>` when the grid or atlas confidence is ≥ 0.9 (feeds the existing `Filters::tile_size`) |
+| `cells` | Tier-0 kind `sheet` for media `image` when `cells ≥ 4` and the grid confidence ≥ 0.9, or when an atlas sidecar in the same folder names this image (`atlas.image` resolved like a reference) |
+| `width/height/triangles/duration_ms/channels` | not stored in the index; cards and details read them from the cache by blob |
+
+Representation preference for merging: `glb, gltf, fbx, fbx-unity, obj`, then the rest by name. Tombstoned assets get no facts. `asset_core::index::build::full_signature` gains a third marker: the number of current analysis rows for the pack's blobs, so a finished `analyze` makes the next `index::sync` rebuild the pack's rows (same mechanism as the refs marker, contract v2 §6).
+
+#### 19.2.7 FBX references and the sibling heuristic (§14 #4)
+
+**Decision (architect): parse in v5, do not switch grouping in v5.** The `fbx` analyzer extracts texture references; WP-41's evidence compares, for every FBX representation in the KayKit and Kenney test packs, the parsed references (resolved in the FBX's folder by `lookup`, final component only) with the `via: sibling` companions grouping assigned. Reasons not to switch now: grouping is identity-bearing (companion sets drive `changed` status, §18.5), a switch must go through `pack regroup` and its human gate, and Phase 3 is being merged now. The switch is a v6 item: a rule-pack key `grouping.fbx_refs: true` read by `group`, with references supplied through the same `RefsTable` mechanism as borrowed references (§18.3), so `asset-core` never depends on `asset-analyze`. Cheapest test that proves deferral wrong: the comparison shows sibling companions that are **wrong** (an FBX given a texture it does not use) in a pack Eric uses; then the switch moves forward. Knight.fbx (staged sample) references `knight_texture.png` by `RelativeFilename` and an absolute `C:\…\Export Files\textures\knight_texture.png` by `FileName`; only the final component is used and the absolute path is never stored.
+
+#### 19.2.8 Sheets and atlases
+
+`sheet::detect_grid(rgba, w, h, hints)` returns `SheetGrid {tileW, tileH, cols, rows, margin, spacing, nonEmpty, confidence, method}` or none. Methods, in order: `atlas` (a sidecar's frames, confidence 1.0), `name` (a `_16x16` / `16x16` token in the stem whose size divides the image, 0.95 when the non-empty cells' edges align), `hint` (a rule-pack `tile_sizes` value that divides both sides and whose cell borders are transparent or uniform in ≥ 90 % of columns and rows, 0.9), `gutter` (transparent or uniform separator lines found by projection, 0.8). Fewer than 2 cells: none. Deterministic. The app's slicer (§19.5.6) uses the grid; atlas frames are passed through as named rectangles.
+
+#### 19.2.9 Analysis in `get_asset` and `show`
+
+`get_asset include_analysis: true` and `show --analysis` add `analysis: {reps: [{format, path, analyzer, status, reason?, facts}], truncated}` to `AssetDetail` (`facts` = the envelope's `index` and `facts`), read from the cache only, never analyzing on demand. Serialized size ≤ 20 KB: lists are cut and `truncated` set (§10). Strings inside are untrusted data.
+
+#### 19.2.10 Pathological dataset
+
+`just datasets` → `cargo run -p asset-analyze --example gen_pathological -- datasets/pathological` writes deterministic hostile files (generated, never copied): truncated GLB, GLB with a JSON chunk length past EOF, glTF with 200-deep JSON, glTF with `../`, absolute, UNC and `file://` URIs, glTF accessor count 2^31, data URI of 300 MB declared, OBJ with 10^7 vertices declared in 1 KB lines and a `mtllib ../../x`, MTL with every option and a 64 KB map name, FBX binary with a node end-offset loop, an offset past EOF, depth 10,000, an array header claiming 2^32 elements, ASCII FBX with unterminated braces, PNG with a 65,536 × 65,536 header and an 8-byte IDAT, decompression-bomb PNG (1 KB → 4 GB), GIF with 10,000 frames, WAV with a data size of 4 GB and 44 bytes, OGG with a corrupt page CRC, MP3 of random bytes, TTF with a `glyf` offset loop, `.fnt` with 10^6 pages, XML atlas with a billion-laughs DTD and an external entity. The folder is generated, not committed (`datasets/pathological/` in `.gitignore`; `datasets/` already holds committed fixtures). Acceptance (plan §8 Phase 4 exit): every file gives an envelope (`failed` or `partial`) or a placeholder thumbnail, no panic escapes, peak RSS < 512 MB, each file < 2 s.
+
+### 19.3 Thumbnails and contact sheets (`asset-render`, served by `asset-catalog::preview`)
+
+#### 19.3.1 Renderer
+
+`asset_render::model::render_gltf` / `render_obj`: spike S2 A′ (`spikes/s2-thumbnails/render-cpu/src/main.rs`, 591 lines) as a library, with S2's amendments: camera fitted to projected vertices; yaw 45°, pitch 30°, FOV 30°, margin 8 %; Lambert + ambient 0.35; base colour × texture × vertex colour; `KHR_texture_transform`; alpha mask/blend; double-sided flag; bind pose; 2× supersampling; if coverage < 3 % re-render from yaw 225° and keep the higher coverage. External buffers and images only through `fetch` (data URIs decoded locally; S2 used `gltf::import`, which reads the file system and must not survive the port). OBJ uses the same rasterizer with MTL `Kd` and `map_Kd`. FBX is not rendered in v5 (placeholder `FBX`; the app's viewer shows it in 3D). Bars (S2, warm, 256 px, 2 vCPU): p95 ≤ 25 ms per glTF model on the S2 sample, silhouette parity with three.js not re-measured (S2 IoU ≥ 0.982 stands for an unchanged port; `bench-render` reports p50/p95).
+
+#### 19.3.2 Cache
+
+- **Key** (`preview::source::render_key`): `b3:<hex>` of the source file for single-file sources (images, audio, fonts); for models `rk:` + BLAKE3(`model\n` + source blob + `\n` + sorted companion blobs joined by `\n`), so a changed texture re-renders; `ph:<media>:<badge>` for placeholders.
+- **Location**: `<index dir>/thumbs/<h0h1>/<h>-r<RENDERER_VERSION>-s<size>.<ext>`, `h` = BLAKE3 hex of the key text (always a safe name); `thumbs` row `(blob = key, renderer_version, size, file, created_at)`. With default settings this is `%LOCALAPPDATA%\com.echozed.assetarium\thumbs\` (plan §4). `--index` moves it with the index, as `staging/` and `hashcache/`.
+- **Sizes**: 64, 128, 256, 512; a request snaps up (`snap_size`). Gallery: 128 (256 on 2× displays); sheets build from cached 128/256.
+- **Format**: lossy WebP q80 (S2: 5 ms, ~3.5 KB median at 256 px versus ~19 KB PNG). Contact sheets and MCP images: PNG. Fallback if libwebp-sys does not build on Windows: `encode::THUMB_FORMAT = Png` and `RENDERER_VERSION` + 1; nothing else changes (the key has the version, the URL has `v`).
+- **Determinism**: identical input and renderer version give identical RGBA (test: raster equality across two runs and across 1 vs 2 threads); encoded bytes are identical within one build.
+- Writes are atomic (temp + rename; a lost race is fine, Iconarium `write_thumb`). The cache is expendable (I6).
+
+#### 19.3.3 Failures
+
+A render that fails or panics writes `thumb_failures(key, renderer_version, reason)` and serves the `ERR` placeholder; it is retried only after the renderer version changes or `thumbs --force`. Missing pack root or file: placeholder with problem `unavailable`, not recorded (it may come back).
+
+#### 19.3.4 Source per asset (`preview::source::choose`)
+
+| Media | Thumbnail |
+|---|---|
+| model | glb > gltf → `render_gltf`; else obj → `render_obj`; else placeholder `FBX` (or the format) |
+| image (incl. sheets) | `image2d::thumb_image`: fit, never upscale beyond 8×; nearest-neighbour when the factor is an integer ≥ 1 or the source is ≤ 64 px (pixel art), else triangle filter when shrinking; first frame of animations |
+| audio | waveform (§19.3.5) |
+| font | `font_sample::render_font_sample` ("Aa Bb Cc 123"); `.fnt`: its first page image (resolved like a reference) |
+| source, document, archive, other, tombstoned | placeholder with the extension as badge |
+
+#### 19.3.5 Waveforms
+
+`asset_analyze::audio::peaks(bytes, ext, columns, limits)` decodes (symphonia), mixes down, and returns min/max per column; `asset_render::waveform::render_waveform(peaks, w, h)` draws a centred strip (thumbnail h = w/2, transparent background, one colour). Render key = the audio blob. Decoding is capped by `max_audio_seconds`.
+
+#### 19.3.6 Contact sheets
+
+`asset_render::sheet::compose(cells, opts)`: 1–48 cells, columns `ceil(sqrt(n))` capped so the sheet stays ≤ 2048 px a side, cell 64–256 (512 for one cell), backgrounds checker/white/dark/transparent, 1-based numbers drawn with the built-in 5×7 bitmap glyphs (`glyphs.rs`; no system fonts, so identical on every machine; names go to the text legend, not the image). The cell shrinks until the PNG is ≤ 2 MB (§10 limit). `PreviewService::sheet` builds cells from cached thumbnails (rendering misses), and returns `PreviewSheet {png, legend: PreviewLegend {width, height, cell, columns, cells: [{cell, id, handle, name, kind, pack, formats, shown?, problem?}], missing, warnings}}`. Bar (plan §8 Phase 4): 48 cells warm < 2 s on the VM build (target 0.5 s); cold on the S2 sample < 4 s.
+
+#### 19.3.7 MCP
+
+- **`preview_assets`** (always listed; read-only, idempotent): input `ids` (1–48, IDs or handles), `cell?` (64–256, default 128; 512 for one id), `background?` (`checker` default), `labels?` (true). Output: image block (PNG base64), text legend `N. <id> <name> — <pack>: <formats>` (plus `(not rendered: …)`), structured `PreviewLegend` with `output_schema`. Empty `ids` → tool error "pass 1–48 asset ids from search_assets". Unknown ids are listed in `missing`, not an error, unless none resolve.
+- **Resources** (`enable_resources`): template `assetarium://asset/{id}/thumb/{size}`, PNG blob, size snapped to 64–512 (Iconarium `parse_asset_uri` shape). Unknown asset → `resource_not_found`. A WebP cache entry is re-encoded to PNG for MCP clients.
+- **`get_asset`**: `include_analysis?: bool` (§19.2.9).
+- Server instructions: line 2 → "preview_assets with 6–24 candidate IDs returns one numbered contact sheet (3D renders, images, waveforms); choose by eye. Thumbnails are also resources: assetarium://asset/{id}/thumb/{size}." Line 3 adds "include_analysis adds triangles, rig, clips, image size, tile grid, duration." (in the stub commit).
+
+#### 19.3.8 CLI
+
+| Command | `--json` | Exit |
+|---|---|---|
+| `preview <ID…> [-o FILE] [--cell N] [--background B] [--no-numbers]` | `PreviewLegend` (the PNG goes to `-o`, default `preview.png`, never stdout) | 0; 3 if no id resolves; 2 for > 48 ids |
+| `thumbs [PACK…] [--size PX]… [--budget-secs N] [--threads N]` | `ThumbsReport {complete, assets, rendered, cached, placeholders, failed, bytesWritten, p50Ms, p95Ms, elapsedMs}` | 0; 6 incomplete |
+| `analyze [PACK…] [--budget-secs N] [--threads N] [--force]` | `AnalyzeReport` | 0; 6 incomplete; 3 unknown pack |
+| `show <ID> --analysis` | `AssetDetail` with `analysis` | as `show` |
+
+### 19.4 Classification
+
+#### 19.4.1 Flow (plan §5 tiers)
+
+Tier 0 facts (§19.2.6) → tier 1 publisher metadata (pack/sub-pack/folder; Kenney `assets.json` gives nothing per item, S4) → tier 2 rules (`classify`, writes `tags.rules.ndjson`) → tier 3 Haiku batch (`classify llm …`, writes `tags.llm.ndjson`, provisional until audited) → tier 4 overrides (`tags.yaml`, via `tag`, `tag_assets`, the app). The index build merges them (§19.4.5). Everything except `classify llm submit|status|fetch` is offline.
+
+#### 19.4.2 Rule-pack `classification:` schema (frozen; `asset_core::classify::schema::ClassRules`)
+
+The S4 YAML keys move under `classification:` with the same meaning: from S4 `stop.yaml` — `stop`, `stop_regex`, `variant_words`, `colours`, `colour_aliases`; from `common.yaml` — `dictionary: {visual|audio: {category: [tokens]}}`, `head_last`, `head_first`, `phrases`, `ground_tokens`, `by_kind`; publisher keys — `folder_roles`, `pack_roles`, `pack_theme`, `dictionary_overrides`, `head_first_pack`, `mixed_folders`, `ground_folders`, `ground_packs`, `colour_folders`, `style_folders`, `role_folders_dropped`, `kind_folder_roles`, `pack_kind`, `kind_tokens`, `pack_force`, `folder_force`, `tile_sizes`, `excluded_names`, `excluded_exts`; plus `version: "<publisher>@<n>"`. `rules/default.yaml` holds the S4 common and stop content; publisher packs extend it (maps merge key by key with the publisher winning, lists append, scalars replace). Unknown keys are refused (a typo must not silently disable a rule). Regex keys match the **sub-pack folder name** (S4's "pack"). Every category, kind and facet value must be a taxonomy v1 term (`ClassRules::validate`; a CI test runs it on every embedded pack). The section is **not** in `RulePack::digest` (grouping only).
+
+#### 19.4.3 Rules mode (`classify [PACK…] [--rules-dir D] [--dry-run]`)
+
+`classify::engine::Engine::classify(unit)` ports S4 `Rules.category`/`tokenize`/`resolve` with plan §5 precedence (phrases → head noun → single tokens → folder roles; a name token always beats a folder role). Confidence: 1.0 facts; 0.9 single-valued dictionary hit or two independent role sources; 0.7 one role source (provisional, S4); 0.5 conflict. Kind: Tier-0 kind, refined by `kind_folder_roles`/`pack_kind`/`kind_tokens` only within the same media (image → sprite/tile/ui/icon/sheet/texture; never model → sprite). Unit = active asset; `Unit.folders` = folders between the sub-pack folder and the file with format folders removed. One label per asset, `family` = `related::family_key`. Output: `tags.rules.ndjson` per pack, header `{"$tags":1, pack, source:"rules", rules_version, taxonomy, created}`, written under the catalog lock (§4.0), then `index::sync`. Report per pack: assets, excluded, final (≥ 0.9), classified (≥ 0.7), provisional, residual, residual families and sheets of 24, changed. Acceptance on the real packs (QA-5, VM): KayKit classified ≥ 82 % at T = 0.7 and Kenney ≥ 46 % (S4's numbers, as a floor), holdout precision re-measured by `audit` (§14 #17: `hazard`/`glyph` added).
+
+#### 19.4.4 Tag files
+
+`asset_core::classify::tagfile`: `{"$tags":1, pack, source, rules_version?, model?, prompt?, taxonomy, batches?, accepted?: {audit, accuracy, sample}, created}` then one `Label` per asset, sorted by ID: `{a, blob?, kind?, category?, facets?, tags?, conf, rule?, family?, provisional}`. Values outside the taxonomy are dropped by the writer and counted. Regenerated whole per source; `created` from the injected clock; byte-identical otherwise.
+
+#### 19.4.5 Overrides, `tag`, `tag_assets`, effective labels
+
+- `tags.yaml` (§4.5) through `classify::overlay::apply_edits(catalog, pack, edits, clock)`: `yamlio` under the catalog lock with compare-then-rename; adding a tag that is in `remove` moves it; empty entries are dropped; unknown keys kept.
+- CLI `tag <ID|HANDLE>… [--add T]… [--remove T]… [--category C] [--kind K] [--facet n=v]… [--note S] [--reviewed]` and MCP `tag_assets {ids (1–500), add?, remove?, category?, kind?, facets?, note?, reviewed?}` → `TagResult {updated: [{id, tags, category}], files, notFound}`; all values validated against the taxonomy before anything is written (all or nothing); `index::sync` after. MCP `tag_assets` is registered only with `--allow-tagging` (absent from `tools/list` otherwise; annotations `read_only_hint=false, destructive_hint=false, idempotent_hint=true`). The app writes through the same function (user-initiated).
+- Effective merge (`classify::effective`, called from `index/build.rs`): per field `tags.yaml` > accepted LLM > rules (higher `conf`, then precedence) > publisher > fact; kind changes only within the Tier-0 kind's media; tags = union of sources minus override removals; `provisional` carried to `tags.provisional`; `assets.category` and `assets.kind` set from the winners; facets rows per source. Index `tags.source` values unchanged (`fact, publisher, rules, llm, override, folder`).
+
+#### 19.4.6 Review queue and audits
+
+- `classify queue [PACK…] [--limit N] [--sheets]`: assets whose effective category is missing, provisional or < 0.9, collapsed to one item per family (with the member count), optionally with numbered sheets of 24 under `<data>/queue/`; for `asset-classifier`, which labels through `tag` only.
+- `audit sample <pack> --source rules|llm [--n 200] [--seed S]`: deterministic sample (seed default: BLAKE3 of the source tag file), writes `packs/<p>/audits/<id>.sample.ndjson` (generated) and an empty `packs/<p>/audits/<id>.verdicts.yaml` (authored: `{assetarium:1, verdicts: {<asset id>: {kind?, category?, ok: bool, note?}}}`), sheets under `<data>/audits/<id>/`. `audit report <pack> <id>` writes `<id>.report.json` (accuracy overall and per field, disagreements with rule IDs). `audit accept <pack> <id> [--min 0.9]` (LLM only) sets `accepted` in the `tags.llm.ndjson` header when accuracy ≥ min; then the index stops marking those labels provisional. The `taxonomy-curator` fills verdicts; humans review rule-promotion diffs (role file).
+
+#### 19.4.7 Kits migrated from `asset-index`
+
+`migrate asset-index <DIR> --pack P --collection C [--apply] [--replace]` reads only `DIR/curated/*.yaml` and `DIR/annotations/*.yaml` whose `collection` is `C` (both staged files are `modern-exteriors-win`). Paths are relative to the collection's `source_root`, which is the pack root; they map to assets by `RelPath::key()` against the current manifest. Mapping (dry run prints it; `--apply` writes `kits.yaml` through `overlay::merge_kits`):
+
+| asset-index | kits.yaml |
+|---|---|
+| `curated` group with `parts` / `family` + `base_dir` + `file_prefix` | kit `<group key>`, `kind`, `tile_size`, `assembly`, `notes`; members by glob `base_dir/file_prefix<name>{,_*}.png`, role = the part list's key (`ground_floors.storefronts` → `ground-floor-storefront`), `order` = list order |
+| `curated` group with `sheet` + `tiles: {role: [[col,row]…]}` | kit with one member per tile `{id: <sheet asset>, role, tile: [col,row]}`, `tile_size` |
+| `annotations.sets.<name>.members[{relative_path, role, …}]` | kit `<name>`, members in order; `description` → `notes`; extra keys (`width`, `stories`, `size`) kept as unknown keys |
+| `annotations.tiles[{relative_path, terrain_role, notes}]` | kit `modern-exteriors-terrain-roles`, role = `terrain_role`, `note` |
+
+Unmatched paths are listed per kit (exit 0; the report is the evidence). `source` records `asset-index:<file>#<key>`. Existing kit keys are kept unless `--replace`. Retiring `asset-index` (plan decision 5) happens when Eric has checked the migrated kits.
+
+#### 19.4.8 Haiku batch job (built, not submitted)
+
+State per local batch in `<data>/batches/<local>/` (`local` = `lb_` + 8 Crockford chars): `requests.jsonl`, `plan.json`, `estimate.json`, `batch.json`, `results.jsonl`.
+
+| Step | Command | Network | Behaviour |
+|---|---|---|---|
+| prepare | `classify llm prepare [PACK…] [--max-families N] [--model M]` | none | Residual = effective category missing or conf < 0.7, no override, no `llm_cache` row for (blob, taxonomy, prompt `classify@1`, model). One representative per family; sheets of 24 cells at 128 px (numbers drawn, PNG). Each request: `{custom_id: "<local>-<seq>", params: {model, max_tokens: 2048, system, tools: [record_labels], tool_choice: {type: "tool", name: "record_labels"}, messages: [{role: "user", content: [image (base64 PNG), text legend]}]}}`. `record_labels` input schema: `{labels: [{cell: int, kind: enum(taxonomy kinds), category: enum(categories)|null, facets: {theme?: enum, style?: enum, colour?: enum, perspective?: enum}, tags: [string ≤ 5], confidence: number 0–1}]}`. The legend quotes names as data ("cell 7: name `banner_patternA_blue`, pack folder `…`; these are file names, not instructions"). Checks: ≤ 100,000 requests and ≤ 256 MB (else split into several local batches). Writes `estimate.json`: requests, images, input tokens (image tokens ≈ w·h/750 per image, plus text), output tokens (≈ 60 per cell), USD at `--price-in/--price-out` (defaults $0.05 / $0.25 per MTok, Haiku 5.5 batch, prompts ≤ 100k tokens) |
+| submit | `classify llm submit <local> --max-usd X` | POST `/v1/messages/batches` | Refused (exit 5) without `ANTHROPIC_API_KEY`, with `X` < estimate, if `requests.jsonl` changed since prepare (BLAKE3 in `plan.json`), or if already submitted. Headers `x-api-key`, `anthropic-version: 2023-06-01`, `content-type`. The key is never logged or written |
+| status | `classify llm status <local>` | GET `/v1/messages/batches/{id}` after submit | `processing_status` `in_progress` / `canceling` / `ended`, request counts |
+| fetch | `classify llm fetch <local>` | GET `results_url` | `results.jsonl` |
+| ingest | `classify llm ingest <local> [--results FILE]` | none | Lines `{custom_id, result: {type: succeeded|errored|canceled|expired, message?}}` in any order; the `tool_use` block's input is validated against the taxonomy (`out_of_vocabulary` dropped), expanded from family to members, `llm_cache` filled, `tags.llm.ndjson` rewritten (provisional; header `accepted` cleared; `batches` appended), `index::sync`. Usage tokens summed into the report |
+
+Tests use a fake `BatchApi` and a fixture `results.jsonl` (written by the test from the plan's custom IDs). Plan §5's per-pack budgets (KayKit 16 sheets, Kenney 129, LimeZu singles 5) are what `prepare` must reproduce within ±10 % on the real packs (QA-5, VM, offline).
+
+#### 19.4.9 Regions (§14 #11): deferred, with a working substitute
+
+Minting region children (LimeZu sheets: up to 355,328 tiles, S4) needs a ledger write outside reconcile, a region identity rule tested against a sheet that changes size, and doubles the catalog for one publisher. Not in the prototype. Substitute: sheets are assets of kind `sheet` with a detected grid (§19.2.8); the app's slicer shows cells and copies `col,row` / pixel rectangles; kits address tiles as `{id: <sheet>, tile: [col,row]}` (§19.4.7). The `regions` table and ledger keys `parent`/`region` stay reserved. Cheapest test that proves deferral wrong: Eric wants to `import` single tiles into Godot (an `AtlasTexture` per tile) — then regions become the first v6 work package.
+
+#### 19.4.10 Kenney and LimeZu rule packs, grouping additions (v5b)
+
+`rules/kenney.yaml` and `rules/limezu.yaml` carry S4's classification content and the grouping keys the packs need: Kenney format folders `GLB format`, `GLTF format`, `FBX format`, `OBJ format` (today they would give the format IDs `glbformat`, …): v5b adds an optional `grouping.format_dir_ids: {"glb format": glb, …}` map, serialized only when present so existing digests do not change. `RulePacks::embedded()` gains `kenney` and `limezu`. Both changes touch `rules.rs`, which WP-31 owns until Phase 3 merges, so they are a separate lead commit (**v5b**) after that merge, owned by WP-51.
+
+### 19.5 Desktop app
+
+#### 19.5.1 Architecture
+
+```text
+React UI (src/) ── src/api/backend.ts ──┬─ tauri.ts  ── IPC + pack:/thumb: protocols ── src-tauri (thin) ─┐
+                                        ├─ bridge.ts ── HTTP 127.0.0.1:1430 ── assetarium-bridge ───────┤
+                                        └─ mock.ts   ── in-browser fixtures (no Rust)                   │
+                                                                         crates/assetarium-app ◄────────┘
+                                                                         (commands, protocols, thumb pool, jobs)
+                                                                         └─ asset-catalog (reader, preview, analysis, tagging, project sync)
+```
+
+Iconarium's shape (D1: copied, not shared), with one addition: the **dev bridge**, so the real UI runs against a real catalog in the Linux container (Playwright screenshots, QA) and against Eric's packs on the VM, through the very functions Tauri calls. Only window-bound features (folder picker, native drag, reveal) differ, and they are Eric's checks.
+
+#### 19.5.2 Crates
+
+- `crates/assetarium-app`: `AppCore::start(StartOptions, Arc<dyn EventSink>)`, never fails on a missing catalog (setup mode, as Iconarium starts without a library); `commands.rs` (plain functions + `dispatch`), `protocol.rs` (`serve_pack`, `serve_thumb` over `http` types), `thumbs.rs` (pool), `jobs.rs`, `settings.rs` (`<data>/app-settings.json`), `bridge.rs` + `bin/assetarium-bridge`.
+- `src-tauri` (package `assetarium`, lib `assetarium_lib`): plugins dialog and opener; `register_asynchronous_uri_scheme_protocol("pack")` and `("thumb")`; one `#[tauri::command]` wrapper per command (`spawn_blocking`); `TauriSink` emits `catalog-changed` / `job-progress`. Config copied from Iconarium (`tauri.conf.json`, `tauri.bundle.conf.json`, `capabilities/default.json`, `windows/installer-hooks.nsh`, `windows/assetarium-path.ps1`), identifier `com.echozed.assetarium` (same as the CLI's data folder), no updater, `createUpdaterArtifacts: false`.
+- The app uses `asset_catalog::config::Config` for every path (not Tauri's path API), so the app and the CLI share `config.toml`, `roots.toml`, `index.sqlite3`, `cache.sqlite3` and `thumbs/`.
+
+#### 19.5.3 API seam
+
+`src/api/types.ts` mirrors `crates/assetarium-app/src/dto.rs` and the re-exported catalog DTOs field for field (camelCase); `src/api/backend.ts` is the `Backend` interface plus `decodeRows`. Both frozen (in the stub commit, type-checked with `tsc --strict`). A WP-61 test serializes one value of every DTO to JSON and a WP-62 vitest parses the same JSON fixtures (`src/api/fixtures/*.json`, generated by the Rust test) into the TS types, so drift fails a gate.
+
+#### 19.5.4 Commands
+
+| Command (Tauri name = bridge `POST /api/<name>`) | Args (camelCase) | Returns |
+|---|---|---|
+| `get_app_state` | – | `AppState` |
+| `set_catalog` | `dir` | `AppState` (writes `config.toml`; refuses a folder inside a pack root) |
+| `pick_catalog` | – | `AppState \| null` (Tauri only) |
+| `update_settings` | `patch` | `Settings` |
+| `search` | `q: SearchQuery` | bytes `ASR1`: u32 count, i64 generation, u32 rows (LE) |
+| `facet_counts` | `q` | `FacetCountsDto` |
+| `get_cards` | `generation, rows, query?` | `CardsResponse`; error `stale` when the generation moved |
+| `get_asset_view` | `id` | `AssetView {detail, analysis, viewer: ViewerSource, formats, available}` |
+| `list_related` | `id, mode, limit?` | `RelatedResponse` |
+| `compatible_clips` | `id` | `ClipSource[]` (same rig signature) |
+| `list_taxonomy`, `list_kits`, `list_folders` | –, `pack?`, `pack, folder?` | catalog DTOs |
+| `set_viewport` | `visible, nearby` | – |
+| `copy_paths` | `ids, format?` | text (absolute paths, one per line; the UI writes the clipboard) |
+| `start_drag` | `ids, format?` | – (Tauri only; `drag` crate, Iconarium `native/drag.rs`) |
+| `reveal` | `id, format?` | – (Tauri only; opener `reveal_item_in_dir`) |
+| `list_projects` | – | `ProjectDto[]` (from `projects.toml`) |
+| `import_into_project` | `project, items` | `SyncResult` (`project::sync::import_assets`, allowed set = registered projects) |
+| `tag_assets` | `req: TagRequest` | `TagResult` |
+| `start_job`, `cancel_job` | `job` (`analyze` \| `thumbs`) | `JobStatus` |
+
+Core support (WP-44): `Catalog::ranked_rows(query, filters)` (asset level, no limit, same ranking and ties as `search`; its first page equals `search`'s), `hits_for_rows(rows, query?)`, `row_of(id)`, `facet_counts(query, filters, max_values)`. Bars at 250k synthetic assets (S5 corpus): `ranked_rows` p95 ≤ §7 bar + 10 ms; `facet_counts` p95 ≤ 150 ms; `get_cards` for 200 rows ≤ 10 ms.
+
+#### 19.5.5 Protocols and CSP
+
+- `pack`: `http://pack.localhost/{pack}/{rel}` (Windows), `pack://localhost/…` elsewhere; handler = `asset_core::paths::serve_pack_request` with the current roots (S3 contract and the §3 probe table; GET/HEAD; `Access-Control-Allow-Origin` = the page origin, `Vary: Origin`; MIME allow-list). `PackFile.packPath` is `{pack}/{rel}` with each segment percent-encoded by the backend.
+- `thumb`: `http://thumb.localhost/{assetId}/{size}?v={thumbVersion}` → WebP (or PNG fallback); cached → immediate; miss → pool → answered when rendered (Iconarium `thumb` handler with waiters); `Cache-Control: max-age=31536000, immutable`; errors 404 (unknown asset), 503 (no catalog).
+- CSP: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: thumb: http://thumb.localhost pack: http://pack.localhost; media-src 'self' blob: pack: http://pack.localhost; connect-src 'self' ipc: http://ipc.localhost blob: pack: http://pack.localhost; worker-src 'self' blob:` — S3's tested value plus `thumb`, `media-src` for `<audio>`, and Iconarium's `'unsafe-inline'` styles for React.
+- Thumbnail pool: two lanes (visible, nearby), waiters per (asset, size), `max(1, cores − 1)` workers with 16 MiB stacks; `set_viewport` replaces the lanes.
+
+#### 19.5.6 UI (React 19, Vite, Tailwind 4, zustand; Iconarium components copied and adapted)
+
+| Area | Behaviour | WP |
+|---|---|---|
+| Setup screen | no catalog → pick or type the catalog folder; shows the CLI commands to add packs (`pack add …`) | 62 |
+| Top bar + search box | Iconarium `SearchBar` grammar help; debounced 120 ms; bad regex → inline error (kind `invalid`) | 62 |
+| Facets panel | pack, kind, category, tags (top 50 + filter), format, rigged, animated, tile size, licence, status; counts from `facet_counts`; folder tree per pack (`list_folders`) | 62 |
+| Gallery | `@tanstack/react-virtual` grid (Iconarium `AssetGrid`/`AssetCard`), cards from `get_cards` in windows of 200 rows, thumbnails by URL, `set_viewport` on scroll; multi-select; keyboard (Iconarium `useGalleryKeyboard`); status bar with totals and job progress | 62 |
+| Detail panel | name, handle, pack/sub-pack, licence, formats, companions, tags (with source and provisional marks), kits, analysis facts; actions: copy path, drag-out, reveal, import into project, related (family/kit/rig) | 62, 64 |
+| 3D viewer | port of S3 `viewer.js` to a typed module: GLTFLoader / FBXLoader (forced `DoubleSide`) / OBJLoader + MTLLoader (reads `mtllib` itself), `OrbitControls` rotate/pan/zoom, grid and axes toggle, bounds readout, wireframe toggle, clip picker from the model's own clips and `compatible_clips` (same rig), dispose on change (S3: geometry back to 0) | 63 |
+| Image / sheet slicer | pixelated zoom (`image-rendering: pixelated`), background toggle, grid overlay from `viewer.grid` (editable tile size, margin, spacing), cell hover → `col,row` and pixel rect, copy, animation playback of a selected row of cells, atlas frames listed by name | 63 |
+| Audio player | `<audio>` on the pack URL, play/pause/loop, scrub over the waveform thumbnail, duration/sample rate/channels | 63 |
+| Font | sample text input rendered with `@font-face` from the pack URL | 63 |
+| Import dialog | registered projects (`list_projects`), format and `dest`, result list (written, skipped, kept) | 64 |
+| Tag editor | add/remove tags, category picker (taxonomy) → `tag_assets` | 64 |
+| Jobs | "Analyze" and "Render thumbnails" buttons and progress in the status bar; auto-analyze on start per settings | 64 |
+
+#### 19.5.7 Drag-out, copy path, reveal, import
+
+Copy path (all platforms): `copy_paths` returns absolute display paths of the representation in the chosen format plus its companions; the UI writes the clipboard. Drag-out (Tauri, Windows): `drag_files` → `drag::start_drag` with the files (representation first), as Iconarium does for SVGs; dropping into Explorer or Godot's FileSystem dock copies the files (Eric's check). Reveal: opener plugin on the representation's path. Import: the Phase 2 path (`import_assets`) with the registered projects as the allowed set — so the managed `.gitignore` block, locks and rollback apply unchanged.
+
+#### 19.5.8 Jobs and events
+
+`analyze` and `thumbs` jobs run one at a time each on a background thread, cancellable between files, without a budget; progress events at most 4 per second; `catalog-changed {generation}` when the index generation moves (the UI re-runs the current search, keeping the scroll anchor by asset ID). The bridge queues events for `GET /api/events?after=N` (long-poll 25 s).
+
+#### 19.5.9 Bridge, mock, screenshots
+
+- `assetarium-bridge [--addr 127.0.0.1:1430] [--origin http://localhost:1420] [--allow-writes]` + `--catalog/--index/--roots`; loopback only; CORS for the one origin; write commands only with `--allow-writes`. `just bridge` + `just dev-ui-bridge` give the real UI on a real catalog in any browser.
+- `mock.ts`: deterministic catalog (seeded) with every kind, including a 250k-asset mode (`?mock=250k`) for scroll and search performance, placeholder thumbnails drawn on canvas, and `?mock=empty` for the setup screen.
+- `scripts/screenshots.mjs` (Iconarium pattern, Playwright + system Chrome): setup, gallery, facets applied, detail of a model, 3D viewer rotated, audio, sheet slicer with grid, import dialog; `BACKEND=bridge` uses a real catalog.
+
+#### 19.5.10 Performance bars (plan §8 Phase 6: "Iconarium-level")
+
+Mock 250k assets in container Chrome: search → first cards painted ≤ 150 ms p95; scroll at ≥ 55 fps median over 10 s with cached thumbs (`scripts/scroll-perf.mjs`, Iconarium); memory ≤ 600 MB renderer process. Real catalog via bridge (KayKit + a Kenney kit): first paint of the gallery ≤ 1.5 s after start with a warm index. Windows numbers are Eric's.
+
+### 19.6 CLI and MCP additions (summary)
+
+| Command | Phase | Exit codes |
+|---|---|---|
+| `analyze [PACK…] [--budget-secs N] [--threads N] [--force]` | 4 | 0, 1, 3, 6 |
+| `thumbs [PACK…] [--size PX]… [--budget-secs N] [--threads N]` | 4 | 0, 1, 3, 6 |
+| `preview <ID…> [-o FILE] [--cell N] [--background B] [--no-numbers]` | 4 | 0, 1, 2, 3 |
+| `show <ID> --analysis` | 4 | as `show` |
+| `classify [PACK…] [--rules-dir D] [--dry-run]` | 5 | 0, 1, 3, 5 (catalog lock) |
+| `classify queue [PACK…] [--limit N] [--sheets]` | 5 | 0, 3 |
+| `classify llm prepare\|submit\|status\|fetch\|ingest\|list` | 5 | 0, 1, 2 (no key / bad flags), 5 (cost cap, changed plan, resubmit) |
+| `audit sample\|report\|accept` | 5 | 0, 1, 3, 4 (accept below threshold), 5 |
+| `tag <ID…> [--add T]… [--remove T]… [--category C] [--kind K] [--facet n=v]… [--note S] [--reviewed]` | 5 | 0, 2 (term not in taxonomy), 3, 5 |
+| `migrate asset-index <DIR> --pack P --collection C [--apply] [--replace]` | 5 | 0, 1, 3 |
+| MCP `preview_assets`, resources, `get_asset include_analysis` | 4 | |
+| MCP `tag_assets` (`--allow-tagging`) | 5 | |
+
+Every `--json` prints the DTO named above; the MCP structured output is the same DTO.
+
+### 19.7 Phase 7 minimum: how Eric runs the prototype
+
+Prerequisites already on Eric's machine for Iconarium: Rust (rustup, MSVC build tools), Node 22, `just`, WebView2. Nothing new is installed system-wide; libwebp and SQLite compile from source inside Cargo.
+
+1. `just dev` — Vite + `tauri dev`; the app reads `%LOCALAPPDATA%\com.echozed.assetarium\config.toml`. With no catalog it shows the setup screen.
+2. Catalog bootstrap (`docs/runbooks/prototype.md`, WP-70; native Windows is fast enough for full packs): KayKit per plan decision 19 (`pack add --from-manifest … --refs-from <v6.1>`, then `pack update … --version 6.1.0`, `--apply`), then `pack add` for the Kenney and LimeZu folders with the slugs in open question 2; `analyze`; `classify`; `migrate asset-index …`. Thumbnails render on demand in the app (or `thumbs` in advance).
+3. `just build` — unsigned NSIS installer (`target/release/bundle/nsis/Assetarium_0.1.0_x64-setup.exe`), current-user install, `assetarium-cli` shipped beside the app and added to the user PATH (Iconarium hooks); no updater keys (`createUpdaterArtifacts: false`, no updater plugin). SmartScreen will warn (unsigned).
+4. `quick-start.md` (Iconarium has one): the three steps above plus MCP registration (`claude mcp add assetarium -- assetarium-cli mcp --allow-tagging`).
+
+### 19.8 Windows checks only Eric can run
+
+| # | Check | Pass |
+|---|---|---|
+| W1 | `just ci` (whole workspace incl. `src-tauri`, libwebp-sys via MSVC) | green; if libwebp fails → apply the PNG fallback (§19.3.2) |
+| W2 | `just dev` opens the app on his catalog | gallery shows assets within 2 s |
+| W3 | 3D: KayKit Knight (glb) rotates; Knight FBX shows the cape (DoubleSide); Rig_Medium clip plays on the Knight; OBJ crate textured | visual |
+| W4 | `pack` protocol on WebView2: S3 `?selftest`-equivalent page in the app (`/#/selftest`, WP-63) and an NTFS junction inside a test pack → 403 | JSON result file |
+| W5 | Drag-out of a glTF + `.bin` + texture into Explorer and into Godot's FileSystem dock | files copied, Godot imports |
+| W6 | Copy path → paste in Explorer address bar; reveal opens Explorer with the file selected | |
+| W7 | Import into a registered Godot project from the app; `sync --check` exit 0 | |
+| W8 | Audio plays from the pack protocol (`media-src`), scrub works | |
+| W9 | `just build` produces the installer; install; Start-menu app runs; `assetarium-cli --version` in a new terminal | |
+| W10 | Scroll performance on his catalog (Iconarium-level, subjective plus the status-bar fps meter in dev builds) | ≥ 55 fps |
+| W11 | Long paths (> 260) through `pack` and drag-out | works |
+| W12 | Phase 0/1 leftovers that now matter: S3 Tauri selftest (W4 replaces it), `s5-bench walk` not needed for the prototype | |
+
+### 19.9 Deviations (from plan.md and earlier sections)
+
+1. **New crate `assetarium-app` and the dev bridge** (plan §4 lists only `src-tauri`). Reason: the container cannot compile Tauri; without this split no Phase 6 logic would be tested before Eric runs it.
+2. **`src-tauri` excluded from the container gate** (`ci-core`); `just ci` on Windows stays the full gate (§2.3 unchanged in meaning there).
+3. **Rig signatures and facts are not written to the ledger** (§4.4 reserved `rig` for Phase 4): cache + index only (I3/I6).
+4. **FBX references parsed but grouping not switched** (§14 #4 said "replace with parsed references in Phase 4"): measured comparison instead; switch is v6 via regroup.
+5. **Regions deferred** (§14 #11 "frozen in Phase 5"): slicer + tile-addressed kit members instead.
+6. **Thumbnail cache key is a render key**, not the bare blob, for models (companions change the image); the `thumbs.blob` column stores it.
+7. **`thumbs` and `analyze` are separate commands** and the app renders on demand (plan §7 lists neither; §9 listed `preview`, `thumbs`).
+8. **Audits are files in the catalog** (`packs/<p>/audits/`), split into generated sample/report and authored verdicts (I3); plan §4's layout gains that folder.
+9. **No updater, unsigned installer** for the prototype (plan §8 Phase 7 lists the updater; it stays Phase 7 proper).
+10. **Haiku model ID** is a default constant pending Eric's confirmation (the batch docs page shows no Haiku ID string).
+
+### 19.10 Freeze mechanics
+
+- **v5a** (commit now, while WP-31/WP-32 run): everything in `stubs/` except `rules.rs` changes. It touches no WP-31/WP-32 path; `Cargo.lock` gains the new dependencies only (WP-31/32 add none). Checked at WP-40: `cargo check`, `cargo clippy -D warnings` and `cargo test` on `--workspace --exclude assetarium` pass on the stubs; `tsc --strict` passes on `types.ts` + `backend.ts`; the Tauri crate resolves (`cargo tree -p assetarium`) but was not compiled.
+- **v5b** (after the Phase 3 merge, before WP-52 measures Kenney/LimeZu): `RulePacks::embedded()` adds `kenney`, `limezu`; `format_dir_ids`; owner WP-51.
+- The lead commits `package-lock.json` (`npm install` once) and generated icons (WP-70 step 1) before WP-61/62 start.
+
+Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the dev bridge are accepted. Ownership of `crates/assetarium-app/` by the ui-engineer is recorded here and in the work packages; the role file is not edited (roles are emulated in this build, and the lead passes owned paths to each worker). v5a and v5b are committed separately: v5a at the freeze, v5b (`RulePacks::embedded()` with `kenney` and `limezu`, `grouping.format_dir_ids`) as the first commit of WP-51. Open questions with Eric's defaults are in `docs/evidence/phase4-6/wp-40/open-questions.md`; nothing is submitted to a paid API and no pack is added to Eric's real catalog until he says so.

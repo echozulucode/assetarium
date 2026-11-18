@@ -11,6 +11,13 @@ pub mod resolve;
 pub mod project;
 // WP-32
 pub mod update;
+// WP-43 (contract v5 §19.2, §19.3)
+pub mod analysis;
+pub mod preview;
+// WP-53, WP-54 (contract v5 §19.4)
+pub mod classify;
+pub mod migrate;
+pub mod tagging;
 
 use asset_core::CoreError;
 
