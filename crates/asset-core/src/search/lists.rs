@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -331,7 +332,43 @@ fn count_map(conn: &Connection, sql: &str) -> Result<BTreeMap<String, usize>, Co
 
 /// `list_taxonomy`: kinds and categories with active-asset counts, and facet vocabularies with
 /// counts. With `facet`, only that facet is returned (`Invalid` for an unknown name).
+///
+/// The listing depends only on the index generation and the taxonomy, so it is computed once per
+/// `(index file, epoch, generation, taxonomy, facet)` and served from memory after that (issue 27).
+/// A change to the index bumps the generation, which drops the cache. Output equals
+/// [`list_taxonomy_uncached`].
 pub fn list_taxonomy(
+    conn: &Connection,
+    taxonomy: &Taxonomy,
+    facet: Option<&str>,
+) -> Result<TaxonomyListing, CoreError> {
+    let want: Option<String> = facet
+        .map(|f| f.trim().to_lowercase())
+        .filter(|f| !f.is_empty());
+    let Some((snap, key)) = snapshot(conn) else {
+        return list_taxonomy_uncached(conn, taxonomy, facet);
+    };
+    {
+        let g = lock(&snap.taxonomy);
+        if let Some((_, _, l)) = g.iter().find(|(t, w, _)| t == taxonomy && *w == want) {
+            return Ok(l.clone());
+        }
+    }
+    let l = list_taxonomy_uncached(conn, taxonomy, facet)?;
+    if still_current(conn, &key) {
+        let mut g = lock(&snap.taxonomy);
+        if g.len() >= MAX_CACHED_TAXONOMY {
+            g.clear();
+        }
+        g.push((taxonomy.clone(), want, l.clone()));
+    }
+    Ok(l)
+}
+
+/// The SQL-backed implementation of [`list_taxonomy`]; kept as the reference the cached path is
+/// tested against. Not for callers.
+#[doc(hidden)]
+pub fn list_taxonomy_uncached(
     conn: &Connection,
     taxonomy: &Taxonomy,
     facet: Option<&str>,
@@ -601,7 +638,53 @@ fn like_escape(s: &str) -> String {
 /// judged by representation paths of active assets. `folder` is pack-relative (`None` or empty
 /// for the root). `max_assets` must be 1..=[`MAX_FOLDER_ASSETS`]. Unknown pack or a folder with
 /// no assets below it is `Invalid`.
+///
+/// Served from a per-pack folder index built once per index generation (issue 27); the first call
+/// for a pack and generation pays one pass over the pack's representations. Output equals
+/// [`list_folders_uncached`].
 pub fn list_folders(
+    conn: &Connection,
+    pack: &str,
+    folder: Option<&str>,
+    max_assets: usize,
+) -> Result<FolderListing, CoreError> {
+    if max_assets == 0 || max_assets > MAX_FOLDER_ASSETS {
+        return Err(CoreError::Limit(format!(
+            "max_assets must be 1..={MAX_FOLDER_ASSETS}, got {max_assets}"
+        )));
+    }
+    let pack = pack.trim();
+    if !pack_exists(conn, pack)? {
+        return Err(CoreError::invalid(format!(
+            "unknown pack {:?}",
+            pack.chars().take(64).collect::<String>()
+        )));
+    }
+    let folder = folder.unwrap_or("").trim().trim_matches('/').to_owned();
+    if !folder.is_empty() {
+        RelPath::parse(&folder)?;
+    }
+    let Some((snap, key)) = snapshot(conn) else {
+        return list_folders_uncached(conn, pack, Some(&folder), max_assets);
+    };
+    let cached = lock(&snap.folders).get(pack).cloned();
+    let index = match cached {
+        Some(i) => i,
+        None => {
+            let built = Arc::new(FolderIndex::build(conn, pack)?);
+            if still_current(conn, &key) {
+                lock(&snap.folders).insert(pack.to_owned(), Arc::clone(&built));
+            }
+            built
+        }
+    };
+    index.list(pack, folder, max_assets)
+}
+
+/// The SQL-backed implementation of [`list_folders`]; kept as the reference the cached path is
+/// tested against. Not for callers.
+#[doc(hidden)]
+pub fn list_folders_uncached(
     conn: &Connection,
     pack: &str,
     folder: Option<&str>,
@@ -755,6 +838,320 @@ pub fn list_folders(
         assets,
         assets_total,
     })
+}
+
+// ---------------------------------------------------------------- per-generation cache (issue 27)
+
+/// Distinct `(taxonomy, facet)` listings kept per snapshot.
+const MAX_CACHED_TAXONOMY: usize = 64;
+/// Index files with a cached snapshot (a server has one; tests open many).
+const MAX_SNAPSHOTS: usize = 8;
+
+type SnapshotKey = (std::path::PathBuf, String, i64);
+
+/// What is derived from one `(index file, epoch, generation)`.
+struct Snapshot {
+    key: SnapshotKey,
+    taxonomy: Mutex<Vec<(Taxonomy, Option<String>, TaxonomyListing)>>,
+    folders: Mutex<HashMap<String, Arc<FolderIndex>>>,
+}
+
+static SNAPSHOTS: Mutex<Vec<Arc<Snapshot>>> = Mutex::new(Vec::new());
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn current_key(conn: &Connection) -> Option<SnapshotKey> {
+    let path = std::path::PathBuf::from(conn.path().filter(|p| !p.is_empty())?);
+    let (epoch, generation): (String, i64) = conn
+        .query_row("SELECT epoch, generation FROM meta WHERE id = 1", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .ok()?;
+    Some((path, epoch, generation))
+}
+
+/// The snapshot for the connection's index file at its current generation (replacing an older
+/// one), or `None` for an in-memory or unreadable index, which is not cached.
+fn snapshot(conn: &Connection) -> Option<(Arc<Snapshot>, SnapshotKey)> {
+    let key = current_key(conn)?;
+    let mut all = lock(&SNAPSHOTS);
+    if let Some(s) = all.iter().find(|s| s.key == key) {
+        return Some((Arc::clone(s), key));
+    }
+    all.retain(|s| s.key.0 != key.0);
+    if all.len() >= MAX_SNAPSHOTS {
+        all.remove(0);
+    }
+    let s = Arc::new(Snapshot {
+        key: key.clone(),
+        taxonomy: Mutex::new(Vec::new()),
+        folders: Mutex::new(HashMap::new()),
+    });
+    all.push(Arc::clone(&s));
+    Some((s, key))
+}
+
+/// The index is still at the generation a result was computed for (else it is not stored).
+fn still_current(conn: &Connection, key: &SnapshotKey) -> bool {
+    current_key(conn).as_ref() == Some(key)
+}
+
+/// Fill the cache for the connection's current generation: the full taxonomy listing and the
+/// root listing of every pack, so the first request after a generation change is served from
+/// memory. Run it off the request path (it takes as long as the first uncached call).
+pub fn warm(conn: &Connection, taxonomy: &Taxonomy) -> Result<(), CoreError> {
+    list_taxonomy(conn, taxonomy, None)?;
+    for p in list_packs(conn, |_| true)? {
+        list_folders(conn, &p.slug, None, 1)?;
+    }
+    Ok(())
+}
+
+/// Whether the cache holds the root folder index of `pack` and the full taxonomy listing for
+/// `taxonomy` at the connection's current generation. For tests.
+#[doc(hidden)]
+pub fn is_warm(conn: &Connection, pack: &str, taxonomy: &Taxonomy) -> bool {
+    let Some((snap, _)) = snapshot(conn) else {
+        return false;
+    };
+    let folders = lock(&snap.folders).contains_key(pack);
+    let tax = lock(&snap.taxonomy)
+        .iter()
+        .any(|(t, w, _)| t == taxonomy && w.is_none());
+    folders && tax
+}
+
+struct AssetInfo {
+    id: String,
+    handle: String,
+    name: String,
+    kind: String,
+    media: String,
+    category: Option<String>,
+}
+
+struct DirectRep {
+    asset: u32,
+    format: String,
+    rel: String,
+}
+
+#[derive(Default)]
+struct FolderNode {
+    /// Child folders `(name, node)`, sorted like the listing.
+    children: Vec<(String, u32)>,
+    /// Distinct active assets with a representation anywhere below this folder.
+    below: usize,
+    /// Representations directly in this folder, by (asset rank, format, path).
+    direct: Vec<DirectRep>,
+    /// Distinct assets among `direct`.
+    direct_assets: usize,
+}
+
+/// Folder tree of one pack's active representations: node 0 is the pack root.
+struct FolderIndex {
+    nodes: Vec<FolderNode>,
+    by_path: HashMap<String, u32>,
+    assets: Vec<AssetInfo>,
+}
+
+impl FolderIndex {
+    fn build(conn: &Connection, pack: &str) -> Result<FolderIndex, CoreError> {
+        let sql =
+            "SELECT a.id, a.handle, a.name, a.kind, a.media, a.category, r.format, f.rel_path \
+                   FROM representations r \
+                   JOIN files f ON f.id = r.file_id \
+                   JOIN assets a ON a.id = r.asset_id \
+                   JOIN packs p ON p.id = a.pack_id \
+                   WHERE p.slug = ?1 AND a.status = 'active'";
+        let mut st = conn.prepare(sql)?;
+        let mut rows = st.query([pack])?;
+        let mut nodes = vec![FolderNode::default()];
+        let mut by_path: HashMap<String, u32> = HashMap::new();
+        let mut asset_ix: HashMap<String, u32> = HashMap::new();
+        let mut assets: Vec<AssetInfo> = Vec::new();
+        let mut pairs: Vec<(u32, u32)> = Vec::new();
+        while let Some(r) = rows.next()? {
+            let id: String = r.get(0)?;
+            let a = match asset_ix.get(&id) {
+                Some(&a) => a,
+                None => {
+                    let a = assets.len() as u32;
+                    assets.push(AssetInfo {
+                        id: id.clone(),
+                        handle: r.get(1)?,
+                        name: r.get(2)?,
+                        kind: r.get(3)?,
+                        media: r.get(4)?,
+                        category: r.get(5)?,
+                    });
+                    asset_ix.insert(id, a);
+                    a
+                }
+            };
+            let format: String = r.get(6)?;
+            let rel: String = r.get(7)?;
+            let mut node = 0u32;
+            if let Some((dir, _)) = rel.rsplit_once('/') {
+                let mut end = 0usize;
+                loop {
+                    let next = dir[end..].find('/').map_or(dir.len(), |i| end + i);
+                    let path = &dir[..next];
+                    node = match by_path.get(path) {
+                        Some(&n) => n,
+                        None => {
+                            let n = nodes.len() as u32;
+                            nodes.push(FolderNode::default());
+                            let name = path.rsplit('/').next().unwrap_or(path).to_owned();
+                            nodes[node as usize].children.push((name, n));
+                            by_path.insert(path.to_owned(), n);
+                            n
+                        }
+                    };
+                    pairs.push((node, a));
+                    if next >= dir.len() {
+                        break;
+                    }
+                    end = next + 1;
+                }
+            }
+            nodes[node as usize].direct.push(DirectRep {
+                asset: a,
+                format,
+                rel,
+            });
+        }
+        drop(rows);
+
+        pairs.sort_unstable();
+        pairs.dedup();
+        for (n, _) in pairs {
+            nodes[n as usize].below += 1;
+        }
+        // Asset order: name (case-insensitive), name, ID.
+        let mut order: Vec<u32> = (0..assets.len() as u32).collect();
+        order.sort_by_cached_key(|&i| {
+            let a = &assets[i as usize];
+            (a.name.to_lowercase(), a.name.clone(), a.id.clone())
+        });
+        let mut rank = vec![0u32; assets.len()];
+        for (r, &i) in order.iter().enumerate() {
+            rank[i as usize] = r as u32;
+        }
+        for n in &mut nodes {
+            n.children.sort_by(|a, b| {
+                a.0.to_lowercase()
+                    .cmp(&b.0.to_lowercase())
+                    .then_with(|| a.0.cmp(&b.0))
+            });
+            n.direct.sort_by(|x, y| {
+                rank[x.asset as usize]
+                    .cmp(&rank[y.asset as usize])
+                    .then_with(|| x.format.cmp(&y.format))
+                    .then_with(|| x.rel.cmp(&y.rel))
+            });
+            let mut last = None;
+            n.direct_assets = 0;
+            for d in &n.direct {
+                if last != Some(d.asset) {
+                    n.direct_assets += 1;
+                    last = Some(d.asset);
+                }
+            }
+        }
+        Ok(FolderIndex {
+            nodes,
+            by_path,
+            assets,
+        })
+    }
+
+    fn list(
+        &self,
+        pack: &str,
+        folder: String,
+        max_assets: usize,
+    ) -> Result<FolderListing, CoreError> {
+        let node = if folder.is_empty() {
+            Some(0u32)
+        } else {
+            self.by_path.get(&folder).copied()
+        };
+        let Some(node) = node else {
+            return Err(CoreError::invalid(format!(
+                "no folder {:?} in pack {pack}",
+                folder.chars().take(200).collect::<String>()
+            )));
+        };
+        let n = &self.nodes[node as usize];
+        let prefix = if folder.is_empty() {
+            String::new()
+        } else {
+            format!("{folder}/")
+        };
+        let subfolders_total = n.children.len();
+        let subfolders: Vec<SubfolderEntry> = n
+            .children
+            .iter()
+            .take(MAX_SUBFOLDERS)
+            .map(|(name, c)| SubfolderEntry {
+                path: format!("{prefix}{name}"),
+                name: name.clone(),
+                assets: self.nodes[*c as usize].below,
+            })
+            .collect();
+        let mut assets: Vec<FolderAsset> = Vec::new();
+        let mut i = 0;
+        while i < n.direct.len() && assets.len() < max_assets {
+            let a = n.direct[i].asset;
+            let info = &self.assets[a as usize];
+            let mut fa = FolderAsset {
+                id: info.id.clone(),
+                handle: info.handle.clone(),
+                name: info.name.clone(),
+                kind: info.kind.clone(),
+                media: info.media.clone(),
+                category: info.category.clone(),
+                formats: Vec::new(),
+                paths: Vec::new(),
+            };
+            while i < n.direct.len() && n.direct[i].asset == a {
+                let d = &n.direct[i];
+                fa.formats.push(d.format.clone());
+                fa.paths.push(FolderPath {
+                    format: d.format.clone(),
+                    path: d.rel.clone(),
+                });
+                i += 1;
+            }
+            fa.formats.dedup();
+            assets.push(fa);
+        }
+        let assets_total = n.direct_assets;
+        let parent = if folder.is_empty() {
+            None
+        } else {
+            Some(
+                folder
+                    .rsplit_once('/')
+                    .map(|(p, _)| p.to_owned())
+                    .unwrap_or_default(),
+            )
+        };
+        Ok(FolderListing {
+            pack: pack.to_owned(),
+            folder,
+            parent,
+            subfolders_truncated: subfolders_total > subfolders.len(),
+            subfolders,
+            subfolders_total,
+            assets_truncated: assets_total > assets.len(),
+            assets,
+            assets_total,
+        })
+    }
 }
 
 // ---------------------------------------------------------------- kits

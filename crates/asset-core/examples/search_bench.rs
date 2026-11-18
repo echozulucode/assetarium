@@ -96,8 +96,7 @@ fn rss_kb(field: &str) -> u64 {
         .unwrap_or(0)
 }
 
-fn gen_catalog(root: &Path, total_files: usize) -> usize {
-    let packs = 5usize;
+fn gen_catalog(root: &Path, total_files: usize, packs: usize) -> usize {
     let per_pack = total_files / packs;
     let mut rng = Rng(0x5EED_0017);
     let mut files_written = 0;
@@ -182,7 +181,8 @@ fn main() {
     std::fs::create_dir_all(&cat).unwrap();
 
     let t = Instant::now();
-    let nfiles = gen_catalog(&cat, total);
+    let packs: usize = arg(&args, "--packs").map_or(5, |v| v.parse().unwrap());
+    let nfiles = gen_catalog(&cat, total, packs);
     println!(
         "generated catalog: {nfiles} files in {:.1}s (synthetic names, no asset files)",
         t.elapsed().as_secs_f64()
@@ -215,6 +215,10 @@ fn main() {
     let size = std::fs::metadata(&db).map_or(0, |m| m.len());
     println!("index.sqlite3: {:.1} MB", size as f64 / 1e6);
 
+    if args.iter().any(|a| a == "lists") {
+        lists_section(&db);
+        return;
+    }
     let only_gallery = args.iter().any(|a| a == "rows" || a == "facets");
     // cold open in fresh processes
     let exe = std::env::current_exe().unwrap();
@@ -522,4 +526,66 @@ fn gallery(c: &Catalog, classes: &[(&str, Vec<(&str, Filters)>)]) {
             format!("{over:?}")
         }
     );
+}
+
+/// WP-67: `list_folders` and `list_taxonomy` through the same entry points the server uses (a
+/// fresh read-only connection per call). The first call of each builds the per-generation cache.
+fn lists_section(db: &Path) {
+    use asset_core::index::schema::open_reader;
+    use asset_core::search::lists::{list_folders, list_taxonomy, Taxonomy};
+    fn stats(name: &str, mut v: Vec<f64>) {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let n = v.len();
+        println!(
+            "{name}: p50 {:.2} ms, p95 {:.2} ms, max {:.2} ms ({n} calls)",
+            v[n / 2],
+            v[(n * 95 / 100).min(n - 1)],
+            v[n - 1]
+        );
+    }
+    let tax = Taxonomy::v1();
+    let packs: Vec<String> = {
+        let c = open_reader(db).unwrap();
+        asset_core::index::read::list_packs(&c, |_| true)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.slug)
+            .collect()
+    };
+    let pack = packs[0].clone();
+    let folders = ["", "Sub Pack 0", "Sub Pack 1", "Sub Pack 3"];
+    // first (cold) call
+    let t = Instant::now();
+    let c = open_reader(db).unwrap();
+    let l = list_taxonomy(&c, &tax, None).unwrap();
+    println!(
+        "taxonomy first call: {:.1} ms ({} kinds)",
+        t.elapsed().as_secs_f64() * 1e3,
+        l.kinds.len()
+    );
+    let t = Instant::now();
+    let c = open_reader(db).unwrap();
+    let l = list_folders(&c, &pack, None, 50).unwrap();
+    println!(
+        "folders first call (root of {pack}): {:.1} ms ({} subfolders)",
+        t.elapsed().as_secs_f64() * 1e3,
+        l.subfolders_total
+    );
+    let mut tx = Vec::new();
+    let mut fx = Vec::new();
+    for i in 0..30 {
+        let t = Instant::now();
+        let c = open_reader(db).unwrap();
+        let _ = list_taxonomy(&c, &tax, if i % 3 == 2 { Some("theme") } else { None }).unwrap();
+        tx.push(t.elapsed().as_secs_f64() * 1e3);
+        for f in folders {
+            let t = Instant::now();
+            let c = open_reader(db).unwrap();
+            let r = list_folders(&c, &pack, Some(f), 50);
+            fx.push(t.elapsed().as_secs_f64() * 1e3);
+            r.unwrap();
+        }
+    }
+    stats("list_taxonomy (warm, incl. connection open)", tx);
+    stats("list_folders  (warm, incl. connection open)", fx);
 }

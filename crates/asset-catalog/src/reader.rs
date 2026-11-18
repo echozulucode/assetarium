@@ -158,6 +158,8 @@ pub struct CatalogReader {
     interval: Duration,
     /// Per-pack load failures and warnings of the latest sync (issue 14), reported with search.
     index_warnings: Mutex<Vec<String>>,
+    /// A warm-up thread is running (at most one at a time).
+    warming: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl CatalogReader {
@@ -189,8 +191,10 @@ impl CatalogReader {
             last_refresh: Mutex::new(Instant::now()),
             interval,
             index_warnings: Mutex::new(Vec::new()),
+            warming: std::sync::Arc::default(),
         };
         *reader.index_warnings.lock() = reader.agent_warnings(&rep.errors, &rep.warnings);
+        reader.warm_lists();
         Ok(reader)
     }
 
@@ -231,12 +235,42 @@ impl CatalogReader {
         *self.index_warnings.lock() = self.agent_warnings(&rep.errors, &rep.warnings);
         let snapshot_replaced = self.cell.refresh(&self.cfg.index).map_err(map_data)?;
         let roots_reloaded = self.roots.lock().reload_if_changed().map_err(map_data)?;
+        if rep.applied || snapshot_replaced {
+            self.warm_lists();
+        }
         Ok(RefreshReport {
             ran: true,
             index_updated: rep.applied,
             snapshot_replaced,
             roots_reloaded,
         })
+    }
+
+    /// Warm the `list_taxonomy` / `list_folders` caches for the current index generation on a
+    /// background thread (issue 27). Holds no reader lock, never blocks the caller, and a failure
+    /// is only logged. A warm-up already running is not doubled; the next refresh warms again.
+    fn warm_lists(&self) {
+        use std::sync::atomic::Ordering::SeqCst;
+        if self.warming.swap(true, SeqCst) {
+            return;
+        }
+        let flag = std::sync::Arc::clone(&self.warming);
+        let (index, catalog) = (self.cfg.index.clone(), self.catalog.clone());
+        let spawned = std::thread::Builder::new()
+            .name("lists-warm".into())
+            .spawn(move || {
+                let r = (|| -> Result<(), CoreError> {
+                    let tax = Taxonomy::load(&catalog);
+                    with_index!(&index, |conn| lists::warm(&conn, &tax))
+                })();
+                if let Err(e) = r {
+                    tracing::warn!(error = %e, "list cache warm-up failed");
+                }
+                flag.store(false, SeqCst);
+            });
+        if spawned.is_err() {
+            self.warming.store(false, SeqCst);
+        }
     }
 
     /// A copy of the roots as last loaded.
