@@ -27,3 +27,42 @@ lessons:
       "Same blob means same asset" is ambiguous once a publisher ships byte copies in two places.
       Claim each old file once, match exact keys first, and assert no ID lands on two paths.
     applied: false
+
+  - id: 4
+    date: 2026-11-17
+    source: "phase-1"
+    category: tooling
+    lesson: |
+      In the cloud session, delete permission on Eric's repo folder is lost whenever the session restarts.
+      git then leaves index.lock and temp files behind and a fast-forward stops half-way, writing new files
+      into the working tree. Re-request delete permission after any restart, before any git write on the
+      device; after a failed fast-forward, verify stray files against the incoming commit before removing them.
+    applied: true
+
+  - id: 5
+    date: 2026-11-17
+    source: "phase-1"
+    category: process
+    lesson: |
+      Parallel engineers with separate CARGO_TARGET_DIRs filled a 250 GB container disk (2-8 GB each; the
+      250k-file bench alone used several GB). Delete a worktree's target dir as soon as the branch merges,
+      keep workers on debug builds, and check `df` before starting a wave.
+    applied: true
+
+  - id: 6
+    date: 2026-11-17
+    source: "phase-1"
+    category: process
+    lesson: |
+      Fixing the line types (ledger structs) on main before two dependent work packages started let WP-14 and
+      WP-17 run in parallel with no interface rework. Freeze shared data shapes in code, not only in prose.
+    applied: true
+
+  - id: 7
+    date: 2026-11-17
+    source: "FE-1"
+    category: process
+    lesson: |
+      All 211 tests and QA-1 passed, yet the fresh-eyes review found a High (post-commit failure steering the
+      user to delete IDs) and six Mediums. Keep the independent review at every phase end even when QA is green.
+    applied: true
