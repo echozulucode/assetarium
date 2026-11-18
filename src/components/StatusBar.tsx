@@ -4,6 +4,7 @@ import { formatCount, plural } from "../lib/format";
 import { useApp } from "../stores/appStore";
 import { useSearch } from "../stores/searchStore";
 import { useSelection } from "../stores/selectionStore";
+import { JobsMenu } from "./JobsMenu";
 
 const JOB_LABEL: Record<JobStatus["job"], string> = { analyze: "Analyzing", thumbs: "Rendering thumbnails" };
 
@@ -44,10 +45,16 @@ export function StatusBar() {
               <LoaderCircle size={12} className="spin text-accent" />
               {JOB_LABEL[j.job]}
               {j.pack ? <span className="text-fg-subtle">{j.pack}</span> : null}
-              <span>{formatCount(j.done)} / {formatCount(j.total)}</span>
-              <span className="h-1 w-20 overflow-hidden rounded-full bg-tile">
-                <span className="block h-full rounded-full bg-accent transition-[width] duration-200" style={{ width: `${j.total > 0 ? Math.round((j.done / j.total) * 100) : 0}%` }} />
-              </span>
+              {j.total > 0 ? (
+                <>
+                  <span>{formatCount(j.done)} / {formatCount(j.total)}</span>
+                  <span className="h-1 w-20 overflow-hidden rounded-full bg-tile">
+                    <span className="block h-full rounded-full bg-accent transition-[width] duration-200" style={{ width: `${Math.round((j.done / j.total) * 100)}%` }} />
+                  </span>
+                </>
+              ) : (
+                <span className="text-fg-subtle">starting…</span>
+              )}
               <button type="button" aria-label={`Cancel ${j.job}`} title="Cancel" onClick={() => void useApp.getState().cancelJob(j.job)} className="focus-ring flex h-4 w-4 items-center justify-center rounded-full text-fg-subtle hover:text-fg">
                 <X size={11} />
               </button>
@@ -56,6 +63,7 @@ export function StatusBar() {
         )}
       </div>
       <div className="flex items-center justify-end gap-3">
+        <JobsMenu />
         {selected > 0 && <span className="text-fg">{formatCount(selected)} selected</span>}
         {(kind === "mock" || kind === "bridge") && <span className="rounded-[4px] border border-line px-1.5 text-[10.5px] tracking-wide text-fg-subtle uppercase">{kind} data</span>}
         <span className="text-fg-subtle">gen {catalog.generation}</span>

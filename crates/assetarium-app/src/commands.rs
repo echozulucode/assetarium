@@ -1145,9 +1145,119 @@ pub fn list_related(
 ) -> Result<RelatedResponse, AppError> {
     let s = core.inner.need_session()?;
     let mode: RelatedMode = mode.parse().map_err(|e| cat_err(map_core(e)))?;
-    s.reader
-        .related(id, mode, limit.clamp(1, 500) as usize)
-        .map_err(cat_err)
+    let limit = limit.clamp(1, 500) as usize;
+    match s.reader.related(id, mode, limit) {
+        Err(e) if mode == RelatedMode::Rig => {
+            tracing::debug!("find_related rig unavailable ({e}); app-side rig scan");
+            related_by_rig(core, &s, id, limit)
+        }
+        r => r.map_err(cat_err),
+    }
+}
+
+/// `list_related` mode `rig` while the core refuses it (§19.14): active assets whose cached
+/// analysis has the asset's rig signature, by name. An asset without a signature (not analyzed,
+/// not rigged) has none.
+fn related_by_rig(
+    core: &AppCore,
+    s: &Session,
+    id: &str,
+    limit: usize,
+) -> Result<asset_catalog::dto::RelatedResponse, AppError> {
+    let detail = s.reader.asset(id).map_err(cat_err)?;
+    let mut related = Vec::new();
+    if let Some(rig) = core.inner.analysis(s, &detail.id).as_ref().and_then(rig_of) {
+        for (d, _) in same_rig(core, s, &detail.id, &rig) {
+            let mut tags: Vec<String> = d.tags.iter().map(|t| t.tag.clone()).collect();
+            tags.dedup();
+            related.push(asset_catalog::dto::RelatedAsset {
+                hit: asset_catalog::dto::AssetHit {
+                    formats: sorted_formats(&d),
+                    id: d.id,
+                    handle: d.handle,
+                    name: d.name,
+                    kind: d.kind,
+                    media: d.media,
+                    pack: d.pack,
+                    subpack: d.subpack,
+                    category: d.category,
+                    tags,
+                    status: d.status,
+                    matched: None,
+                },
+                why: format!("rig {}", rig.chars().take(24).collect::<String>()),
+            });
+        }
+    }
+    related.sort_by(|a, b| {
+        (a.hit.name.to_lowercase(), &a.hit.id).cmp(&(b.hit.name.to_lowercase(), &b.hit.id))
+    });
+    let total = related.len();
+    related.truncate(limit);
+    Ok(asset_catalog::dto::RelatedResponse {
+        id: detail.id,
+        mode: "rig".into(),
+        related,
+        total,
+    })
+}
+
+/// Active assets other than `id` whose cached analysis carries the rig signature `rig`, with
+/// that analysis. Candidates come from `find_related` mode `rig`; while the core does not offer
+/// that mode, from the snapshot's rigged and animated assets (at most [`MAX_CLIP_CANDIDATES`]).
+fn same_rig(
+    core: &AppCore,
+    s: &Session,
+    id: &str,
+    rig: &str,
+) -> Vec<(asset_catalog::dto::AssetDetail, AssetAnalysis)> {
+    let candidates: Vec<String> = match s.reader.related(id, RelatedMode::Rig, 200) {
+        Ok(r) => r.related.into_iter().map(|r| r.hit.id).collect(),
+        Err(_) => {
+            let snap = s.reader.snapshot();
+            let mut rows: Vec<u32> = Vec::new();
+            for f in [
+                Filters {
+                    animated: Some(true),
+                    ..Default::default()
+                },
+                Filters {
+                    rigged: Some(true),
+                    ..Default::default()
+                },
+            ] {
+                rows.extend(snap.ranked_rows("", &f).map(|r| r.rows).unwrap_or_default());
+            }
+            rows.sort_unstable();
+            rows.dedup();
+            rows.truncate(MAX_CLIP_CANDIDATES);
+            snap.hits_for_rows(&rows, None)
+                .into_iter()
+                .flatten()
+                .map(|h| h.id)
+                .collect()
+        }
+    };
+    let mut out = Vec::new();
+    for cid in candidates {
+        if cid == id {
+            continue;
+        }
+        let Ok(d) = s.reader.asset(&cid) else {
+            continue;
+        };
+        if d.status != "active" {
+            continue;
+        }
+        let Some(analysis) = core.inner.analysis(s, &d.id) else {
+            continue;
+        };
+        if rig_of(&analysis).as_deref() != Some(rig) {
+            continue;
+        }
+        out.push((d, analysis));
+    }
+    out
 }
 
 /// Rig signature of an asset from its cached analysis (`index.rig` of any representation).
@@ -1176,45 +1286,8 @@ pub fn compatible_clips(core: &AppCore, id: &str) -> Result<Vec<ClipSource>, App
     else {
         return Ok(Vec::new()); // not analyzed or not rigged
     };
-    let candidates: Vec<String> = match s.reader.related(&detail.id, RelatedMode::Rig, 200) {
-        Ok(r) => r.related.into_iter().map(|r| r.hit.id).collect(),
-        Err(e) => {
-            tracing::debug!("find_related rig unavailable ({e}); scanning rigged assets");
-            let snap = s.reader.snapshot();
-            let mut rows: Vec<u32> = Vec::new();
-            for f in [
-                Filters {
-                    animated: Some(true),
-                    ..Default::default()
-                },
-                Filters {
-                    rigged: Some(true),
-                    ..Default::default()
-                },
-            ] {
-                rows.extend(snap.ranked_rows("", &f).map(|r| r.rows).unwrap_or_default());
-            }
-            rows.sort_unstable();
-            rows.dedup();
-            rows.truncate(MAX_CLIP_CANDIDATES);
-            snap.hits_for_rows(&rows, None)
-                .into_iter()
-                .flatten()
-                .map(|h| h.id)
-                .collect()
-        }
-    };
     let mut out = Vec::new();
-    for cid in candidates {
-        if cid == detail.id {
-            continue;
-        }
-        let Ok(d) = s.reader.asset(&cid) else {
-            continue;
-        };
-        if d.status != "active" {
-            continue;
-        }
+    for (d, analysis) in same_rig(core, &s, &detail.id, &rig) {
         let formats = sorted_formats(&d);
         let Some(format) = ["glb", "gltf", "fbx"]
             .iter()
@@ -1222,12 +1295,6 @@ pub fn compatible_clips(core: &AppCore, id: &str) -> Result<Vec<ClipSource>, App
         else {
             continue;
         };
-        let Some(analysis) = core.inner.analysis(&s, &d.id) else {
-            continue;
-        };
-        if rig_of(&analysis).as_deref() != Some(rig.as_str()) {
-            continue;
-        }
         let clips = analysis
             .reps
             .iter()

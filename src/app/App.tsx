@@ -5,6 +5,7 @@ import { DetailPanel } from "../components/DetailPanel";
 import { EmptyCatalog, NoResults, Searching, SetupScreen } from "../components/EmptyState";
 import { FacetsPanel } from "../components/FacetsPanel";
 import { FilterChips } from "../components/FilterChips";
+import { ImportDialog } from "../components/ImportDialog";
 import { MultiSelectionToolbar } from "../components/MultiSelectionToolbar";
 import { StatusBar } from "../components/StatusBar";
 import { Toasts } from "../components/Toasts";
@@ -27,7 +28,10 @@ export function App() {
     void backend()
       .onEvent((e) => {
         useApp.getState().onEvent(e);
-        if (e.type === "catalog-changed") useSearch.getState().refresh();
+        if (e.type === "catalog-changed") {
+          useSearch.getState().refresh();
+          useDetail.getState().invalidate();
+        }
       })
       .then((u) => (cancelled ? u() : (off = u)));
     void useApp.getState().init();
@@ -65,6 +69,7 @@ export function App() {
       <main className="relative flex min-h-0 flex-1">{ready && <Main />}</main>
       <StatusBar />
       <AssetContextMenu />
+      <ImportDialog />
       <Toasts />
     </div>
   );

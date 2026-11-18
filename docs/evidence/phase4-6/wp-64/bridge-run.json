@@ -1,0 +1,43 @@
+{
+  "firstPaintMs": 1162,
+  "searchToFirstCards": {
+    "n": 30,
+    "p50": 105,
+    "p95": 251,
+    "max": 566
+  },
+  "knightDrag": {
+    "az0": 0.5404,
+    "az1": 1.4534
+  },
+  "clipOptions": 12,
+  "sharedClip": "Jump_Full_Long (Rig_Medium_MovementBasic)",
+  "sharedClipTime": [
+    0.7559,
+    1.3124
+  ],
+  "relatedRig": [
+    "ActionFigure\ngltf",
+    "Barbarian\ngltf",
+    "Druid\ngltf",
+    "Dummy\nglb",
+    "Engineer\ngltf",
+    "FrostGolem\nglb",
+    "Helper_A\nglb",
+    "Lorekeeper\nglb",
+    "Mage\ngltf",
+    "Mannequin_Large\nglb",
+    "Monster\ngltf",
+    "Necromancer\ngltf",
+    "and 8 more"
+  ],
+  "audio": {
+    "time": "0.437",
+    "meta": "22.05 kHz · mono"
+  },
+  "provisionalMarks": 1,
+  "tagAfterSave": "CLASSIFICATION\nEdit\nCategory\nprop\nballoon\ndog\nparty-prop\nYOU\ntoy\nLLM?",
+  "errors": [
+    "script: locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[role=dialog] button').filter({ hasText: /^Import$/ })\u001b[22m\n\n    at /work/wt/wp-64/docs/evidence/phase4-6/wp-64/bridge-shots.mjs:195:71"
+  ]
+}

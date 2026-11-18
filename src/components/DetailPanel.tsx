@@ -1,17 +1,18 @@
-import { Bone, Check, ChevronRight, Copy, Download, FolderSearch, Hand, Layers, Link2, Package, Play, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { AssetView, RelatedResponse, TagDto } from "../api/types";
+import { Bone, Check, Copy, Download, FolderSearch, Hand, Layers, Link2, Package, Play, X } from "lucide-react";
+import { useEffect } from "react";
+import type { AssetView } from "../api/types";
 import { backend } from "../app/backendRef";
-import { copyPaths, copyText, importAssets, revealAsset } from "../app/commands";
+import { copyPaths, copyText, revealAsset } from "../app/commands";
+import { useDialogs } from "../app/dialogs";
 import { formatBytes, formatCount, modKey } from "../lib/format";
 import { useDetail } from "../stores/detailStore";
 import { cardCache } from "../stores/cardCache";
-import { useSearch } from "../stores/searchStore";
 import { useSelection } from "../stores/selectionStore";
-import { toast, useUi } from "../stores/uiStore";
-import { errorMessage } from "../api/errors";
+import { useUi } from "../stores/uiStore";
+import { categoryProvisional } from "../app/tagEdits";
 import { KindIcon } from "./KindIcon";
-import { Menu, type MenuEntry } from "./Menu";
+import { RelatedList } from "./RelatedList";
+import { TagEditor } from "./TagEditor";
 import { ViewerSlot } from "./ViewerSlot";
 
 export function DetailPanel() {
@@ -63,6 +64,7 @@ function Multi({ count }: { count: number }) {
       </ul>
       {count > first.length && <div className="mt-1.5 text-[12px] text-fg-subtle">and {formatCount(count - first.length)} more</div>}
       <Actions ids={ids} />
+      <TagEditor ids={ids} />
     </div>
   );
 }
@@ -81,7 +83,7 @@ function Single() {
       <Actions ids={[view.detail.id]} view={view} />
       <Properties view={view} />
       <Files view={view} />
-      <Tags tags={view.detail.tags} />
+      <TagEditor ids={[view.detail.id]} tags={view.detail.tags} category={view.detail.category ?? null} kind={view.detail.kind} />
       {view.detail.kits.length > 0 && (
         <Block title="Kits">
           <div className="flex flex-wrap gap-1.5">
@@ -94,7 +96,7 @@ function Single() {
         </Block>
       )}
       <Analysis view={view} />
-      <Related />
+      <RelatedList />
     </div>
   );
 }
@@ -124,7 +126,7 @@ function Header({ view }: { view: AssetView }) {
         <Pill>
           <KindIcon kind={d.kind} media={d.media} size={12} /> {d.kind}
         </Pill>
-        {d.category && <Pill>{d.category}</Pill>}
+        {d.category && <Pill tone={categoryProvisional(d.category, d.tags) ? "provisional" : undefined}>{d.category}</Pill>}
         {d.status !== "active" && <Pill tone="warning">{d.status}</Pill>}
         {!view.available && <Pill tone="warning">pack offline</Pill>}
         {view.viewer.rig && (
@@ -142,38 +144,30 @@ function Header({ view }: { view: AssetView }) {
   );
 }
 
-function Pill({ children, tone }: { children: React.ReactNode; tone?: "warning" }) {
-  return <span className={`flex h-[22px] items-center gap-1 rounded-full px-2 text-[11.5px] ${tone === "warning" ? "bg-[color-mix(in_srgb,var(--warning)_16%,transparent)] text-warning" : "bg-surface-2 text-fg-muted"}`}>{children}</span>;
+function Pill({ children, tone }: { children: React.ReactNode; tone?: "warning" | "provisional" }) {
+  const cls = tone === "warning" ? "bg-[color-mix(in_srgb,var(--warning)_16%,transparent)] text-warning" : tone === "provisional" ? "border border-dashed border-warning text-fg-muted" : "bg-surface-2 text-fg-muted";
+  return (
+    <span title={tone === "provisional" ? "Provisional category" : undefined} className={`flex h-[22px] items-center gap-1 rounded-full px-2 text-[11.5px] ${cls}`}>
+      {children}
+    </span>
+  );
 }
 
 function Actions({ ids, view }: { ids: string[]; view?: AssetView }) {
   const desktop = backend().kind === "tauri";
-  const [anchor, setAnchor] = useState<{ rect: DOMRect; items: MenuEntry[] } | null>(null);
-  const importMenu = async (rect: DOMRect) => {
-    try {
-      const projects = await backend().listProjects();
-      const items: MenuEntry[] = projects.length
-        ? [{ type: "heading", id: "h", label: ids.length > 1 ? `Import ${ids.length} assets into…` : "Import into project…" }, ...projects.map<MenuEntry>((p) => ({ id: p.path, label: p.path.split(/[\\/]/).pop() ?? p.path, secondary: p.engine ? `${p.path}  ·  ${p.engine}` : p.path, disabled: !p.exists, onSelect: () => void importAssets(p.path, ids) }))]
-        : [{ id: "none", label: "No projects registered", secondary: "assetarium-cli projects add <DIR>", disabled: true, onSelect: () => {} }];
-      setAnchor({ rect, items });
-    } catch (e) {
-      toast.error("Couldn't list projects", errorMessage(e));
-    }
-  };
   const primary = ids[0];
   return (
     <div className="mt-3">
       <div className="flex flex-wrap gap-1.5">
         <ActionButton icon={<Link2 size={13} />} label="Copy path" onClick={() => void copyPaths(ids)} />
         <ActionButton icon={<FolderSearch size={13} />} label="Reveal" disabled={!desktop || ids.length !== 1} title={desktop ? "Show in Explorer" : "Available in the desktop app"} onClick={() => void revealAsset(primary)} />
-        <ActionButton icon={<Download size={13} />} label="Import…" onClick={(e) => void importMenu(e.currentTarget.getBoundingClientRect())} />
+        <ActionButton icon={<Download size={13} />} label="Import…" onClick={() => useDialogs.getState().openImport(ids)} />
       </div>
       {desktop && (
         <div className="mt-2 flex items-center gap-1.5 text-[11.5px] text-fg-subtle">
           <Hand size={12} /> Drag {view ? "the card" : "the selection"} into a folder or the engine's file dock
         </div>
       )}
-      {anchor && <Menu at={anchor.rect} items={anchor.items} onClose={() => setAnchor(null)} minWidth={300} label="Import" />}
     </div>
   );
 }
@@ -278,40 +272,6 @@ function Files({ view }: { view: AssetView }) {
   );
 }
 
-const SOURCE_TITLE: Record<TagDto["source"], string> = {
-  fact: "Read from the file",
-  publisher: "From the publisher's data",
-  rules: "Rule pack",
-  llm: "Suggested by the classifier",
-  override: "Set by you",
-  folder: "From the folder name",
-};
-
-function Tags({ tags }: { tags: TagDto[] }) {
-  if (tags.length === 0) return null;
-  return (
-    <Block title="Tags">
-      <div className="flex flex-wrap gap-1.5">
-        {tags.map((t) => (
-          <button
-            key={t.tag + t.source}
-            type="button"
-            title={`${SOURCE_TITLE[t.source]}${t.confidence !== undefined ? ` · ${Math.round(t.confidence * 100)}%` : ""}${t.provisional ? " · provisional" : ""}`}
-            onClick={() => {
-              const s = useSearch.getState();
-              s.setFilters({ ...s.filters, tags: [...new Set([...(s.filters.tags ?? []), t.tag])] });
-            }}
-            className={["focus-ring flex h-[22px] items-center gap-1 rounded-full px-2 text-[11.5px] transition-colors hover:bg-tile-hover", t.provisional ? "border border-dashed border-line-strong text-fg-muted" : "bg-surface-2 text-fg"].join(" ")}
-          >
-            {t.tag}
-            <span className="text-[9.5px] text-fg-subtle uppercase">{t.provisional ? "?" : t.source === "override" ? "you" : ""}</span>
-          </button>
-        ))}
-      </div>
-    </Block>
-  );
-}
-
 function Analysis({ view }: { view: AssetView }) {
   const a = view.analysis;
   if (!a || a.reps.length === 0) return null;
@@ -350,58 +310,5 @@ function Facts({ facts }: { facts: unknown }) {
         </div>
       ))}
     </dl>
-  );
-}
-
-const MODES: { id: RelatedResponse["mode"]; label: string }[] = [
-  { id: "family", label: "Family" },
-  { id: "kit", label: "Kit" },
-  { id: "rig", label: "Rig" },
-];
-
-function Related() {
-  const related = useDetail((s) => s.related);
-  const mode = useDetail((s) => s.relatedMode);
-  const loading = useDetail((s) => s.relatedLoading);
-  return (
-    <Block
-      title="Related"
-      aside={
-        <div role="radiogroup" aria-label="Related by" className="flex rounded-[6px] bg-surface-2 p-0.5">
-          {MODES.map((m) => (
-            <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} onClick={() => useDetail.getState().setRelatedMode(m.id)} className={["focus-ring h-5 rounded-[5px] px-2 text-[11px] font-medium transition-colors", mode === m.id ? "bg-surface text-fg" : "text-fg-subtle hover:text-fg"].join(" ")}>
-              {m.label}
-            </button>
-          ))}
-        </div>
-      }
-    >
-      {loading && !related ? (
-        <div className="skeleton h-8 rounded bg-tile" />
-      ) : related && related.related.length > 0 ? (
-        <ul className="overflow-hidden rounded-[8px] border border-line">
-          {related.related.map((r) => (
-            <li key={r.id} className="border-b border-line last:border-b-0">
-              <button
-                type="button"
-                onClick={() => {
-                  const s = useSearch.getState();
-                  s.setQuery(r.name);
-                  void s.runNow();
-                }}
-                title={`Search for ${r.name}`}
-                className="focus-ring flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-surface-2"
-              >
-                <KindIcon kind={r.kind} size={12} className="shrink-0 text-fg-subtle" />
-                <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg">{r.name}</span>
-                <ChevronRight size={12} className="shrink-0 text-fg-subtle" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <div className="text-[12px] text-fg-subtle">{mode === "rig" ? "No assets share this rig." : "Nothing related found."}</div>
-      )}
-    </Block>
   );
 }

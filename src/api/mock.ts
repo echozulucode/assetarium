@@ -402,7 +402,8 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       });
       ix = buildIndex(need().cat.assets, need().cat.packs);
       backend.__bump();
-      return { updated, files: ["tags.overlay.ndjson"], notFound: [] };
+      const files = [...new Set(req.ids.map((id) => `packs/${byId(id).pack}/tags.yaml`))].sort();
+      return { updated, files, notFound: [] };
     },
     async startJob(job) {
       await pause();

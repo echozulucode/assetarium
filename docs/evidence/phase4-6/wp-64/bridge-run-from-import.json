@@ -1,0 +1,12 @@
+{
+  "firstPaintMs": 1666,
+  "importResult": "8 written\n· assets.lock updated\nWRITTEN\nassets/vendor/kaykit/KayKit Adventurers 2.0/Assets/gltf/\nammo_crate.bin\nWRITTEN\nassets/vendor/kaykit/KayKit Adventurers 2.0/Assets/gltf/\nammo_crate.gltf\nWRITTEN\nassets/vendor/kaykit/KayKit Adventurers 2.0/Assets/gltf/\nammo_crate_withLid.bin\nWRITTEN\nassets/vendor/kaykit/KayKit Adventurers 2.0/Assets/gltf/\nammo_crate_withLid.gltf\nWRITTEN\nassets/vendor/kaykit/KayKit Adventurers 2.0/Assets/gltf/\nengineer_texture.png\nWRITTEN\nassets/vendor/kaykit/KayKit Restaurant Bits 1.0/Assets/gltf/\ncrate_cheese.bin\nWRITTEN\nassets/vendor/kaykit/KayKit Restaurant Bits 1.0/Assets/gltf/\ncrate_cheese.gltf\nWRITTEN\nassets/vendor/kaykit/KayKit Restaurant Bits 1.0/Assets/gltf/\nrestaurantbits_extra.png",
+  "syncCheck": {
+    "exit": 0,
+    "out": "ok\n"
+  },
+  "jobSeen": 1,
+  "jsHeapMB": 27,
+  "rendererRssMB": 247,
+  "errors": []
+}

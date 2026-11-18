@@ -1,5 +1,6 @@
-import { Link2, X } from "lucide-react";
+import { Download, Link2, X } from "lucide-react";
 import { copyPaths } from "../app/commands";
+import { useDialogs } from "../app/dialogs";
 import { formatCount } from "../lib/format";
 import { useSelection } from "../stores/selectionStore";
 
@@ -14,6 +15,9 @@ export function MultiSelectionToolbar() {
         <span className="mx-2 h-5 w-px bg-line" />
         <button type="button" onClick={() => void copyPaths(useSelection.getState().ids())} className="focus-ring flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[12.5px] font-medium text-fg transition-colors hover:bg-surface-2">
           <Link2 size={14} className="text-fg-muted" /> Copy paths
+        </button>
+        <button type="button" onClick={() => useDialogs.getState().openImport(useSelection.getState().ids())} className="focus-ring flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[12.5px] font-medium text-fg transition-colors hover:bg-surface-2">
+          <Download size={14} className="text-fg-muted" /> Import…
         </button>
         <button type="button" aria-label="Clear selection" title="Clear selection (Esc)" onClick={() => useSelection.getState().clear()} className="focus-ring flex h-8 w-8 items-center justify-center rounded-[7px] text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg">
           <X size={14} />
