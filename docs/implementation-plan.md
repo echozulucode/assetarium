@@ -1571,3 +1571,11 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 19.5 | Search renders once per query (first window fetched before the swap); facet counts follow the first paint and are cached per generation, query and filters; the detail view loads after the frame, related lists after the selection rests 150 ms; a closed detail panel loads nothing; `list_taxonomy` only when editing tags |
 | 19.5 | Names, paths, tags and labels render at most 256 characters (ellipsis) with tooltips of at most 1 KB; long unbroken names wrap |
 | 19.5.10 | Measured through the release bridge at 250k synthetic assets on 2 vCPUs with software rendering: search to first cards p50 90–123 ms, p95 133–176 ms over 10 runs (bar 150 ms; Eric re-measures natively, W10); scroll 58.5–59.2 fps |
+
+### 19.21 WP-56 and WP-67 changes (lead, 2026-11-18)
+
+| § | Change |
+|---|---|
+| 10 | `mcp --allow-import DIR` also refuses a DIR that contains a pack root or the catalog (exit 2) |
+| 19.4 | `taxonomy --json` treats `colorN` as in the taxonomy; `audit report` omits dimensions with no verdicts and lists verdict IDs outside the sample (`unknownVerdicts`); `audit accept` with no verdicts says so (exit 5); `tag --remove` of a tag the overlay added cancels the add. Rule packs `default@2`, `kenney@2`, `limezu@2` (changes in `docs/evidence/phase5/wp-56/rules.md`) |
+| 7, 19.5 | `list_folders` and `list_taxonomy` are served from a process-wide cache keyed by (index path, epoch, generation), stored only if the generation is unchanged after computing; the reader warms it on a background thread after open and after each applied refresh. Warm calls at 250k assets: p50 0.15 ms (folders), 0.20 ms (taxonomy); a call that arrives before the warm-up finishes pays the build (about 0.8 s and 0.2 s at 250k). Direct SQL edits to the index that do not bump `meta.generation` are unsupported |

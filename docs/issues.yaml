@@ -280,14 +280,17 @@ issues:
   - id: 21
     date: 2026-11-17
     title: "`--allow-import` accepts a folder that contains pack roots"
-    status: open
+    status: resolved
     description: |
       QA-2b N5. A folder inside a pack or the catalog is refused, but an ancestor of a pack root is accepted.
       Imports into a project inside a pack still fail (no assets.toml), and dests are confined to the project,
       so nothing is written into a pack today; the check should still refuse the ancestor.
-    attempts: []
-    resolution: "Small change in `mcp/mod.rs` with the next MCP work package"
-    lesson: ""
+    attempts:
+      - date: 2026-11-18
+        action: "WP-56: --allow-import refuses a folder that contains a pack root or the catalog (exit 2)"
+        outcome: "merged with tests; ci-core green"
+    resolution: "WP-56: --allow-import refuses a folder that contains a pack root or the catalog (exit 2)"
+    lesson: "Check containment in both directions when confining writes."
 
   - id: 22
     date: 2026-11-17
@@ -347,25 +350,31 @@ issues:
   - id: 26
     date: 2026-11-18
     title: "Low classification UX findings from QA-5"
-    status: open
+    status: resolved
     description: |
       D2 `taxonomy --json` lists `color1` as not in the taxonomy while the writer accepts `colorN`; D4 `audit
       report` prints `kind: 0.0000` with no kind verdicts, ignores verdict ids outside the sample silently,
       and `audit accept` with no verdicts says accuracy 0.0; D5 `tag --remove X` of a tag the overlay added
       leaves `remove: [X]` instead of cancelling the add. Audit errors seen by eye: `ammo_crate` labelled
       weapon, a gift box sign-decor, a ramp building-part, a rock vegetation, a coaster track terrain.
-    attempts: []
-    resolution: "Rule-pack tuning and small CLI fixes after Eric has used the prototype"
-    lesson: ""
+    attempts:
+      - date: 2026-11-18
+        action: "WP-56: colorN in the taxonomy listing, audit report and accept wording, tag --remove cancels an overlay add; rules tuned for the audit errors (default@2, kenney@2, limezu@2)"
+        outcome: "merged with tests; ci-core green"
+    resolution: "WP-56: colorN in the taxonomy listing, audit report and accept wording, tag --remove cancels an overlay add; rules tuned for the audit errors (default@2, kenney@2, limezu@2)"
+    lesson: "Audit misses are rule-pack bugs to fix at the rule level, with the evidence diff kept beside them."
 
   - id: 27
     date: 2026-11-18
     title: "`list_folders` and `list_taxonomy` are slow on a 250k-asset pack"
-    status: open
+    status: resolved
     description: |
       WP-66: at 250k assets in one pack the server takes 0.75-0.95 s for a folder expand and 0.25-0.4 s for
       `list_taxonomy`. Both are off the search path now (folders on expand and cached; taxonomy only while
       editing tags), so the prototype is not affected at real collection sizes.
-    attempts: []
-    resolution: "Optimise in asset-core (per-generation folder index) if Eric's catalog shows the delay"
-    lesson: ""
+    attempts:
+      - date: 2026-11-18
+        action: "WP-67: per-generation caches for list_folders and list_taxonomy (warm p50 0.15 ms and 0.20 ms at 250k assets), warmed in the background after each reader open and refresh"
+        outcome: "merged with tests; ci-core green"
+    resolution: "WP-67: per-generation caches for list_folders and list_taxonomy (warm p50 0.15 ms and 0.20 ms at 250k assets), warmed in the background after each reader open and refresh"
+    lesson: "A per-call SQL scan that is fine at 5k assets needs a per-generation cache at 250k; warm it off the request path."
