@@ -30,18 +30,82 @@ impl ThumbFormat {
 
 /// Encode for the thumbnail cache in [`THUMB_FORMAT`].
 pub fn encode_thumb(r: &Raster) -> Vec<u8> {
-    let _ = r;
-    todo!("WP-42")
+    match THUMB_FORMAT {
+        ThumbFormat::Png => encode_png(r),
+        ThumbFormat::Webp => {
+            if r.width == 0
+                || r.height == 0
+                || r.rgba.len() != r.width as usize * r.height as usize * 4
+            {
+                return encode_webp(&Raster::new(1, 1));
+            }
+            encode_webp(r)
+        }
+    }
+}
+
+fn encode_webp(r: &Raster) -> Vec<u8> {
+    // Colour under fully transparent pixels is meaningless; zero it so the encoder does not
+    // spend bits on it and decoded pixels compare equal.
+    let mut rgba = r.rgba.clone();
+    for p in rgba.chunks_exact_mut(4) {
+        if p[3] == 0 {
+            p[0] = 0;
+            p[1] = 0;
+            p[2] = 0;
+        }
+    }
+    webp::Encoder::from_rgba(&rgba, r.width, r.height)
+        .encode(WEBP_QUALITY)
+        .to_vec()
 }
 
 /// PNG, fast compression (S2). Ancillary chunks: none.
 pub fn encode_png(r: &Raster) -> Vec<u8> {
-    let _ = r;
-    todo!("WP-42")
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    use image::ImageEncoder;
+    let mut out = Vec::new();
+    let (w, h) = if r.rgba.len() == r.width as usize * r.height as usize * 4
+        && r.width > 0
+        && r.height > 0
+    {
+        (r.width, r.height)
+    } else {
+        (0, 0)
+    };
+    let blank = [0u8; 4];
+    let (data, w, h): (&[u8], u32, u32) = if w == 0 {
+        (&blank, 1, 1)
+    } else {
+        (&r.rgba, w, h)
+    };
+    let enc = PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Sub);
+    if enc
+        .write_image(data, w, h, image::ExtendedColorType::Rgba8)
+        .is_err()
+    {
+        out.clear();
+    }
+    out
 }
 
 /// Decode a cached thumbnail back to RGBA (contact sheets are built from cached thumbs).
 pub fn decode_thumb(bytes: &[u8]) -> Result<Raster, String> {
-    let _ = bytes;
-    todo!("WP-42")
+    let fmt = if bytes.starts_with(b"\x89PNG") {
+        image::ImageFormat::Png
+    } else {
+        image::ImageFormat::WebP
+    };
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), fmt);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|e| e.to_string())?.to_rgba8();
+    Ok(Raster {
+        width: img.width(),
+        height: img.height(),
+        rgba: img.into_raw(),
+    })
 }
