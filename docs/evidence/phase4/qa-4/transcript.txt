@@ -1,0 +1,22 @@
+# Condensed transcript (VM home = $HOME; binary $HOME/qa7/assetarium-cli 0.1.0, demo catalog $HOME/qa7/demo-v5)
+$ pack add kaykit-adv --from "$HOME/mnt/game-assets/The Complete KayKit Collection v6.1/KayKit Adventurers 2.0" --version 2.0 --rules kaykit --budget-secs 150
+added kaykit-adv release 2.0: 503 files, 160 assets (0 ignored, 0 unindexable)   [7.2 s]
+$ pack add kenney-nature --from ".../Kenney Game Assets All-in-1 3.5.0/3D assets/Nature Kit" --version 1 --budget-secs 150
+added kenney-nature release 1: 1980 files, 1651 assets
+$ analyze --budget-secs 150   (x3)
+run1 exit 0: kaykit-adv 308 blobs analyzed 308 failed 0; kenney-nature 1081 blobs analyzed 1081 failed 0; complete in 6063 ms; RSS 48.9 MB; panics 0
+run2/3 exit 0: cached 308 / 1081, complete in 13 ms / 10 ms
+$ search --rigged -> 13 of 13 (9 characters + 4 Rig_* animation); search -k animation -> 4 of 4 (Rig_Large/Medium General/MovementBasic)
+$ show ast_n7fat187 --analysis   (Knight)   fbx ok clips=0 rig="rig:aa3da1fafb6f91c8" triangles=4152 | gltf ok clips=0 same rig triangles=5800
+$ show ast_3cjmbn6k --analysis   (Rig_Medium_General) fbx/gltf ok clips=15 rig="rig:aa3da1fafb6f91c8"   -> same signature as Knight
+$ thumbs --budget-secs 150 (x3)
+run1 exit 0: 1811 assets: rendered 1548, cached 70, placeholders 2004, failed 0; p50 23.5 ms p95 46.7 ms; 21292 ms; RSS 97 MB
+run2/3 exit 0: rendered 0, cached 1618, placeholders 2004; ~0.45 s
+$ preview <48 KayKit ids> -o kay48.png (x3)   exit 0, 0.19/0.18/0.19 s, 896x896
+   [sheet viewed; commercial art, not committed]
+$ preview <48 Kenney ids, first by handle> : all 48 DAE/URL/TXT placeholders; second sheet of 48 .glb ids: rendered, 0.17 s twice
+$ preview --cell 9999 -> warning "outside 64-512; used 512", exit 0 ; --cell 5 -> clamped to 64 ; unknown id -> exit 3 "not found" ; 49 ids -> exit 2
+$ preview kaykit handle + kenney id (two packs) -> 2 cells, both rendered
+Break tests on a VM copy of the pack under $HOME/qa7/brk: concurrent analyze --force + thumbs while the root is renamed: exit 0/0, 0 panics, doctor reports root_missing when the root is gone; preview from cache still works.
+fbx_vs_sibling on full KayKit Adventurers (VM): fbx 129, withRefs 125, agree 4, differ 125, siblingOnly pairs 750, parsedOnly 0, unresolved 0.
+# Container (release, /work/target-qa4) -- see timings.md, report.md

@@ -318,3 +318,15 @@ issues:
     attempts: []
     resolution: "WP-34: stat once, lazily when a cache line is about to be reused, inside the deadline loop"
     lesson: ""
+
+  - id: 24
+    date: 2026-11-18
+    title: "Kenney packs added with the default rules split one model into one asset per format"
+    status: open
+    description: |
+      QA-4: `pack add` of Kenney Nature Kit without `--rules kenney` gave 1,651 assets from 329 models
+      (`bed`, `bed-2` fbx, `bed-3` glb, `bed-4` obj), because the default rules do not know Kenney's
+      "FBX format"/"GLB format" folders. v5b added `grouping.format_dir_ids` to `rules/kenney.yaml`.
+    attempts: []
+    resolution: "Check in QA-5 that `--rules kenney` groups them; the prototype runbook always names the rule pack"
+    lesson: ""

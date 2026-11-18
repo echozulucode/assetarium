@@ -39,6 +39,18 @@ docs:
     type: reference
     status: active
     note: "Phase 2 evidence: QA-2, FE-2 review and rulings, QA-2b"
+  - file: docs/evidence/phase3/README.md
+    type: reference
+    status: active
+    note: "Phase 3 evidence: WP-30 freeze, QA-3, QA-3b, FE-3"
+  - file: docs/evidence/phase4/README.md
+    type: reference
+    status: active
+    note: "Phase 4 evidence: QA-4, FE-4"
+  - file: docs/evidence/phase4-6/wp-40/schedule.md
+    type: reference
+    status: active
+    note: "Contract v5 work packages and schedule for Phases 4-6"
   - file: features/README.md
     type: reference
     status: active
