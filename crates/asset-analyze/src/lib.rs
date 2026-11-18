@@ -63,8 +63,27 @@ pub fn analyze(
     fetch: Fetch<'_>,
     limits: &Limits,
 ) -> Option<AnalysisEnvelope> {
-    let _ = (ext, name, bytes, fetch, limits);
-    todo!("WP-41")
+    let ext = ext.to_ascii_lowercase();
+    let (analyzer, version) = analyzer_for(&ext)?;
+    if bytes.len() as u64 > limits.max_file_bytes {
+        return Some(failed(analyzer, version, "limit:file_bytes"));
+    }
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if limits::TEST_PANIC.with(|c| c.get()) {
+            panic!("asset-analyze test hook");
+        }
+        match analyzer {
+            "gltf" => gltf_facts::analyze_gltf(bytes, fetch, limits),
+            "obj" => obj::analyze_obj(bytes, fetch, limits),
+            "mtl" => obj::analyze_mtl(bytes, limits),
+            "fbx" => fbx::analyze_fbx(bytes, limits),
+            "image" => image_facts::analyze_image(bytes, &ext, name, &[], limits),
+            "atlas" => atlas::analyze_atlas(bytes, &ext, limits),
+            "audio" => audio::analyze_audio(bytes, &ext, limits),
+            _ => font::analyze_font(bytes, &ext, limits),
+        }
+    }));
+    Some(run.unwrap_or_else(|_| failed(analyzer, version, "panic")))
 }
 
 /// A failed envelope (helper for callers that could not even read the file).
