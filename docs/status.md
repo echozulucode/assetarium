@@ -25,7 +25,9 @@ Newest session first.
 - WP-31 merged (`c5f1495`): `just replay-s1-core` reproduces every §18.10 number. WP-32 merged after rebasing on it: `just replay-s1` end to end (pack add from the v5 listing, stage, apply, diff) exact; 412 tests at `8ef6951`.
 - FE-3 (Phase 3 review): no Critical; 1 High (a resumed hash run trusted a stale saved walk), 3 Medium, 6 Low. Fixes in WP-33 (`docs/evidence/phase3/fe-3-review.md`). QA-3 is running at `8ef6951` and will be re-run after WP-33.
 - Contract v5 frozen (`7b73e7c`, §19): analyzers, thumbnails and contact sheets, `preview_assets`, classification (rules, tags, audits, kits migration, Haiku batch offline), the desktop app (new `assetarium-app` crate with no Tauri dependency, dev bridge, thin Tauri shell copied from Iconarium, React UI with a mock mode). Work packages and the schedule in `docs/evidence/phase4-6/wp-40/`. Container gate is `just ci-core` plus `just ci-ui`; full `just ci` (with the Tauri crate) is Eric's Windows check W1.
-- Running now: WP-33 (FE-3 fixes), WP-41 (analyzers), WP-44 (facts in the index, gallery rows).
+- QA-3 (`8ef6951`): the production route on the VM with real KayKit folders (OKF listing with references borrowed from v6.1, then `pack update` from the v6.1 folder, two resume rounds each) gives the §18.10 numbers exactly; gate, tampering, revival and impact checks pass; defects D1–D8 fixed in WP-33, D9 is issue 22 (the "v5" folder on Eric's drive holds v6.1 content). Evidence `docs/evidence/phase3/qa-3/`.
+- Merged: WP-33 (FE-3 and QA-3 fixes, contract §18.12), WP-41 (analyzers), WP-44 (facts in the index, gallery rows, facet counts), WP-42 (renderer: model thumbnails p95 about 19 ms at 256 px, 48-cell sheet about 90 ms), WP-70 icons. 472 tests in `just ci-core`.
+- Running now: QA-3b (re-verify Phase 3 at `89dd951`), WP-43 (analysis run, previews, `preview_assets`), WP-61 (app core, dev bridge, Tauri shell), WP-62 (React UI).
 
 **Choices made under ambiguity:**
 - The ui-engineer role file was not edited to add `crates/assetarium-app/`; ownership is recorded in contract §19 and passed to each worker, since roles are emulated here.
