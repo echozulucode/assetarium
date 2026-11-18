@@ -29,8 +29,13 @@ rusqlite = { version = "0.40", features = ["bundled"] }
 http = "=1.5.0"
 clap = { version = "4.6", features = ["derive", "env"] }
 
+# Line tables keep backtraces readable; full debug info made each worker's test build 15 GB.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 [profile.release]
 codegen-units = 1
