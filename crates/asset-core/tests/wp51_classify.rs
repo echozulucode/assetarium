@@ -241,6 +241,10 @@ fn kind_refinement_stays_in_media() {
     assert_eq!(l.kind.as_deref(), Some("icon"));
     let l = e.classify(&unit("x", "image", "image", "Icons Pack", &[]));
     assert_eq!(l.kind.as_deref(), Some("icon"));
+    // an image no rule refines is a sprite at 0.7 (engine default), which caps the label
+    let l = engine("kaykit").classify(&unit("banner", "image", "image", "Dungeon Pack", &[]));
+    assert_eq!(l.kind.as_deref(), Some("sprite"));
+    assert_eq!((l.category.as_deref(), l.conf), (Some("sign-decor"), 0.7));
     // an already refined Tier-0 kind (sheet) is kind-only and gets no category
     let l = e.classify(&unit("sword", "image", "sheet", "Pack", &[]));
     assert_eq!((l.kind, l.category, l.conf), (None, None, 0.0));

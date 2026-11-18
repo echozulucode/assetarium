@@ -90,7 +90,13 @@ fn s4_holdout_parity() {
     let mut agree = 0;
     let mut diffs = Vec::new();
     for pack in ["kaykit", "kenney", "limezu"] {
-        let engine = Engine::new(&ClassRules::resolve(pack, Some(&dir)).unwrap(), &tax).unwrap();
+        // WP51_EMBEDDED=1 measures the embedded rule packs (WP-52's) instead of the S4-derived fixtures.
+        let rules_dir = std::env::var_os("WP51_EMBEDDED").is_none().then_some(&dir);
+        let engine = Engine::new(
+            &ClassRules::resolve(pack, rules_dir.map(PathBuf::as_path)).unwrap(),
+            &tax,
+        )
+        .unwrap();
         let (mut n, mut ok, mut conf_ok) = (0, 0, 0);
         for r in rows().iter().filter(|r| r.pack == pack) {
             let (name, subpack, folders) = split(r);

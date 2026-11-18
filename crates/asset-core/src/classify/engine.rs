@@ -42,7 +42,9 @@ const KIND_ONLY: &[&str] = &[
     "sheet", "texture", "font", "source", "document", "archive", "other",
 ];
 
-/// Compiled, ordered `regex -> value` table (keys in sorted order; the first match wins).
+/// Compiled `regex -> value` table. The rule-pack maps are `BTreeMap`s, so the keys are in sorted
+/// order and the first matching key wins; this is deterministic and documented behaviour
+/// (lead ruling, WP-52). Keys that must beat each other should be written as one alternation.
 type RegexTable = Vec<(Regex, String)>;
 /// Ordered `regex -> (token -> category)` table.
 type RegexMaps = Vec<(Regex, BTreeMap<String, String>)>;
@@ -289,7 +291,8 @@ impl Engine {
     }
 
     /// Kind refinement of an unrefined image (`image` -> sprite / tile / ui / icon / ...), only
-    /// within the image media. `(kind, confidence, rule)`.
+    /// within the image media. `(kind, confidence, rule)`. An image no rule refines is a `sprite`
+    /// at 0.7 (S4's `group_kind` default, an engine default and not a schema key).
     fn refine_kind(&self, unit: &Unit<'_>, tk: &Tokens) -> Option<(String, f32, String)> {
         if unit.media != "image" || unit.tier0_kind != "image" {
             return None;
@@ -317,11 +320,12 @@ impl Engine {
             roles.push((k.to_owned(), "pack".to_owned()));
         }
         let (k, conf, rule) = resolve(&hits, &roles, &HashSet::new());
-        let k = k?;
-        if conf < 0.7 || k == "image" || self.media_of_kind(&k) != Some("image") {
-            return None;
+        match k {
+            Some(k) if conf >= 0.7 && k != "image" && self.media_of_kind(&k) == Some("image") => {
+                Some((k, conf, rule))
+            }
+            _ => Some(("sprite".to_owned(), 0.7, "default:sprite".to_owned())),
         }
-        Some((k, conf, rule))
     }
 
     /// One label. Never fails: an asset nothing matches gets `conf` 0 and no category.
