@@ -1150,24 +1150,71 @@ pub fn list_related(
         .map_err(cat_err)
 }
 
+/// Rig signature of an asset from its cached analysis (`index.rig` of any representation).
+fn rig_of(a: &AssetAnalysis) -> Option<String> {
+    a.reps
+        .iter()
+        .find_map(|r| fact(r, "rig").and_then(Value::as_str).map(str::to_owned))
+}
+
+/// At most this many candidates are checked by the scan fallback of [`compatible_clips`].
+const MAX_CLIP_CANDIDATES: usize = 2_000;
+
 /// Clips whose rig signature equals the asset's (for the 3D viewer's clip picker).
+///
+/// Candidates come from `find_related` mode `rig`; while the core does not offer that mode, from
+/// the snapshot's rigged and animated assets. Either way a candidate is kept only when its cached
+/// analysis has the same rig signature and at least one clip.
 pub fn compatible_clips(core: &AppCore, id: &str) -> Result<Vec<ClipSource>, AppError> {
     let s = core.inner.need_session()?;
     let detail = s.reader.asset(id).map_err(cat_err)?;
-    let related = match s.reader.related(&detail.id, RelatedMode::Rig, 200) {
-        Ok(r) => r,
-        // No rig signature (not analyzed, or not rigged): nothing compatible.
-        Err(CatalogError::Invalid(_)) | Err(CatalogError::NotFound(_)) => return Ok(Vec::new()),
-        Err(e) => return Err(cat_err(e)),
+    let Some(rig) = core
+        .inner
+        .analysis(&s, &detail.id)
+        .as_ref()
+        .and_then(rig_of)
+    else {
+        return Ok(Vec::new()); // not analyzed or not rigged
+    };
+    let candidates: Vec<String> = match s.reader.related(&detail.id, RelatedMode::Rig, 200) {
+        Ok(r) => r.related.into_iter().map(|r| r.hit.id).collect(),
+        Err(e) => {
+            tracing::debug!("find_related rig unavailable ({e}); scanning rigged assets");
+            let snap = s.reader.snapshot();
+            let mut rows: Vec<u32> = Vec::new();
+            for f in [
+                Filters {
+                    animated: Some(true),
+                    ..Default::default()
+                },
+                Filters {
+                    rigged: Some(true),
+                    ..Default::default()
+                },
+            ] {
+                rows.extend(snap.ranked_rows("", &f).map(|r| r.rows).unwrap_or_default());
+            }
+            rows.sort_unstable();
+            rows.dedup();
+            rows.truncate(MAX_CLIP_CANDIDATES);
+            snap.hits_for_rows(&rows, None)
+                .into_iter()
+                .flatten()
+                .map(|h| h.id)
+                .collect()
+        }
     };
     let mut out = Vec::new();
-    for r in related.related {
-        if r.hit.id == detail.id || r.hit.status != "active" {
+    for cid in candidates {
+        if cid == detail.id {
             continue;
         }
-        let Ok(d) = s.reader.asset(&r.hit.id) else {
+        let Ok(d) = s.reader.asset(&cid) else {
             continue;
         };
+        if d.status != "active" {
+            continue;
+        }
         let formats = sorted_formats(&d);
         let Some(format) = ["glb", "gltf", "fbx"]
             .iter()
@@ -1175,17 +1222,19 @@ pub fn compatible_clips(core: &AppCore, id: &str) -> Result<Vec<ClipSource>, App
         else {
             continue;
         };
-        let analysis = core.inner.analysis(&s, &d.id);
+        let Some(analysis) = core.inner.analysis(&s, &d.id) else {
+            continue;
+        };
+        if rig_of(&analysis).as_deref() != Some(rig.as_str()) {
+            continue;
+        }
         let clips = analysis
-            .as_ref()
-            .and_then(|a| a.reps.iter().find(|r| r.format == *format))
+            .reps
+            .iter()
+            .find(|r| r.format == *format)
             .map(clip_names)
             .unwrap_or_default();
-        let keep = match &analysis {
-            Some(_) => !clips.is_empty(),
-            None => d.kind == "animation",
-        };
-        if !keep {
+        if clips.is_empty() {
             continue;
         }
         let Ok(files) = s.reader.resolve_files(&d.id, Some(format), false) else {
@@ -1210,6 +1259,11 @@ pub fn compatible_clips(core: &AppCore, id: &str) -> Result<Vec<ClipSource>, App
             clips,
         });
     }
+    out.sort_by(|a, b| {
+        a.name
+            .cmp(&b.name)
+            .then_with(|| a.asset_id.cmp(&b.asset_id))
+    });
     Ok(out)
 }
 

@@ -671,3 +671,44 @@ fn jobs_real_analyze_and_thumbs() {
     assert_eq!(end.state, "done", "{end:?}");
     core.shutdown();
 }
+
+/// `compatible_clips` over real analysis: the animation that shares the hero's skeleton is
+/// offered with its clip; an unrigged asset gets none.
+#[test]
+fn compatible_clips_by_rig() {
+    let fx = Fx::new();
+    let core = fx.start(
+        Hooks {
+            thumbs: None,
+            analysis: None,
+            ..fx.hooks(Arc::new(FakeThumbs::default()))
+        },
+        Arc::new(Quiet),
+    );
+    let (_, cards) = all_cards(&core);
+    let id_of = |n: &str| cards.iter().find(|c| c.name == n).unwrap().id.clone();
+    let (hero, anim) = (id_of("hero"), id_of("hero_anim"));
+    assert!(
+        commands::compatible_clips(&core, &hero).unwrap().is_empty(),
+        "not analyzed yet"
+    );
+    commands::start_job(&core, "analyze").unwrap();
+    assert_eq!(wait_end(&core, "analyze").state, "done");
+    let view = commands::get_asset_view(&core, &hero).unwrap();
+    assert!(view.viewer.rig.is_some(), "{:?}", view.analysis);
+    let clips = commands::compatible_clips(&core, &hero).unwrap();
+    let names: Vec<&str> = clips.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, vec!["hero_anim"], "{clips:?}");
+    assert_eq!(clips[0].clips, vec!["Wave"]);
+    assert_eq!(clips[0].format, "gltf");
+    assert!(clips[0]
+        .main
+        .pack_path
+        .ends_with("Animations/hero_anim.gltf"));
+    // The animation's own skeleton offers the hero, which has no clip: nothing.
+    assert!(commands::compatible_clips(&core, &anim).unwrap().is_empty());
+    let chest = card(&core, "chest").id;
+    assert!(commands::compatible_clips(&core, &chest)
+        .unwrap()
+        .is_empty());
+}

@@ -53,6 +53,50 @@ fn gltf(buffer: &str, image: Option<&str>) -> String {
     }
 }
 
+/// A one-joint skinned glTF with its buffer inline (data URI): the same skeleton gives the same
+/// rig signature; `clip` adds an animation of that joint.
+fn skinned_gltf(clip: Option<&str>) -> String {
+    let mut buf: Vec<u8> = Vec::new();
+    for i in 0..16 {
+        let v: f32 = if i % 5 == 0 { 1.0 } else { 0.0 }; // identity inverse bind matrix
+        buf.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [0.0f32, 1.0] {
+        buf.extend_from_slice(&v.to_le_bytes()); // key times
+    }
+    for v in [0.0f32, 0.0, 0.0, 0.0, 1.0, 0.0] {
+        buf.extend_from_slice(&v.to_le_bytes()); // translations
+    }
+    let b64 = base64_encode(&buf);
+    let anim = match clip {
+        Some(name) => format!(
+            r#","animations":[{{"name":"{name}","channels":[{{"sampler":0,"target":{{"node":0,"path":"translation"}}}}],"samplers":[{{"input":1,"output":2}}]}}]"#
+        ),
+        None => String::new(),
+    };
+    format!(
+        r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0,1]}}],"nodes":[{{"name":"Root"}},{{"name":"Body","skin":0}}],"skins":[{{"joints":[0],"inverseBindMatrices":0}}],"buffers":[{{"uri":"data:application/octet-stream;base64,{b64}","byteLength":96}}],"bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":64}},{{"buffer":0,"byteOffset":64,"byteLength":8}},{{"buffer":0,"byteOffset":72,"byteLength":24}}],"accessors":[{{"bufferView":0,"componentType":5126,"count":1,"type":"MAT4"}},{{"bufferView":1,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]}},{{"bufferView":2,"componentType":5126,"count":2,"type":"VEC3"}}]{anim}}}"#
+    )
+}
+
+fn base64_encode(b: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in b.chunks(3) {
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 /// (pack-relative path, bytes): a textured glTF chest that also exists as OBJ, an FBX-only torch,
 /// a barrel (tombstoned by [`Fx::update_without_barrel`]), eight crates, a 16x16 tile sheet.
 pub fn files() -> Vec<(String, Vec<u8>)> {
@@ -82,6 +126,14 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
         ),
         (format!("{SUB}/gltf/barrel.bin"), b"BIN-barrel".to_vec()),
         (format!("{SUB}/Sprites/tiles_16x16.png"), png("tiles")),
+        (
+            format!("{SUB}/Characters/hero.gltf"),
+            skinned_gltf(None).into_bytes(),
+        ),
+        (
+            format!("{SUB}/Animations/hero_anim.gltf"),
+            skinned_gltf(Some("Wave")).into_bytes(),
+        ),
         ("License.txt".into(), b"Test license text.\n".to_vec()),
     ];
     for i in 0..8 {
