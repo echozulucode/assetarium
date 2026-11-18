@@ -1475,3 +1475,12 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 18.7 | `--relink` verifies the folder with the `pack locate` sample before `set_root`; apply without `--relink` warns `root_mismatch` when the recorded root fails that sample | FE-3 L5, QA-3 D7 |
 | 3 | Release versions never end with `.` | FE-3 L6 |
 | 9 | `pack add --from` takes `--budget-secs` and `--rescan` (same hashing, cache and exit 6 as `pack update`; nothing is written to the catalog until complete). Mode-only flags (`--refs-from`, `--format`, `--allow-missing-refs` with `--from`; `--accept-tombstones`, `--relink` outside `--apply`) are usage errors (exit 2). Data errors exit 1 and name the path. A no-change apply exits 0 with `applied: false` and writes nothing. In text mode, progress goes to stderr at most every 5 s; the "apply with:" hint carries `--accept-tombstones <slug>` when a blocking item exists. Editing only the counts in `report.json` is not refused (inputs and the recomputed gate are what `--apply` enforces) | QA-3 D1, D3, D4, D5, D6, D8 |
+
+### 19.12 WP-42 deviations accepted (lead, 2026-11-18)
+
+| § | Change |
+|---|---|
+| 19.3 | The centred-cube acceptance band is 15–65 % coverage (a unit cube at yaw 45°, pitch 30°, 8 % margin covers about 60 %). Camera centring iterates on perspective bounds |
+| 19.3 | `model::render_gltf_report` / `render_obj_report` (hidden helpers returning warnings) exist for tests; frozen signatures unchanged |
+| 19.3 | glTF is read without the gltf crate's validation pass; explicit limits, bounds checks and `catch_unwind` (panic → `Malformed`) replace it |
+| 19.3 | WebP uses libwebp method 2; images ≤ 64 px upscale by whole numbers (nearest) up to 8×, others bilinear; fully transparent pixels store RGB 0; unused sheet cells are background. `RENDERER_VERSION` stays 1 |
