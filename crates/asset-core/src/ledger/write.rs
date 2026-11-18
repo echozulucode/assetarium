@@ -369,7 +369,7 @@ pub struct FirstMintInput<'a> {
     pub handle_issued: &'a dyn Fn(&str) -> bool,
 }
 
-fn ledger_hash(f: &GroupFile, manifest: &Manifest) -> Result<ContentHash, CoreError> {
+pub(crate) fn ledger_hash(f: &GroupFile, manifest: &Manifest) -> Result<ContentHash, CoreError> {
     if let Some(h) = f.hash {
         return Ok(h);
     }
@@ -384,7 +384,7 @@ fn ledger_hash(f: &GroupFile, manifest: &Manifest) -> Result<ContentHash, CoreEr
 }
 
 /// Logical stem: last segment of the logical name; standalone assets also drop the extension.
-fn logical_stem(a: &GroupedAsset) -> String {
+pub(crate) fn logical_stem(a: &GroupedAsset) -> String {
     let last = a.logical.rsplit('/').next().unwrap_or(&a.logical);
     if a.media == Media::Model {
         return last.to_owned();
@@ -397,7 +397,7 @@ fn logical_stem(a: &GroupedAsset) -> String {
 
 /// Companions of one asset per format, copied from grouping (§5.1 step 4): grouping already
 /// attributed each companion to the representation(s) that own it.
-fn ledger_companions(
+pub(crate) fn ledger_companions(
     a: &GroupedAsset,
     manifest: &Manifest,
 ) -> Result<BTreeMap<String, Vec<LedgerCompanion>>, CoreError> {
@@ -424,7 +424,7 @@ fn ledger_companions(
     Ok(out)
 }
 
-fn default_alias(sp: &SubpackId, pack_yaml: &PackYaml) -> String {
+pub(crate) fn default_alias(sp: &SubpackId, pack_yaml: &PackYaml) -> String {
     pack_yaml
         .subpacks
         .get(sp)

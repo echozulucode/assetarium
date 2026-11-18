@@ -1,4 +1,4 @@
-//! `assetarium-cli`: commands and the MCP server. Contract: `docs/implementation-plan.md` §9.
+//! `assetarium-cli`: commands and the MCP server. Contract: `docs/implementation-plan.md` §9, §18.
 //! Only the lead edits this file (implementation-plan §13): it declares and dispatches every
 //! command; each command file owns its `Args` and behaviour.
 
@@ -19,6 +19,8 @@ pub mod exit {
     pub const NOTHING_FOUND: u8 = 3;
     pub const CHECK_FAILED: u8 = 4;
     pub const REFUSED: u8 = 5;
+    /// Work saved, not finished (`--budget-secs` ran out): run the same command again (contract v4).
+    pub const INCOMPLETE: u8 = 6;
 }
 
 /// Global flags, shared by every command.

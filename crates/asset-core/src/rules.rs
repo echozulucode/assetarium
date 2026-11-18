@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use globset::{Glob, GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
 use crate::relpath::RelPath;
@@ -14,13 +14,13 @@ const DEFAULT_YAML: &str = include_str!("../../../rules/default.yaml");
 const KAYKIT_YAML: &str = include_str!("../../../rules/kaykit.yaml");
 const MAX_PACK_BYTES: u64 = 1024 * 1024;
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 struct RawCompanion {
     rep: String,
     files: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Family {
     #[serde(default)]
     pub strip_suffix_tokens: Vec<String>,
@@ -28,7 +28,7 @@ pub struct Family {
     pub colour_folders: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 struct RawGrouping {
     #[serde(default)]
     format_dirs: Vec<String>,
@@ -43,7 +43,7 @@ struct RawGrouping {
 }
 
 /// Unknown keys (notably `classification`, Phase 5) are ignored.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 struct RawPack {
     #[serde(rename = "$rules")]
     rules: u32,
@@ -229,6 +229,15 @@ impl RulePack {
 
     pub fn family(&self) -> Option<&Family> {
         self.family.as_ref()
+    }
+
+    /// Digest of the effective grouping rules (contract v4 §18.7, report input `rules`): BLAKE3 of
+    /// the compact JSON of the merged `$rules` document (publisher, then grouping keys in declared
+    /// order, lists in their merged order). Unknown YAML keys, comments and layout do not count;
+    /// any change that can change grouping does.
+    pub fn digest(&self) -> crate::types::BlobHash {
+        let json = serde_json::to_vec(&self.raw).expect("rule pack serializes");
+        crate::types::BlobHash::of(&json)
     }
 }
 

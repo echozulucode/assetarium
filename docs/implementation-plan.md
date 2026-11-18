@@ -1,7 +1,7 @@
 ---
 type: plan
-status: v1 approved by Eric 2026-11-17; v2 = v1 plus the Phase 1 changes in §16 (lead, 2026-11-17)
-contract_version: 2
+status: v1 approved by Eric 2026-11-17; v2 = Phase 1 changes (§16); v3 = Phase 2 changes (§17, §17.1); v4 = Phase 3 interface (§18, WP-30) (lead, 2026-11-17)
+contract_version: 4
 baseline: assetarium f02f927, iconarium 0f051f3
 updated: 2026-11-17
 ---
@@ -82,7 +82,7 @@ Copy Iconarium's header (PowerShell `windows-shell`, `default` lists recipes).
 | `test-core`, `cli *ARGS`, `install-cli`, `fmt` | as Iconarium, with `asset-core` / `assetarium-cli` |
 | `mcp-inspect` | `npx --yes @modelcontextprotocol/inspector@2.10.1 cargo run -q -p assetarium-cli -- mcp` |
 | `oracle-kaykit ROOT OKF` | Phase 1 acceptance against real files (§5.6); not in `ci` |
-| `replay-s1 OKF V61ROOT` | Phase 3 acceptance (§5.6); not in `ci` |
+| `replay-s1-core DIR`, `replay-s1 DIR` | Phase 3 acceptance (§18.10): core reconcile only, and end to end through the catalog API, from hash listings in DIR; not in `ci` |
 | `datasets`, `bench` | Phase 4 |
 
 ---
@@ -721,8 +721,8 @@ The lead commits this document and WP-00 before any worker starts. Only the lead
 | WP-22 Project import, sync, `import_assets` | surface-engineer | WP-22 files | 10 (import), 11 | mirror and `dest` layouts; shared companion once; dest collision by key; `git check-ignore` cases; offline `sync --check`; delete rules; exit 5 on changed selector | WP-21, WP-23 |
 | WP-23 List and related queries | core-engineer | `search/{lists,related}` | 10 (lists, related) | counts match fixtures; family uses rule-pack `family` | WP-21, WP-22 |
 | QA-2 / FE-2 | | | 10, 11 | Godot project: an agent finds and imports ten assets; no absolute path or asset binary in the repo | |
-| WP-31 Reconcile, sub-pack identity | core-engineer (opus override, agent-team §1) | `ledger/reconcile`, `subpack` | 5.3–5.5 | `just replay-s1` exact; byte-copy-sorts-first fixture; re-exported sub-pack keeps IDs by structure; tombstone gate; property test: random renames/copies never put one ID on two groups | WP-32 |
-| WP-32 Pack update, diff, regroup, impact, `--from-manifest` | surface-engineer | WP-32 files | 5.7, 9 | staging never touches the catalog; `--apply` writes staged bytes; stale-input refusal per input; impact on a fixture project | WP-31 |
+| WP-31 Reconcile, sub-pack identity | core-engineer (opus override, agent-team §1) | `ledger/reconcile`, `subpack`; from v4 also further changes to `scan`, `rules`, `ledger/write` | 5.3–5.5, 18 | `docs/evidence/phase3/wp-30/wp-31.md` (`just replay-s1-core` exact per §18.10; byte-copy-sorts-first fixture; re-exported sub-pack keeps IDs by structure; tombstone gate; property test) | WP-32 |
+| WP-32 Pack update, diff, regroup, impact, `--from-manifest` | surface-engineer | WP-32 files; from v4 also `asset-catalog/src/ingest.rs` and `commands/pack_add.rs` (moved from WP-16) | 5.7, 9, 18 | `docs/evidence/phase3/wp-30/wp-32.md` (`just replay-s1` exact per §18.10; staging never touches the catalog; `--apply` writes staged bytes; stale-input refusal per input; impact on a fixture project) | WP-31 |
 | QA-3 / FE-3 | | | 5 | v5 → v6.1 replay; human gate shown | |
 
 Every WP: the worker gets the committed contract SHA and its owned paths; changes elsewhere go through the lead; `just ci` passes in the worktree before hand-back; the report says what passed, failed and was not run.
@@ -842,3 +842,152 @@ These rows supersede the §17 rows they name.
 | 11 | **`sync --check` asks git.** Output gains `git` (`checked`, `unavailable`, `not_a_repository`, `not_applicable` when `commit_assets = true`), `notIgnored[]` and `tracked[]`. When git is on PATH and the project is in a work tree, one `git check-ignore -z --stdin` and one `git ls-files -z` (no shell) cover every locked file on disk; any file not ignored or tracked fails with exit 4. Otherwise the text check applies alone | Issue 20 N3 |
 | 11 | `overwrite` covers only the requested assets, and the error text says so | QA-2b N2 |
 | 11 | A `dest` containing a folder named `.gitignore`, `.gitattributes`, `.gitmodules`, `.gdignore`, `project.godot` or `*.import` (any case) is refused (exit 5). A rolled-back run removes the folders it created and left empty. I/O errors name the project-relative path. The project-lock refusal reads "project is locked by another writer". Long-path warnings also go to stderr in text mode | QA-2b N4, N5 |
+
+## 18. Contract version 4 (Phase 3 interface, WP-30, 2026-11-17)
+
+Version 4 freezes the interface between WP-31 (reconcile, sub-pack identity) and WP-32 (staging, apply, report, diff, regroup, projects, `pack add --from-manifest`) so that both run in parallel. The frozen Rust surface is the WP-30 stub commit; this section is the prose those stubs implement. Where it disagrees with §5.3–§5.7, §9 or §13, this section wins. Every numbered item below was checked against the replay data (`v5.okf.ndjson`, `v61.manifest.ndjson`, `refs.ndjson`, `subpacks.yaml`) with the real Phase 1 grouping code (scratch program, `evidence/scratch_replay.rs`, not for commit).
+
+| § | Change | Source |
+|---|---|---|
+| 2.3, 13 | `replay-s1 OKF V61ROOT` becomes two recipes taking one data folder: `replay-s1-core DIR` (WP-31, `asset-core` example) and `replay-s1 DIR` (WP-32, `asset-catalog` example). Neither reads an asset file | WP-30 (§18.10) |
+| 3 | No new error variants. Refusals new in Phase 3 use existing ones: `NoCommonHash`, `StaleReport { input }`, `TombstonesNotAccepted`, `OlderRelease`, `IdCollision`, `HandleReissued`; listing and project problems are `CatalogError::{Invalid, Denied, NotFound}` | WP-30 |
+| 4.3 | A release built from a listing has `source: "import"` and `hashes` = the algorithms every kept entry carries. A release staged on top of a SHA-256-only release always computes SHA-256, whatever `pack.yaml` says | §18.2 |
+| 4.7 | New machine-local paths, all derived so that `--index`/`--roots` (and their env vars) move them in tests: `staging\` and `hashcache\` beside `index.sqlite3`; `projects.toml` beside `roots.toml`. With default settings these are the data folder, as §4.7 already says | §18.6, §18.8 |
+| 5.3 | `HashAlgo::common` picks the compared hash; KayKit v5 → v6.1 compares SHA-256 | §18.2 |
+| 5.4 | Two rounds (content for every folder, then structure for the rest), exact-fraction thresholds, `slugs_in_use` covers every manifest header and every ledger line | §18.4 |
+| 5.5 | Status definitions made exact; revival rule added (as written, §5.5 could never revive); carried-line fields; regroup does not move `changed_in`; reclassify queue adds `revived` | §18.5 |
+| 5.6 | Asset-level oracle restated with exact numbers; "the 8 MM6 rig-animation copies get new IDs" means **4 assets** (8 files: each asset has an `fbx` and a `gltf` representation) | §18.10 |
+| 5.7 | Report keys added (`kind`, `seq`, `source`, `files.refs_missing`, `attention[].code`); `tool` input says `contract 4`; `--apply` recomputes the tombstone gate from the ledgers instead of trusting the report; resumable `--from` | §18.6, §18.7 |
+| 9 | `pack add --from-manifest` gains `--format hashlist`, `--refs-from DIR`, `--allow-missing-refs`, `--budget-secs`, `--rescan`. `pack update` gains `--from-manifest FILE --format F [--refs-from DIR]`, `--allow-missing-refs`, `--budget-secs N`, `--rescan`. `projects remove DIR` is added. New exit code **6** = work saved, not finished; run the same command again | §18.3, §18.6, §18.8 |
+| 13 | Ownership: `asset-catalog/src/ingest.rs` and `assetarium-cli/src/commands/pack_add.rs` move to WP-32 (`pack add --from-manifest`). `scan.rs` gains `walk_tree`, `hash_path`, `finish_scan`; `rules.rs` gains `RulePack::digest`; four `ledger/write.rs` helpers become `pub(crate)`; all committed by the lead with real bodies in WP-30. During Phase 3 any later change to `scan.rs`, `rules.rs` or `ledger/write.rs` belongs to WP-31 and needs the lead if it touches a public signature | WP-30 |
+
+### 18.1 Interface between WP-31 and WP-32
+
+WP-31 exposes, in `asset_core`:
+
+- `ledger::reconcile`: `HashAlgo` (`common`, `declared`, `hash_of`), `FileClass`, `FileMatch`, `FileMatches`, `FileCounts`, `file_key`, `match_files`, `AssetStatus`, `AssetCounts`, `AssetChange`, `SubpackTally`, `TOMBSTONE_GATE_PERCENT`, `ReconcileInput`, `ReconcileOutput`, `reconcile`, `tombstone_tally`, `ledger_release_summary`.
+- `subpack`: `Score`, `SubpackSignal`, `FolderDecision`, `SubpackIdentity`, `IdentityInput`, `identify`, `first_release`, `slugs_in_use`, thresholds.
+
+WP-32 calls them in this order: `HashAlgo::common` → `subpack::identify` (or `first_release` for a first add) → `SubpackIdentity::apply_to(&mut header)` → `group::group_with_refs` with `group::subpack_lookup(&next)` → `reconcile`. The lead's WP-30 commit gives real bodies to the trivial helpers WP-32 needs before WP-31 lands (`HashAlgo::{declared, common}`, `Score`, `SubpackSignal::header_text`, `SubpackIdentity::{map, signals, apply_to, get}`, `ReconcileOutput::blocking`, `tombstone_tally`, `SubpackTally::gate_fires`); everything else is `todo!("WP-31")`. WP-31 owns those bodies from then on and covers them with tests.
+
+### 18.2 Hashes across releases
+
+1. Each manifest header declares its algorithms in `hashes`; every entry carries each declared digest (`Invalid` otherwise).
+2. `HashAlgo::common(prev, next)`: BLAKE3 if both declare it, else SHA-256 if both do, else `GuardError::NoCommonHash` (exit 5). File matching, blob-set Jaccard and revival-by-hash all use this one algorithm.
+3. Staging from a folder computes BLAKE3 always, SHA-256 when `pack.yaml` opts in **or** the previous manifest lacks BLAKE3 (a release imported from SHA-256-only data). So a folder update after an OKF import can never hit `NoCommonHash`; only a listing without the needed digest can.
+4. Ledger `h` prefers BLAKE3 (`b3:`), else `sha256:` (§4.4, M4). Asset status never compares ledger `h` strings across algorithms: it uses the file classes of `match_files`. Tombstoned lines keep their old `h` (for KayKit, the 14 v5 lines keep `sha256:`).
+5. KayKit replay: v5 manifest `hashes: ["sha256"]`, v6.1 `["blake3", "sha256"]` → SHA-256. From v6.1 onwards both carry BLAKE3, so v6.1 → v7 compares BLAKE3.
+
+### 18.3 Releases from listings and borrowed references
+
+**Listings.** `--from-manifest FILE --format assetarium|okf|hashlist`. `hashlist` = one JSON object per line with `path`, `size` or `size_bytes`, and `blake3` and/or `sha256` (64 lowercase hex); other keys ignored. `okf` is read by the same reader (OKF has `size_bytes`, `sha256`). `assetarium` is a `*.manifest.ndjson`; its header's version, seq and sub-pack map are ignored. Listing paths pass through the scanner's rules: built-in and `pack.yaml` ignores (counted `ignored`), `RelPath` validation (`unindexable`), `key()` collisions (`key_collision`). Duplicate paths, bad hex and lines over 64 KiB are errors with line numbers. A listing is untrusted data like any asset file.
+
+**References.** Grouping needs the references inside `.gltf`, `.glb`, `.obj` and `.mtl` files. A listing has no bytes. References are a pure function of a file's bytes; target resolution happens later against the release being grouped. So references parsed from **any copy of the same bytes** serve a listed file, in any release, at any path. Sources, in order:
+
+1. `cache.sqlite3` `analysis` (analyzer `refs`, keyed by BLAKE3): entries that carry BLAKE3.
+2. `--refs-from DIR`: the reference-bearing files of DIR (nothing else is opened) are hashed with BLAKE3 and SHA-256 and parsed, through the resumable hasher of §18.6; references are keyed by both digests and also stored in `cache.sqlite3` by BLAKE3. A later `pack update --from DIR` reuses all of that work.
+3. In-process callers (the replay examples) pass a `RefsTable` they built themselves.
+
+A reference-bearing entry with no references from any source is `refs_missing`. Staging or adding refuses (`Denied`, exit 5) unless `--allow-missing-refs`, which records a non-blocking `refs_missing` attention item (warning for `pack add`). A listing source writes every reference it used that has a BLAKE3 into `cache.sqlite3`, so the index can build `file_refs` after `--apply`.
+
+**Why refusal is the default (measured).** KayKit v5 has 13,611 reference-bearing files; all 13,611 have a byte-identical copy in v6.1, so `--refs-from <v6.1 folder>` (or `refs.ndjson` in the replay) gives v5 the grouping it would have had with its own files. Grouping v5 without references instead gives 5,831 assets instead of 5,512 (textures become standalone assets), and the v5 → v6.1 update then reports 4,623 `changed` assets (companion sets differ), 333 `tombstoned`, and the tombstone gate fires on Board Game Bits (160 of 706, 22.7%). That breaks both §5.6 and plan §8's "only new or changed payloads are queued".
+
+**Production order for Eric's KayKit:** `pack add kaykit-complete --from-manifest <OKF 5e984888 path-index> --format okf --version 5.0.0 --rules kaykit --sha256 --ignore "*.url" --refs-from <v6.1 folder>`, then `pack update kaykit-complete --from <v6.1 folder> --version 6.1.0` (hashes and references already cached for the 13,751 reference-bearing files), then `--apply`. Both commands accept `--budget-secs` on the VM.
+
+**`pack add --from-manifest`** = `pack add` without a scan and without a root: manifest from the listing (seq 1, `source: import`), `subpack::first_release`, grouping with the references above, `first_mint`, `commit_release`, index sync. No `roots.toml` entry is written. `pack locate` on such a release compares sizes and SHA-256 when the manifest has no BLAKE3 (WP-32 extends `ingest::pack_locate`; today it compares BLAKE3 or nothing).
+
+### 18.4 Sub-pack identity (amends §5.4)
+
+1. Root files → `_root`, signal not recorded.
+2. Content round: all non-root folders, ordered by their best blob score (exact fraction, descending), then folder byte order; each takes the unclaimed previous slug with the highest blob score if it reaches 9/10 (`intersection * 10 >= union * 9`, integers); ties → lower slug.
+3. Structure round: the folders still without a slug, same ordering by key score (`key(below_top)` sets), against the previous slugs still unclaimed, same threshold.
+4. Mint: remaining folders in byte order get `slugify(folder)` (≤ 60 chars, `sub` if empty), suffixed `-2`, `-3`… while in `slugs_in_use` (every manifest header in `releases/`, committed or pending, and every ledger line, active or tombstoned), already given in this release, or `_root`.
+5. Only the previous release's sub-packs are candidates; a slug absent from it is never re-minted.
+6. Header `subpack_signals`: `blob:<{:.3}>`, `keys:<{:.3}>`, `new`.
+
+The two-round order is a clarification: §5.4 read literally lets an early folder take a slug by structure that a later folder would have taken by content. KayKit is unaffected (every inheritance is by content).
+
+### 18.5 Asset reconcile (amends §5.5)
+
+**Status** of a carried asset, from the file classes of `match_files`:
+
+| Status | Rule |
+|---|---|
+| `unchanged` | every primary file `unchanged`; the set of representation formats equal; per format, the new companion set equals the old companion set mapped through the file matches, and every companion is `unchanged` |
+| `moved` | as `unchanged`, except that at least one primary or companion file is `moved_same_key` or `moved_blob_only` |
+| `changed` | anything else: a primary or companion file `changed` or `new`, a format added or lost, a companion added or lost, or the media changed |
+
+`new`: no old asset; `revived`: took a tombstoned asset (below); `tombstoned`: an active old asset no group took.
+
+**Revival (new).** §5.5 says "a tombstoned asset claimed in step 3 → revived", but step 2 votes only through the previous manifest's files, which tombstoned assets never own, so revival could never happen. Rule: after step 3, a group that took nothing takes an unclaimed tombstoned asset of the same sub-pack whose ledger `key` equals the group key; else one whose ledger primary-file `h` equals a primary file's digest in the same algorithm; ties → lower ID. Status `revived`; `changed_in` = this release. KayKit: 0.
+
+**Carried lines.** `subpack`, `key`, `name`, `media`, `reps`, `companions` from the group (`h` BLAKE3 when the new manifest has it); `last_seen` = new release; `first_seen` kept; `changed_in` = new release for `changed` and `revived`, kept otherwise; handle recomputed only when the logical stem or the alias changes, the old handle appended to `old_handles`. Tombstoned lines change only `status`.
+
+**Regroup.** `reconcile` with `next_manifest` = `prev_manifest`: every file `unchanged`; statuses as above; `changed_in` is **not** set (no content changed); `last_seen` unchanged; the header keeps `release`/`seq`; the staged manifest bytes are the committed bytes (so `commit_release` accepts them as identical).
+
+**Reclassify queue** = `new` + `changed` + `revived`, sorted.
+
+**Gate.** `SubpackTally::gate_fires`: tombstoned × 100 > active_before × 20 (strictly more than 20%). Reported by staging, enforced by `--apply` from the ledgers (§18.7).
+
+### 18.6 Resumable hashing (amends §5.7 `--from`)
+
+Hashing 28,220 files through the VM mount takes about 6 minutes and each shell call there is capped at 180 s; on Windows it is fast. `pack update --from DIR` and `pack add --from-manifest --refs-from DIR` therefore resume:
+
+- **Hash cache** `<index dir>/hashcache/<id>.ndjson`, `id` = first 16 hex of BLAKE3 of the canonical folder path (display form). Header `{"$hashcache":1}`, then `{"p","s","m","h","sha256"?}` per file (path, size, mtime ns, BLAKE3, SHA-256 in ledger form). Append-only; a later line wins; a torn last line is ignored; flushed every 256 files and at the deadline. A line is reused only when size and mtime equal the current stat and it has every digest needed. No absolute path is stored. Expendable.
+- **Saved walk** `<index dir>/hashcache/<id>.walk.ndjson`: written once the walk finishes, reused by resumed runs (the walk alone is expensive on the mount), deleted when a run completes; `--rescan` discards it. Files added to the folder while a staging is in progress are not seen until `--rescan`.
+- **References** of reference-bearing files are parsed from the same run (`scan::hash_path`, bounded second read) and stored in `cache.sqlite3` by BLAKE3 as they are found.
+- **`--budget-secs N`**: no new file is started after N seconds of wall time (walk included). The command prints `{"complete":false,"stage":"walk|hash|refs","done":n,"total":m}` (with `--json`; a one-line summary otherwise) and exits **6**. The same command continues. Without the flag the run goes to the end.
+- Core primitives (lead, WP-30): `scan::walk_tree` (the walk of `scan` without hashing), `scan::hash_path` (one read for both hashers, optional references, stat before and after), `scan::finish_scan` (sorting, key collisions, NFC warnings exactly as `scan`). A folder fully hashed this way gives the same `ScanResult` as `scan` (checked on a fixture with a key collision, an ignored `.url` and a `.git` folder).
+
+### 18.7 Staging, report, inputs (amends §5.7)
+
+**Paths.** `<index dir>/staging/<pack>/<version>/` holds `manifest.ndjson`, `ledger.ndjson` and `report.json`, written in that order (atomic writes; the report last). Staging takes no catalog lock and writes nothing in the catalog. Re-staging a version overwrites its folder. Staging refuses a version already committed, a `--seq` not above the committed one, and an older version without `--seq` (`OlderRelease`).
+
+**Report** (`report: 1`, key order as below; keys new in v4 marked *):
+
+`report, kind*, pack, from, to, seq*, source*, inputs, files, assets, subpacks, reclassify, impact, attention`
+
+- `kind`: `update` | `regroup`. `source`: `{kind: folder|listing|catalog, path}` (absolute, machine-local; used by `--relink`).
+- `files`: §5.7's keys plus `refs_missing`*.
+- `subpacks[]`: `{folder, slug, signal, assets: {tombstoned, active_before}}`, one line per previous slug and per new folder, slug order; `signal` is the header text, `root`, or `gone`.
+- `attention[]`: `{blocking, code*, subpack?, asset?, reason, detail?}`; codes `tombstone_gate` (blocking), `representation_lost`, `handle_changed`, `subpack_gone`, `subpack_new`, `refs_missing`, `project_unreadable`. Blocking first, then slug, then ID order.
+- The report is machine-local and never committed; it may name absolute project and source folders.
+
+**Inputs** (`b3:` + hex, or the literal `absent`): `prev_ledger` (bytes of `assets.ndjson`), `prev_manifest` (the committed manifest named by `from`), `manifest`, `ledger` (the staged files), `rules` (`RulePack::digest` of the effective rule pack: BLAKE3 of the compact JSON of the merged `$rules` document), `pack_yaml`, `taxonomy` (`absent` when there is no `taxonomy.yaml`), `tool` = `assetarium-cli <version> contract 4`.
+
+**`--apply REPORT`**, under the catalog lock: read the staged files beside the report; recompute every input; refuse `StaleReport { input }` naming the **first** differing input in the key order above (so a `pack.yaml` edit that changes `rules:` reports `rules`); recompute the gate with `tombstone_tally(prev, staged)` (the report's counts and attention text are never trusted, so editing `report.json` cannot bypass the gate); refuse `TombstonesNotAccepted` for firing slugs not accepted; a `--accept-tombstones` slug that does not fire is a usage error (exit 2); check the staged new IDs and handles against every other pack's ledger (`IdCollision`, `HandleReissued`); `commit_release` with the staged bytes exactly. After the commit: `--relink` (folder sources only) and `index::sync`; failures there are warnings (exit 0), as in `pack add`. A second `--apply` of the same report is `StaleReport { prev_ledger }` (exit 5). Other packs' ledgers, `roots.toml` and `projects.toml` are not inputs; the impact list is advisory.
+
+**Exit codes** for Phase 3 commands: 0 staged/applied; 2 usage (bad flags, unknown slug in `--accept-tombstones`, wrong report kind); 3 unknown pack or release; 5 refused (stale input, gate, guard, catalog lock, missing references, `NoCommonHash`, `OlderRelease`); 6 incomplete (`--budget-secs`).
+
+### 18.8 Projects and impact
+
+- `projects add DIR | list | remove DIR`; `--json` `{projects: [{path, exists, locked}]}`. `add` canonicalizes, requires `assets.toml` (else usage error naming `assetarium-cli init`), refuses a folder inside the catalog or a pack root, and is idempotent.
+- `projects.toml` beside `roots.toml`: `assetarium = 1`, `[[project]] path = '<absolute>'`, sorted, machine-local, never committed (I2). A project's files are only read.
+- Impact: for each registered project with a readable `assets.lock`, each locked asset of the pack whose status is `moved`, `changed`, `revived` or `tombstoned` → `{project, asset, status, format}` (format = the locked one), asset then project order. A missing project or unreadable lock → non-blocking `project_unreadable`. Impact never fails staging.
+
+### 18.9 `pack diff`
+
+`pack diff <pack> <vA> <vB> [--assets]` reads two committed manifests (no files, no lock, no index sync): `{diff: 1, pack, from, to, algo, files, changes, subpacks, assets?}`; `changes` lists every non-`unchanged` new file (`class`, `path`, `old`) then every removed old file, in path order. `--assets` only when vB is the current release and vA the one before (else exit 2): `{new, changed, tombstoned, carried}` from `ledger_release_summary` (`carried` = unchanged + moved + revived, which the ledger alone cannot separate).
+
+### 18.10 Acceptance oracles (replaces the Phase 3 rows of §5.6)
+
+Data folder `DIR` (never committed): `v5.okf.ndjson` (OKF `5e984888` path index), `v61.manifest.ndjson` (S1 hash of the v6.1 folder), `refs.ndjson` (Phase 1 oracle's parsed references, id `size:blake3`), `subpacks.yaml` (S1). v5 references are borrowed by content: v5 SHA-256 → v6.1 entry with that SHA-256 → `refs.ndjson` by `size:blake3`. Pack `kaykit-complete`, rules `kaykit`, hashes `blake3, sha256`, ignore `*.url`, seeded minter, fixed clock.
+
+| Check | Expected |
+|---|---|
+| v5 release (listing, seq 1) | 27,801 files, 0 ignored, `hashes: ["sha256"]`; 13,611 reference-bearing files, references found for 13,611 (`refs_missing` 0); **5,512 assets, 4,715 of them media `model`** |
+| v6.1 release (seq 2) | 28,210 files, 10 ignored (`.url`), 13,751 reference-bearing; **5,666 assets, 4,778 model** (= Phase 1 oracle) |
+| Compared hash | `sha256` |
+| Sub-packs | 22 folders plus `_root`; slugs equal to `subpacks.yaml` `v6_1`; 21 inherited by content (Dungeon Pack 1.1 `blob:0.975` → `kaykit-dungeon-remastered-1-1`, the other 20 `blob:1.000`); Mystery Monthly Series 6 (1.1) `new` (best blob 0.022) → `kaykit-mystery-monthly-series-6-1-1`; no structure signal used |
+| Files | unchanged **25,102**, moved_same_key **2,678**, moved_blob_only **1**, changed **6**, new **423**, removed **14**; sum 28,210; claimed + removed = 27,801; no old file on two new paths |
+| Assets | unchanged **4,854**, moved **638**, changed **6**, new **168**, tombstoned **14**, revived **0**; 4,854 + 638 + 6 + 168 = 5,666 and 4,854 + 638 + 6 + 14 = 5,512 |
+| Models | 0 model assets tombstoned; 63 new model assets, all in `kaykit-mystery-monthly-series-6-1-1`; among them the 4 rig-animation assets (`Rig_Large`/`Rig_Medium` × `General`/`MovementBasic`, each `fbx` + `gltf`, 8 files whose bytes exist in v5 Adventurers) are `new` |
+| Changed | the 6 standalone assets `Changelog.txt`, `License.txt`, Dungeon `contents.png`, `Samples/extra_content1.png`, `extra_content2.png`, `source_content.png` |
+| Tombstoned | the 14 Dungeon sample images of S1; gate: Dungeon 14 of 327 active (4.3%), no gate fires |
+| Reclassify | 174 (168 new + 6 changed) |
+| Ledger after apply (`replay-s1` only) | release `6.1.0`, seq 2, 5,680 lines (5,666 active, 14 tombstoned), `prev` = BLAKE3 of the v5 ledger; index sync without errors; re-applying the report → `StaleReport { prev_ledger }` |
+| `pack diff 5.0.0 6.1.0 --assets` (`replay-s1` only) | file counts as above; assets `{new 168, changed 6, tombstoned 14, carried 5,492}` |
+
+Recorded, not asserted: handle changes (expected 1, the Dungeon `.blend` moved by blob only to a new stem), `subpack_new` 1. These numbers replace "S1's logical rollup" (5,698 / 5,510 / 182), which used S1's simpler grouping without companions.
+
+Lead rulings on the WP-30 open questions (2026-11-17): the §18.10 asset-level numbers, including "the 8 MM6 rig-animation files are 4 assets", are hard acceptance; exit code 6 means "incomplete, run the same command again"; missing references refuse unless `--allow-missing-refs`; sub-pack identity runs the content round for every folder before the structure round. Revival (§18.5) and how KayKit first enters Eric's real catalog wait for Eric; the stubs assume the architect's recommendations.

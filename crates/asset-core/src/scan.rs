@@ -387,6 +387,157 @@ pub fn scan(root: &Path, opts: &ScanOptions, clock: &dyn Clock) -> Result<ScanRe
     Ok(r)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Primitives for resumable hashing (contract v4 §18.6). Added by the lead in WP-30; `scan` is
+// unchanged. Callers that hash in several runs (`pack update --from DIR --budget-secs N`) walk
+// once, hash what their cache does not know, then assemble a `ScanResult` with `finish_scan`.
+// ---------------------------------------------------------------------------------------------
+
+/// One indexable file found by [`walk_tree`]: stat only, not opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WalkEntry {
+    pub path: RelPath,
+    /// Absolute path on this machine. Never stored in a catalog file (I2).
+    pub abs: PathBuf,
+    pub size: u64,
+    pub mtime_ns: i64,
+}
+
+/// What [`walk_tree`] found: every field of a [`ScanResult`] except hashes, key collisions and
+/// warnings.
+#[derive(Clone, Debug, Default)]
+pub struct WalkResult {
+    /// In path order (byte order of the stored path).
+    pub entries: Vec<WalkEntry>,
+    pub ignored: usize,
+    pub skipped_links: Vec<String>,
+    pub nested_repos: Vec<String>,
+    pub unindexable: Vec<Skipped>,
+    pub unreadable: Vec<Skipped>,
+}
+
+/// The walk of [`scan`] without hashing: same ignores, link and nested-repository rules.
+pub fn walk_tree(root: &Path, opts: &ScanOptions) -> Result<WalkResult, CoreError> {
+    let ignore = IgnoreSet::new(&opts.ignore)?;
+    let w = walk(root, &ignore)?;
+    let mut entries: Vec<WalkEntry> = w
+        .candidates
+        .into_iter()
+        .map(|c| WalkEntry {
+            path: c.rel,
+            abs: c.abs,
+            size: c.size,
+            mtime_ns: c.mtime_ns,
+        })
+        .collect();
+    entries.sort_by(|a, b| a.path.as_str().as_bytes().cmp(b.path.as_str().as_bytes()));
+    Ok(WalkResult {
+        entries,
+        ignored: w.ignored,
+        skipped_links: w.skipped_links,
+        nested_repos: w.nested_repos,
+        unindexable: w.unindexable,
+        unreadable: w.unreadable,
+    })
+}
+
+/// The hashes of one file and, when asked and the file is reference-bearing, its parsed references.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HashedPath {
+    /// Bytes actually hashed.
+    pub size: u64,
+    /// Modification time from the stat taken before the read, ns since the epoch.
+    pub mtime_ns: i64,
+    pub blake3: BlobHash,
+    pub sha256: Option<Sha256Hash>,
+    /// `Some` only when `extract_refs` and the extension is `.gltf`, `.glb`, `.obj` or `.mtl`.
+    pub refs: Option<crate::refs::RefsResult>,
+}
+
+/// Hash `abs` (one read feeds both hashers, as in [`scan`]) and, if `extract_refs`, parse its
+/// references from a bounded second read (`refs::read_for_extract`). The file is stat'ed before
+/// and after; a different size or mtime is an error (the file changed while being read).
+pub fn hash_path(
+    abs: &Path,
+    rel: &RelPath,
+    sha256: bool,
+    extract_refs: bool,
+) -> io::Result<HashedPath> {
+    let before = fs::metadata(abs)?;
+    let mut buf = vec![0u8; READ_BUF];
+    let (blake3, sha, size) = hash_file(abs, sha256, &mut buf)?;
+    let refs = match rel.ext_lower() {
+        Some(ext) if extract_refs && crate::refs::is_ref_bearing_ext(&ext) => {
+            let bytes = crate::refs::read_for_extract(abs, rel)?;
+            Some(crate::refs::extract(rel, &bytes))
+        }
+        _ => None,
+    };
+    let after = fs::metadata(abs)?;
+    if before.len() != after.len() || mtime_ns(&before) != mtime_ns(&after) || size != after.len() {
+        return Err(io::Error::other("file changed while it was being read"));
+    }
+    Ok(HashedPath {
+        size,
+        mtime_ns: mtime_ns(&before),
+        blake3,
+        sha256: sha,
+        refs,
+    })
+}
+
+/// Assemble a [`ScanResult`] from a walk and the files hashed for it, exactly as [`scan`] does:
+/// files sorted in path order, key collisions and `non_nfc_name` warnings computed. `unreadable`
+/// adds read errors met while hashing to the walk's own.
+pub fn finish_scan(
+    walk: WalkResult,
+    files: Vec<ScannedFile>,
+    unreadable: Vec<Skipped>,
+    clock: &dyn Clock,
+) -> ScanResult {
+    let mut r = ScanResult {
+        files,
+        ignored: walk.ignored,
+        skipped_links: walk.skipped_links,
+        nested_repos: walk.nested_repos,
+        unindexable: walk.unindexable,
+        unreadable: walk.unreadable,
+        scanned_at: clock.now_utc(),
+        ..ScanResult::default()
+    };
+    r.unreadable.extend(unreadable);
+    r.files
+        .sort_by(|a, b| a.path.as_str().as_bytes().cmp(b.path.as_str().as_bytes()));
+    r.skipped_links.sort();
+    r.nested_repos.sort();
+    r.unindexable.sort_by(|a, b| a.path.cmp(&b.path));
+    r.unreadable.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut owners: HashMap<String, &RelPath> = HashMap::new();
+    let mut nfc = BTreeSet::new();
+    for f in &r.files {
+        non_nfc_prefixes(&f.path, &mut nfc);
+        let key = f.path.key();
+        match owners.get(&key) {
+            Some(owner) => r.key_collisions.push(KeyCollision {
+                key,
+                owner: (*owner).clone(),
+                other: f.path.clone(),
+            }),
+            None => {
+                owners.insert(key, &f.path);
+            }
+        }
+    }
+    r.warnings = nfc
+        .into_iter()
+        .map(|path| ScanWarning {
+            path,
+            kind: WarningKind::NonNfcName,
+        })
+        .collect();
+    r
+}
+
 /// Size and mtime remembered from an earlier scan, so a later check can be stat-only.
 #[derive(Clone, Debug, Default)]
 pub struct StatCache {

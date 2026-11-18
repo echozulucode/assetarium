@@ -41,6 +41,13 @@ mcp-inspect:
 oracle-kaykit ROOT OKF *ARGS:
     cargo run -q --release -p asset-core --example oracle_kaykit -- "{{ROOT}}" "{{OKF}}" {{ARGS}}
 
-# Phase 3 acceptance: v5 -> v6.1 replay (implementation-plan §5.6); not in ci
-replay-s1 OKF V61ROOT:
-    @echo "replay-s1 arrives with WP-31/WP-32 (Phase 3)"
+# Phase 3 acceptance, core level (WP-31): v5 -> v6.1 replay from listings, no asset file read
+# (implementation-plan §5.6, §18.10). DIR holds v5.okf.ndjson, v61.manifest.ndjson, refs.ndjson,
+# subpacks.yaml. Exit 0 = every number matches, 1 = mismatch. Not in ci.
+replay-s1-core DIR *ARGS:
+    cargo run -q --release -p asset-core --example replay_s1 -- "{{DIR}}" {{ARGS}}
+
+# Phase 3 acceptance, end to end (WP-32): pack add --from-manifest, pack update staging, apply,
+# index, through the asset-catalog API in a temporary catalog. Same DIR, same numbers. Not in ci.
+replay-s1 DIR *ARGS:
+    cargo run -q --release -p asset-catalog --example replay_s1 -- "{{DIR}}" {{ARGS}}

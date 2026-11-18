@@ -1,4 +1,4 @@
-//! `pack add` and `pack locate` orchestration (scan, manifest, group, refs cache, first mint, pack.yaml, commit, roots, index sync). Owner: WP-16. Contract: implementation-plan §4, §5.1, §5.5, §8, §9.
+//! `pack add` and `pack locate` orchestration (scan, manifest, group, refs cache, first mint, pack.yaml, commit, roots, index sync). Owner: WP-16; WP-32 from contract v4. Contract: implementation-plan §4, §5.1, §5.5, §8, §9.
 //!
 //! # Test-only environment variables
 //!
@@ -645,6 +645,42 @@ pub fn pack_add_with(
         unreadable: 0,
         warnings,
     })
+}
+
+/// Flags of `pack add <pack> --from-manifest FILE --format F --version V ...` (§9, §18.3).
+/// Owner: WP-32 (contract v4 moves `ingest.rs` to WP-32).
+#[derive(Debug)]
+pub struct PackAddListedRequest {
+    pub pack: PackId,
+    pub version: ReleaseVersion,
+    pub title: Option<String>,
+    pub publisher: Option<String>,
+    pub license: Option<String>,
+    pub rules: Option<String>,
+    pub ignore: Vec<String>,
+    /// The listing file as given (for messages only; never stored in the catalog).
+    pub listing: PathBuf,
+    /// `update::stage::read_listing` output.
+    pub files: Vec<crate::update::stage::ListedFile>,
+    /// From `--refs-from` (`update::stage::borrow_refs`) merged with `cache.sqlite3`.
+    pub refs: crate::update::stage::RefsTable,
+    pub allow_missing_refs: bool,
+}
+
+/// First ingest of a pack from a listing (§9 `pack add --from-manifest`, §18.3): as
+/// [`pack_add_with`] except that nothing is scanned or read from a pack folder and no root is
+/// written. The manifest comes from `update::stage::manifest_from_listing` (`source: import`,
+/// seq 1, `subpack::first_release`); grouping takes references from `req.refs` only; a
+/// reference-bearing file without references refuses (`Denied`, exit 5) unless
+/// `allow_missing_refs`, and is then listed in the warnings as `refs_missing`.
+pub fn pack_add_listed_with(
+    cfg: &Config,
+    req: &PackAddListedRequest,
+    clock: &dyn Clock,
+    minter: &mut IdMinter,
+) -> Result<PackAddResult, CatalogError> {
+    let _ = (cfg, req, clock, minter);
+    todo!("WP-32")
 }
 
 /// Which manifest entries `pack locate` checks: the first [`LOCATE_SAMPLE`] by BLAKE3 of the path

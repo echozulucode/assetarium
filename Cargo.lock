@@ -111,6 +111,7 @@ dependencies = [
  "dirs",
  "globset",
  "parking_lot",
+ "rayon",
  "schemars",
  "serde",
  "serde_json",
