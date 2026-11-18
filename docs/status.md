@@ -20,7 +20,14 @@ Newest session first.
 
 **Actions:** `LICENSE` (MIT, byte-identical to Iconarium's) and `license = "MIT"` in the workspace; plan decisions 13 and 16–18. Replay inputs for `just replay-s1` (S1's v5 OKF path index, the v6.1 hash manifest, Phase 1's v6.1 references; paths, sizes and hashes only) copied from your repo's ignored spike output to the container at `/work/replay-data/`, not committed. WP-30 (architect): freeze the Phase 3 interface so WP-31 and WP-32 can run in parallel.
 
-**Choices made under ambiguity:** the hash-only replay runs in the container rather than on the VM, where one shell call is capped at 180 s.
+**WP-26 merged** (`0641dad`, 341 tests): re-importing an asset with a new `dest` removes its old unedited copies in the project; `sync --check` asks git (`notIgnored`, `tracked`) when git is present; QA-2b N2–N5 fixed. Issues 18 and 20 closed; issue 21 (`--allow-import` on an ancestor of pack roots) open. Contract §17.1.
+
+**WP-30 frozen** (`efe5747`, contract v4 = §18): stubs for reconcile, sub-pack identity, update staging/apply/report/impact and the four commands; resumable hashing (hash cache, `--budget-secs`, exit 6); references for a release added from a listing are borrowed from identical bytes; `--apply` recomputes inputs and the tombstone gate. Exact asset-level replay numbers: v5 5,512 assets, v6.1 5,666; unchanged 4,854, moved 638, changed 6, new 168, tombstoned 14, revived 0; 0 model assets tombstoned. Work packages in `docs/evidence/phase3/wp-30/`. WP-31 (Opus) and WP-32 started in parallel.
+
+**Choices made under ambiguity:**
+- The hash-only replay runs in the container rather than on the VM, where one shell call is capped at 180 s.
+- Lead rulings on WP-30: the replay's asset-level numbers are hard acceptance; exit code 6 = "incomplete, run again"; missing references refuse unless `--allow-missing-refs`; sub-pack identity runs the content round before the structure round.
+- Waiting for Eric, built on the architect's recommendation meanwhile: revival of a removed asset (same sub-pack and key, else same hash) and whether KayKit enters the real catalog at v5 first.
 
 ## Phase 2 done: MCP and project import (2026-11-17, late evening)
 
