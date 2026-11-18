@@ -2,48 +2,81 @@
 //! camelCase argument keys, run with `spawn_blocking`; plus the three window-bound commands
 //! (`pick_catalog`, `start_drag`, `reveal`) and the two protocol handlers. Owner: WP-61.
 //! Signatures below are the frozen IPC surface (§19.5.4); bodies are WP-61's.
+//!
+//! Also here, to keep the shell's module list as frozen: the log setup (Iconarium
+//! `app/logging.rs`) and the native drag (Iconarium `native/drag.rs`).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use assetarium_app::commands as cmd;
 use assetarium_app::dto::*;
 use assetarium_app::AppCore;
 use tauri::ipc::Response;
-use tauri::{State, UriSchemeContext, UriSchemeResponder};
+use tauri::{Manager, State, UriSchemeContext, UriSchemeResponder};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 type Core<'a> = State<'a, Arc<AppCore>>;
 type R<T> = Result<T, AppError>;
 
+/// Run blocking work off the IPC thread (Iconarium `commands::blocking`).
+async fn blocking<T: Send + 'static>(
+    core: &Core<'_>,
+    f: impl FnOnce(&AppCore) -> R<T> + Send + 'static,
+) -> R<T> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || f(&core))
+        .await
+        .map_err(|e| AppError::new("error", e.to_string()))?
+}
+
 #[tauri::command]
 pub async fn get_app_state(core: Core<'_>) -> R<AppState> {
-    let _ = core;
-    todo!("WP-61")
+    blocking(&core, cmd::get_app_state).await
 }
 #[tauri::command]
 pub async fn set_catalog(core: Core<'_>, dir: String) -> R<AppState> {
-    let _ = (core, dir);
-    todo!("WP-61")
+    blocking(&core, move |c| cmd::set_catalog(c, &dir)).await
 }
 /// Native folder picker, then `set_catalog`; `None` when cancelled.
 #[tauri::command]
 pub async fn pick_catalog(app: tauri::AppHandle, core: Core<'_>) -> R<Option<AppState>> {
-    let _ = (app, core);
-    todo!("WP-61")
+    blocking(&core, move |c| {
+        let start = cmd::get_app_state(c)
+            .ok()
+            .and_then(|s| s.catalog.map(|cat| cat.path));
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Choose the Assetarium catalog folder");
+        if let Some(dir) = start {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(picked) = dialog.blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let path = picked
+            .into_path()
+            .map_err(|e| AppError::new("invalid", e.to_string()))?;
+        cmd::set_catalog(c, &path.to_string_lossy()).map(Some)
+    })
+    .await
 }
 #[tauri::command]
 pub async fn update_settings(core: Core<'_>, patch: serde_json::Value) -> R<Settings> {
-    let _ = (core, patch);
-    todo!("WP-61")
+    blocking(&core, move |c| cmd::update_settings(c, &patch)).await
 }
 /// Binary response (`ASR1` rows).
 #[tauri::command]
 pub async fn search(core: Core<'_>, q: SearchQuery) -> R<Response> {
-    let _ = (core, q);
-    todo!("WP-61")
+    blocking(&core, move |c| cmd::search(c, &q))
+        .await
+        .map(Response::new)
 }
 #[tauri::command]
 pub async fn facet_counts(core: Core<'_>, q: SearchQuery) -> R<FacetCountsDto> {
-    let _ = (core, q);
-    todo!("WP-61")
+    blocking(&core, move |c| cmd::facet_counts(c, &q)).await
 }
 #[tauri::command]
 pub async fn get_cards(
@@ -52,13 +85,14 @@ pub async fn get_cards(
     rows: Vec<u32>,
     query: Option<String>,
 ) -> R<CardsResponse> {
-    let _ = (core, generation, rows, query);
-    todo!("WP-61")
+    blocking(&core, move |c| {
+        cmd::get_cards(c, generation, &rows, query.as_deref())
+    })
+    .await
 }
 #[tauri::command]
 pub async fn get_asset_view(core: Core<'_>, id: String) -> R<AssetView> {
-    let _ = (core, id);
-    todo!("WP-61")
+    blocking(&core, move |c| cmd::get_asset_view(c, &id)).await
 }
 #[tauri::command]
 pub async fn list_related(
@@ -67,26 +101,25 @@ pub async fn list_related(
     mode: String,
     limit: Option<u32>,
 ) -> R<RelatedResponse> {
-    let _ = (core, id, mode, limit);
-    todo!("WP-61")
+    blocking(&core, move |c| {
+        cmd::list_related(c, &id, &mode, limit.unwrap_or(50))
+    })
+    .await
 }
 #[tauri::command]
 pub async fn compatible_clips(core: Core<'_>, id: String) -> R<Vec<ClipSource>> {
-    let _ = (core, id);
-    todo!("WP-61")
+    blocking(&core, move |c| cmd::compatible_clips(c, &id)).await
 }
 #[tauri::command]
 pub async fn list_taxonomy(core: Core<'_>) -> R<asset_catalog::dto::TaxonomyResponse> {
-    let _ = core;
-    todo!("WP-61")
+    blocking(&core, cmd::list_taxonomy).await
 }
 #[tauri::command]
 pub async fn list_kits(
     core: Core<'_>,
     pack: Option<String>,
 ) -> R<asset_catalog::dto::KitsResponse> {
-    let _ = (core, pack);
-    todo!("WP-61")
+    blocking(&core, move |c| cmd::list_kits(c, pack.as_deref())).await
 }
 #[tauri::command]
 pub async fn list_folders(
@@ -94,18 +127,19 @@ pub async fn list_folders(
     pack: String,
     folder: Option<String>,
 ) -> R<asset_catalog::dto::FolderListingDto> {
-    let _ = (core, pack, folder);
-    todo!("WP-61")
+    blocking(&core, move |c| {
+        cmd::list_folders(c, &pack, folder.as_deref())
+    })
+    .await
 }
 #[tauri::command]
 pub async fn set_viewport(core: Core<'_>, visible: Vec<String>, nearby: Vec<String>) -> R<()> {
-    let _ = (core, visible, nearby);
-    todo!("WP-61")
+    // A queue update under one lock: cheap enough for the IPC thread.
+    cmd::set_viewport(core.inner(), &visible, &nearby)
 }
 #[tauri::command]
 pub async fn copy_paths(core: Core<'_>, ids: Vec<String>, format: Option<String>) -> R<String> {
-    let _ = (core, ids, format);
-    todo!("WP-61")
+    blocking(&core, move |c| cmd::copy_paths(c, &ids, format.as_deref())).await
 }
 /// OS drag of the resolved files (Iconarium `native/drag.rs` with the `drag` crate).
 #[tauri::command]
@@ -115,8 +149,10 @@ pub async fn start_drag(
     ids: Vec<String>,
     format: Option<String>,
 ) -> R<()> {
-    let _ = (window, core, ids, format);
-    todo!("WP-61")
+    let files = blocking(&core, move |c| cmd::drag_files(c, &ids, format.as_deref())).await?;
+    tauri::async_runtime::spawn_blocking(move || start_file_drag(window, files))
+        .await
+        .map_err(|e| AppError::new("error", e.to_string()))?
 }
 /// Reveal the representation in Explorer (opener plugin).
 #[tauri::command]
@@ -126,13 +162,21 @@ pub async fn reveal(
     id: String,
     format: Option<String>,
 ) -> R<()> {
-    let _ = (app, core, id, format);
-    todo!("WP-61")
+    blocking(&core, move |c| {
+        let files = cmd::drag_files(c, std::slice::from_ref(&id), format.as_deref())?;
+        let first = files
+            .into_iter()
+            .next()
+            .ok_or_else(|| AppError::new("not_found", "no file to show"))?;
+        app.opener()
+            .reveal_item_in_dir(first)
+            .map_err(|e| AppError::new("error", e.to_string()))
+    })
+    .await
 }
 #[tauri::command]
 pub async fn list_projects(core: Core<'_>) -> R<Vec<ProjectDto>> {
-    let _ = core;
-    todo!("WP-61")
+    blocking(&core, cmd::list_projects).await
 }
 #[tauri::command]
 pub async fn import_into_project(
@@ -140,26 +184,59 @@ pub async fn import_into_project(
     project: String,
     items: Vec<ImportItemDto>,
 ) -> R<asset_catalog::project::sync::SyncResult> {
-    let _ = (core, project, items);
-    todo!("WP-61")
+    blocking(&core, move |c| {
+        cmd::import_into_project(c, &project, &items)
+    })
+    .await
 }
 #[tauri::command]
 pub async fn tag_assets(
     core: Core<'_>,
     req: asset_catalog::tagging::TagRequest,
 ) -> R<asset_catalog::tagging::TagResult> {
-    let _ = (core, req);
-    todo!("WP-61")
+    blocking(&core, move |c| cmd::tag_assets(c, &req)).await
 }
 #[tauri::command]
 pub async fn start_job(core: Core<'_>, job: String) -> R<JobStatus> {
-    let _ = (core, job);
-    todo!("WP-61")
+    blocking(&core, move |c| cmd::start_job(c, &job)).await
 }
 #[tauri::command]
 pub async fn cancel_job(core: Core<'_>, job: String) -> R<JobStatus> {
-    let _ = (core, job);
-    todo!("WP-61")
+    blocking(&core, move |c| cmd::cancel_job(c, &job)).await
+}
+
+// ------------------------------------------------------------------------------- protocols
+
+fn core_of<R: tauri::Runtime>(ctx: &UriSchemeContext<'_, R>) -> Option<Arc<AppCore>> {
+    ctx.app_handle()
+        .try_state::<Arc<AppCore>>()
+        .map(|s| s.inner().clone())
+}
+
+fn not_ready() -> tauri::http::Response<Vec<u8>> {
+    tauri::http::Response::builder()
+        .status(503)
+        .header("Content-Type", "text/plain; charset=utf-8")
+        .header("Retry-After", "1")
+        .body(b"starting".to_vec())
+        .expect("static response")
+}
+
+/// The page origin for `Access-Control-Allow-Origin`: the request's own `Origin` (only our
+/// webview can reach a custom scheme), else Tauri's page origin on this platform (S3).
+fn page_origin(req: &tauri::http::Request<Vec<u8>>) -> String {
+    req.headers()
+        .get(tauri::http::header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .filter(|o| !o.is_empty() && *o != "null")
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            if cfg!(windows) {
+                "http://tauri.localhost".to_owned()
+            } else {
+                "tauri://localhost".to_owned()
+            }
+        })
 }
 
 pub fn pack_protocol<R: tauri::Runtime>(
@@ -167,8 +244,14 @@ pub fn pack_protocol<R: tauri::Runtime>(
     req: tauri::http::Request<Vec<u8>>,
     responder: UriSchemeResponder,
 ) {
-    let _ = (ctx, req, responder);
-    todo!("WP-61")
+    let Some(core) = core_of(&ctx) else {
+        responder.respond(not_ready());
+        return;
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let origin = page_origin(&req);
+        responder.respond(assetarium_app::protocol::serve_pack(&core, &origin, req));
+    });
 }
 
 pub fn thumb_protocol<R: tauri::Runtime>(
@@ -176,6 +259,99 @@ pub fn thumb_protocol<R: tauri::Runtime>(
     req: tauri::http::Request<Vec<u8>>,
     responder: UriSchemeResponder,
 ) {
-    let _ = (ctx, req, responder);
-    todo!("WP-61")
+    let Some(core) = core_of(&ctx) else {
+        responder.respond(not_ready());
+        return;
+    };
+    // The cached path reads one small file; a miss returns at once and answers from the pool.
+    tauri::async_runtime::spawn_blocking(move || {
+        assetarium_app::protocol::serve_thumb(
+            &core,
+            req,
+            Box::new(move |resp| responder.respond(resp)),
+        );
+    });
+}
+
+// ------------------------------------------------------------------------------- native drag
+
+/// Native drag-out (Iconarium `native/drag.rs`): OLE DoDragDrop with a CF_HDROP file list on
+/// Windows, always DROPEFFECT_COPY so sources are never moved (I5). Runs on the main thread.
+fn start_file_drag(window: tauri::Window, files: Vec<PathBuf>) -> R<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let w = window.clone();
+    window
+        .run_on_main_thread(move || {
+            #[cfg(target_os = "linux")]
+            let raw_window = w.gtk_window();
+            #[cfg(not(target_os = "linux"))]
+            let raw_window = tauri::Result::Ok(w.clone());
+
+            let result = match raw_window {
+                Ok(win) => drag::start_drag(
+                    &win,
+                    drag::DragItem::Files(files),
+                    // No preview bitmap: the cached thumbnail may be WebP, which the
+                    // decoder may not take; the OS shows its default file cursor instead.
+                    drag::Image::Raw(Vec::new()),
+                    |result, _pos| tracing::debug!("drag finished: {result:?}"),
+                    drag::Options {
+                        skip_animatation_on_cancel_or_failure: false,
+                        mode: drag::DragMode::Copy,
+                    },
+                )
+                .map_err(|e| format!("drag failed: {e}")),
+                Err(e) => Err(format!("drag failed: {e}")),
+            };
+            let _ = tx.send(result);
+        })
+        .map_err(|e| AppError::new("error", e.to_string()))?;
+    rx.recv()
+        .map_err(|e| AppError::new("error", e.to_string()))?
+        .map_err(|e| AppError::new("error", e))
+}
+
+// ------------------------------------------------------------------------------- logging
+
+/// Daily rolling log file in `Config::log_dir` (as the CLI) plus stderr; `ASSETARIUM_LOG` or
+/// `RUST_LOG` override the filter (Iconarium `app/logging.rs`).
+pub fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    use tracing_subscriber::{fmt, prelude::*, EnvFilter};
+    let cfg = asset_catalog::config::Config::resolve(&Default::default()).ok();
+    let filter = cfg
+        .as_ref()
+        .and_then(|c| c.log_filter.clone())
+        .and_then(|f| EnvFilter::try_new(f).ok())
+        .or_else(|| EnvFilter::try_from_default_env().ok())
+        .unwrap_or_else(|| EnvFilter::new("info,assetarium_lib=debug,assetarium_app=debug"));
+    let file = cfg.and_then(|c| {
+        tracing_appender::rolling::Builder::new()
+            .rotation(tracing_appender::rolling::Rotation::DAILY)
+            .filename_prefix("assetarium-app")
+            .filename_suffix("log")
+            .max_log_files(7)
+            .build(&c.log_dir)
+            .ok()
+    });
+    match file {
+        Some(appender) => {
+            let (nb, guard) = tracing_appender::non_blocking(appender);
+            let _ = tracing_subscriber::registry()
+                .with(filter)
+                .with(fmt::layer().with_writer(std::io::stderr))
+                .with(fmt::layer().with_ansi(false).with_writer(nb))
+                .try_init();
+            Some(guard)
+        }
+        None => {
+            let _ = tracing_subscriber::registry()
+                .with(filter)
+                .with(fmt::layer().with_writer(std::io::stderr))
+                .try_init();
+            None
+        }
+    }
 }

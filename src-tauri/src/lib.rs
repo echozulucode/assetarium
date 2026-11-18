@@ -12,6 +12,9 @@ use tauri::{Emitter, Manager, RunEvent};
 
 struct TauriSink(tauri::AppHandle);
 
+/// Keeps the non-blocking log writer alive for the app's lifetime.
+struct LogGuard(#[allow(dead_code)] Option<tracing_appender::non_blocking::WorkerGuard>);
+
 impl EventSink for TauriSink {
     fn emit(&self, event: &AppEvent) {
         let name = match event {
@@ -29,6 +32,9 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("pack", commands::pack_protocol)
         .register_asynchronous_uri_scheme_protocol("thumb", commands::thumb_protocol)
         .setup(|app| {
+            // Logs beside the CLI's (`Config::log_dir`); the writer lives as long as the app.
+            app.manage(LogGuard(commands::init_logging()));
+            tracing::info!("starting Assetarium {}", env!("CARGO_PKG_VERSION"));
             let sink = Arc::new(TauriSink(app.handle().clone()));
             let core = AppCore::start(
                 StartOptions {
