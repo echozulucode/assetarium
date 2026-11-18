@@ -1,0 +1,39 @@
+# S4 kenney.yaml
+# Generated from spikes/s4-rules/rules/*.yaml for the WP-51 parity and engine tests; not an embedded pack.
+$rules: 1
+publisher: kenney
+grouping:
+  format_dirs: []
+  extensions:
+    model: []
+    image: []
+  companions: []
+  standalone_overrides: []
+  family:
+    strip_suffix_tokens: []
+    colour_folders: []
+classification:
+  version: kenney@s4
+  excluded_names: [license, preview, sample, instructions, overview, readme, patreon, visit kenney, visit kenney bluesky, assets]
+  excluded_exts: [url, html, htm, txt, pdf, json, md]
+  colour_folders: [black, blue, green, grey, white, red, yellow, silver, gold, bronze, brown, purple, pink, orange, beige, tan]
+  kind_folder_roles: {spritesheet: sheet, spritesheets: sheet, tilesheet: sheet, tilemap: sheet, tiles: tile, tile: tile, textures: texture, hud: ui}
+  pack_roles: {Weapon: weapon, Food Kit|Donuts: food, ? Car Kit|Toy Car|Racing Kit|Racing Pack|Watercraft|Mini Car|Pixel Vehicle|Tank Pack|Topdown Tanks|Isometric Tiles Vehicles|Train Kit|Tappy Plane : vehicle,
+    Furniture Kit: furniture, ? Animated Characters|Blocky Characters|Mini Characters|Character Pack|Platformer Characters|Toon Characters|Roguelike Characters|Shape Characters|Cube Pets : character, Animal Pack|Fish Pack|Monster Builder: creature,
+    Foliage|Nature Kit: vegetation, Road|City Kit - Roads: road-path, Medieval Weapons: weapon, Cursor: cursor, Input Prompts: input-prompt, Game Icons|Board Game Icons|Board Game Info: item-icon, Mobile Controls: ui-control,
+    UI Pack|UI Adventure|UI Pixel|Fantasy UI Borders: ui-panel, ? Hexagon Buildings|Building Kit|Modular Buildings|Isometric Modular Buildings|Isometric Vector Buildings|Isometric Tiles Buildings|Platformer
+      Assets Buildings|Fantasy Town Kit|Castle Kit|City Kit - (Commercial|Industrial|Suburban)|Retro Urban Kit|Retro Fantasy Kit : building, Explosion|Particle|Smoke Particles|Splat: effect, Background Elements: background,
+    Playing Cards|Boardgame|Letter Tiles|Sokoban: game-piece, Impact Sounds: sfx-impact, Interface Sounds|UI Audio: sfx-interface, Music Jingles|Music Loops: music, Voiceover|Synth Voice: voice}
+  folder_roles: {characters: character, enemies: creature, players: character, player: character, zombie: character, robot: character, items: prop, backgrounds: background, environment: terrain, ground: terrain,
+    keyboard & mouse: input-prompt, nintendo switch: input-prompt, playstation series: input-prompt, xbox series: input-prompt}
+  pack_theme: {Medieval|Castle|Fantasy Town|Retro Fantasy|Tiny Dungeon|Mini Dungeon|Modular Dungeon: medieval, Dungeon|Graveyard|Scribble Dungeons: dungeon, Space|Sci-fi|Alien|Planet|Blaster: sci-fi, Holiday|Christmas: holiday,
+    Nature|Foliage|Cartography|Animal: nature, Platformer: platformer, Prototype: prototype, Boardgame|Playing Cards|Board Game: board-game, City|Urban|Suburban|Road|Racing: modern-city, Pirate|Nautical: fantasy}
+  dictionary_overrides:
+    Audio|Sounds|Jingles|Voice: {}
+  pack_kind: {Icons|Input Prompts|Game Icons|Board Game Icons|Board Game Info: icon, UI Pack|UI Adventure|UI Pixel|Fantasy UI Borders|Cursor|Mobile Controls: ui, Textures: texture, Letter Tiles|Hexagon Base|Pixel Platformer Blocks: tile}
+  kind_tokens: {spritesheet: sheet, tilesheet: sheet, tilemap: sheet, sheet: sheet, atlas: sheet, tileset: sheet, tile: tile, tiles: tile, texture: texture, textures: texture, colormap: texture, icon: icon,
+    icons: icon}
+  pack_force: {Brick Kit: game-piece}
+  folder_force: {hud: item-icon}
+  ground_folders: [ground, terrain, grass, tiles]
+  ground_packs: Bases|Base Pack|Hexagon Base|Tiles Base

@@ -764,6 +764,10 @@ struct RawKitMember {
     role: String,
     #[serde(default)]
     order: Option<u32>,
+    #[serde(default)]
+    tile: Option<[u32; 2]>,
+    #[serde(default)]
+    note: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -785,6 +789,9 @@ struct RawKits {
 pub struct KitMember {
     pub id: String,
     pub role: String,
+    /// `[col, row]` of a cell in a sheet asset (§19.4.7); `None` for a whole asset.
+    pub tile: Option<[u32; 2]>,
+    pub note: Option<String>,
 }
 
 /// A kit read from `packs/<pack>/kits.yaml`.
@@ -822,6 +829,8 @@ pub fn load_pack_kits(catalog_dir: &Path, pack: &str) -> Result<Vec<KitDef>, Cor
                 .map(|(_, _, m)| KitMember {
                     id: m.id,
                     role: m.role,
+                    tile: m.tile,
+                    note: m.note,
                 })
                 .collect(),
         });
