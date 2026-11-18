@@ -203,3 +203,13 @@ lessons:
       Every phase of a budgeted command must check the deadline, including "cheap" preparatory passes:
       a re-stat of 28k files is cheap on a local disk and 150 s on a network mount.
     applied: false
+
+  - id: 23
+    date: 2026-11-18
+    source: "session"
+    category: tooling
+    lesson: |
+      The VM session home's `tmp/` folder is the device shell's own runtime folder (its socket lives there),
+      not scratch. Deleting it during cleanup broke every later device shell call until the session restarts.
+      Clean only the folders this session created by name, never a generic `tmp`.
+    applied: true
