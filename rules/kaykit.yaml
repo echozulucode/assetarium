@@ -1,5 +1,6 @@
-# KayKit rule pack (implementation-plan §5.2). The generic defaults already cover KayKit's
-# fbx / "fbx (unity)" / gltf / obj folders; only grouping keys live here (classification: Phase 5).
+# KayKit rule pack (implementation-plan §5.2, §19.4.2). The generic defaults already cover KayKit's
+# fbx / "fbx (unity)" / gltf / obj folders; grouping has no keys here. The classification section is
+# S4's kaykit.yaml (spikes/s4-rules/rules/) under the frozen schema; read rules/README.md first.
 $rules: 1
 publisher: kaykit
 grouping:
@@ -8,4 +9,53 @@ grouping:
   companions: []
   standalone_overrides: []
   family: { strip_suffix_tokens: [], colour_folders: [] }
-classification: {}
+classification:
+  version: "kaykit@1"
+  # Grammar: Base_Part_Variant, lower or Title case, '_' separated; colour either a trailing token
+  # (Tree_5_D_Color6, diamond_yellow) or a folder (Color1, blue).
+  colour_folders: [color1, color2, color3, color4, color5, color6, color7, color8, blue, green, red, yellow, neutral]
+  # Leading role folders dropped when forming the short unit key.
+  role_folders_dropped: [assets, characters, character, unity]
+  # Folder roles (confidence 0.7, provisional): lower-case folder name -> category.
+  folder_roles:
+    characters: character
+    character: character
+    animations: character
+    buildings: building
+    units: character
+    tiles: terrain
+    nature: vegetation
+    props: prop
+    roads: road-path
+    rivers: water
+    coast: terrain
+  # Pack roles (0.7): regex on the sub-pack folder name -> category. Only packs with one dominant role.
+  # Maps are sorted by key when merged (BTreeMap): keep keys non-overlapping.
+  pack_roles:
+    'Fantasy Weapons': weapon
+    'Furniture Bits': furniture
+    'RPG Tools': tool
+    'Board Game': game-piece
+    'Forest Nature': vegetation
+    'Skeletons': character
+  pack_theme:
+    'Medieval': medieval
+    'Dungeon': dungeon
+    'Fantasy': fantasy
+    'Forest': nature
+    'Halloween': holiday
+    'Holiday': holiday
+    'Restaurant': restaurant
+    'Space': sci-fi
+    'Platformer': platformer
+    'Prototype': prototype
+    'Board Game': board-game
+    'City': modern-city
+  # Pack-specific dictionary overrides (token -> category), applied before the default dictionary.
+  dictionary_overrides:
+    'Restaurant': {bar: furniture, counter: furniture}
+  # Role folders with mixed contents: never corroborate, never above 0.7.
+  mixed_folders: [units]
+  head_first_pack:
+    'Board Game': {tile: game-piece}
+  ground_folders: [tiles, ground, terrain, base]

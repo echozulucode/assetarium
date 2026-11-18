@@ -1,0 +1,249 @@
+--- /work/wt/wp-52/spikes/s4-rules/classify_rules.py	2026-11-18 01:05:52.410619826 -0600
++++ /tmp/wp52/s4.py	2026-11-18 01:20:27.833887165 -0600
+@@ -19,6 +19,30 @@
+ THRESHOLDS = (0.9, 0.7)
+ 
+ 
++def validate(m, tax):
++    cats=set(tax["categories"]); kinds=set(tax["kinds"]); fac=tax["facets"]; pr=[]
++    def chk(v,s,where):
++        if v not in s: pr.append("%s: %r not in taxonomy"%(where,v))
++    for cat,toks in m["dictionary"]["visual"].items(): chk(cat,cats,"dictionary.visual")
++    for cat in m["dictionary"]["audio"]: chk(cat,cats,"dictionary.audio")
++    for k in ("head_last","head_first","phrases","folder_roles","pack_roles","pack_force","folder_force"):
++        for a,v in (m.get(k) or {}).items(): chk(v,cats,k)
++    for k in ("dictionary_overrides","head_first_pack"):
++        for a,t in (m.get(k) or {}).items():
++            for x,v in t.items(): chk(v,cats,k)
++    for a,t in (m.get("by_kind") or {}).items():
++        chk(a,kinds,"by_kind kind")
++        for x,v in t.items(): chk(v,cats,"by_kind")
++    for k in ("kind_folder_roles","pack_kind","kind_tokens"):
++        for a,v in (m.get(k) or {}).items(): chk(v,kinds,k)
++    for a,v in (m.get("pack_theme") or {}).items(): chk(v,set(fac["theme"]),"pack_theme")
++    for a,v in (m.get("style_folders") or {}).items(): chk(v,set(fac["style"]),"style_folders")
++    for r in list((m.get("pack_roles") or {}))+list((m.get("pack_kind") or {}))+list((m.get("style_folders") or {})):
++        try: re.compile(r)
++        except re.error as e: pr.append("bad regex %r: %s"%(r,e))
++    return pr
++
++
+ def load_yaml(path):
+     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+     with open(path, encoding="utf-8") as fh:
+@@ -31,11 +55,47 @@
+ 
+ # --------------------------------------------------------------------------- rules
+ class Rules:
++    PUB_MAPS = ("folder_roles","pack_roles","pack_theme","dictionary_overrides","head_first_pack","style_folders",
++                "kind_folder_roles","pack_kind","kind_tokens","pack_force","folder_force","by_kind","phrases","head_last","head_first")
+     def __init__(self, publisher, rules_dir):
+-        self.stop_cfg = load_yaml(os.path.join(rules_dir, "stop.yaml"))
+-        self.common = load_yaml(os.path.join(rules_dir, "common.yaml"))
+-        self.pub = load_yaml(os.path.join(rules_dir, publisher + ".yaml"))
+-        self.tax = load_yaml(os.path.join(HERE, "taxonomy.draft.yaml"))
++        d = load_yaml(os.path.join(rules_dir, "default.yaml"))["classification"]
++        p = {} if publisher == "default" else load_yaml(os.path.join(rules_dir, publisher + ".yaml"))["classification"]
++        m = dict(d)
++        for k, v in p.items():
++            if isinstance(v, dict) and isinstance(m.get(k), dict):
++                mm = dict(m[k]); mm.update(v); m[k] = mm
++            elif isinstance(v, list) and isinstance(m.get(k), list):
++                m[k] = m[k] + v
++            else:
++                m[k] = v
++        # BTreeMap emulation: every map is iterated in sorted key order
++        for k in list(m):
++            if isinstance(m[k], dict) and k != "dictionary":
++                m[k] = {a: m[k][a] for a in sorted(m[k])}
++        self.stop_cfg = {x: m.get(x, []) for x in ("stop", "stop_regex", "variant_words", "colours")}
++        self.stop_cfg["colour_aliases"] = m.get("colour_aliases", {})
++        self.common = {"visual": m["dictionary"]["visual"], "audio": m["dictionary"]["audio"],
++                       "head_last": m["head_last"], "head_first": m["head_first"], "phrases": m["phrases"],
++                       "ground_tokens": m["ground_tokens"], "by_kind": m["by_kind"]}
++        pub = dict(m)
++        if "kind_tokens" in pub:  # frozen schema: token -> kind; S4 code wants kind -> [tokens]
++            inv = {}
++            for t, k in pub["kind_tokens"].items():
++                inv.setdefault(k, []).append(t)
++            pub["kind_tokens"] = inv
++        pub.setdefault("group_kind", {})
++        if os.environ.get("S4_GROUPKIND") and publisher == "kenney":
++            pub["group_kind"] = load_yaml(os.path.join(HERE, "s4rules", "kenney.yaml"))["group_kind"]
++            pub["pack_kind"] = {k: v for k, v in pub["pack_kind"].items() if not k.startswith("|")}
++        pub.setdefault("dictionary_overrides", {})
++        if publisher == "kenney":  # grouping-only S4 keys, not classification (Rust grouping owns them)
++            s4 = load_yaml(os.path.join(HERE, "s4rules", "kenney.yaml"))
++            for k in ("collapse_folders", "unit_exts", "excluded_groups"):
++                pub[k] = s4[k]
++            pub["style_folders_s4"] = s4["style_folders"]
++        pub["stop_pub_only"] = p.get("stop", [])
++        self.pub = pub
++        self.tax = load_yaml(os.path.join(HERE, "taxonomy.v1.yaml"))
+         self.stop = set(self.stop_cfg["stop"])
+         self.stop_re = [re.compile(r) for r in self.stop_cfg["stop_regex"]]
+         self.variant_words = set(self.stop_cfg["variant_words"])
+@@ -45,14 +105,15 @@
+         self.kind_only = set(self.tax["kind_only"])
+         self.dicts = {}
+         for dom in ("visual", "audio"):
+-            cats = self.common[dom]
+-            m = {}
+-            for cat, toks in cats.items():
++            mp = {}
++            for cat, toks in self.common[dom].items():
+                 assert cat in self.allowed, cat
+                 for t in toks:
+-                    assert t not in m, (dom, t)
+-                    m[t] = cat
+-            self.dicts[dom] = m
++                    assert t not in mp, (dom, t, cat, mp[t])
++                    mp[t] = cat
++            self.dicts[dom] = mp
++        # validate every category / kind / facet value in the pack against the taxonomy
++        self.problems = validate(m, self.tax)
+ 
+     def dictionary(self, domain, overrides=None):
+         m = dict(self.dicts[domain])
+@@ -207,10 +268,9 @@
+ 
+ 
+ def run_kaykit(args, rules):
+-    okf = os.path.join(args.assets_root, OKF_REL)
+-    sha = subprocess.run(["git", "-C", okf, "rev-parse", "HEAD"], capture_output=True, text=True,
+-                         env=dict(os.environ, GIT_OPTIONAL_LOCKS="0")).stdout.strip()
+-    rows = [json.loads(l) for l in open(os.path.join(okf, "analysis/models/logical-assets.ndjson"), encoding="utf-8")]
++    import gzip
++    sha = "n/a"
++    rows = [json.loads(l) for l in gzip.open(os.path.join(HERE, "kaykit.ndjson.gz"), "rt", encoding="utf-8")]
+     pub = rules.pub
+     colour_folders = set(pub["colour_folders"])
+     dropped = set(pub["role_folders_dropped"])
+@@ -319,16 +379,9 @@
+ 
+ 
+ def kenney_paths(assets_root):
+-    pdir = os.path.join(assets_root, INDEX_REL, "assets/kenney-all-in-one-3.5.0/packs")
+-    out, yamls = [], []
+-    for f in sorted(glob.glob(os.path.join(pdir, "*.yaml"))):
+-        d = load_yaml(f)
+-        yamls.append((os.path.basename(f), d["asset_count"], len(d["assets"]),
+-                      [a["relative_path"] for a in d["assets"]]))
+-        for a in d["assets"]:
+-            im = a.get("image") or {}
+-            out.append((a["relative_path"], a.get("format"), im.get("width"), im.get("height")))
+-    return out, yamls
++    import gzip
++    out = [tuple(json.loads(l)) for l in gzip.open(os.path.join(HERE, "kenney.paths.gz"), "rt")]
++    return out, []
+ 
+ 
+ def check_counts(args):
+@@ -356,7 +409,7 @@
+     pub = rules.pub
+     paths, yamls = kenney_paths(args.assets_root)
+     collapse = [re.compile(p, re.I) for p in pub["collapse_folders"]]
+-    style_re = re.compile("|".join(pub["style_folders"]), re.I)
++    style_re = re.compile("|".join(pub["style_folders_s4"]), re.I)
+     colour_f = set(pub["colour_folders"])
+     kind_roles = pub["kind_folder_roles"]
+     unit_ext = {e: k for k, es in pub["unit_exts"].items() for e in es}
+@@ -464,6 +517,8 @@
+             pk = first_regex(pub["pack_kind"], pack)
+             if pk:
+                 kind_roles_l.append((pk, "pack"))
++            if not kind_roles_l and os.environ.get("IMG_DEFAULT") == "sprite":
++                kind_roles_l.append(("sprite", "engine-default-image"))
+             # ui group + 2D: svg in Icons stays icon through group role
+             if "xml" in e["exts"] and kind_roles_l and kind_roles_l[0][0] == "sheet":
+                 kind_roles_l.append(("sheet", "fact:atlas-xml"))
+@@ -484,7 +539,7 @@
+         gl = cache.get(e["glb"]) if e["glb"] else None
+         if gl and gl["skins"] and gl["meshes"] and roles and roles[0][0] in ("character", "creature"):
+             roles.append((roles[0][0], "fact:skin"))
+-        u.cat, u.cat_conf, u.cat_rule = rules.category(u.kind, content, dom, None, roles, pack, list(kept))
++        u.cat, u.cat_conf, u.cat_rule = rules.category(u.kind, content, dom, first_regex(pub["dictionary_overrides"], pack), roles, pack, list(kept))
+         if u.kind in rules.kind_only:
+             u.cat = None
+         finish_unit(rules, u)
+@@ -534,7 +589,7 @@
+     info = {"paths_total": len(paths), "excluded": dict(excl), "orphan_companions": dict(orphan),
+             "units_strict_pack_basename": len(strict), "glb_total": sum(1 for e in groups.values() if e["glb"]),
+             "glb_read_this_run": done, "glb_remaining": glb_remaining,
+-            "yaml_files": len(yamls), "yaml_asset_count_sum": sum(y[1] for y in yamls)}
++            "yaml_files": 0, "yaml_asset_count_sum": 0}
+     return units, info
+ 
+ 
+@@ -544,13 +599,8 @@
+ 
+ def run_limezu(args, rules):
+     pub = rules.pub
+-    pdir = os.path.join(args.assets_root, INDEX_REL, "assets/modern-exteriors-win/packs")
+-    recs = []
+-    for f in sorted(glob.glob(os.path.join(pdir, "*.yaml"))):
+-        d = load_yaml(f)
+-        for a in d["assets"]:
+-            im = a.get("image") or {}
+-            recs.append((a["relative_path"], a.get("format"), im.get("width"), im.get("height")))
++    import gzip
++    recs = [tuple(json.loads(l)) for l in gzip.open(os.path.join(HERE, "limezu.paths.gz"), "rt")]
+     excl, gifs = collections.Counter(), collections.Counter()
+     singles = {}
+     sheets = {}
+@@ -573,7 +623,8 @@
+         if m and ext == "png" and ("Singles" in rel):
+             theme, sz, name = m.group(1), m.group(2), m.group(3)
+             k = (theme, name)
+-            e = singles.setdefault(k, {"sizes": set(), "srcs": set(), "w": None, "h": None})
++            e = singles.setdefault(k, {"sizes": set(), "srcs": set(), "w": None, "h": None, "dirs": set()})
++            e["dirs"].add(parts[-2].lower())
+             e["sizes"].add(sz)
+             e["srcs"].add("complete" if "Complete_Singles" in rel else "sorter")
+             if sz == "16x16" and w:
+@@ -601,23 +652,25 @@
+     for (theme, name), e in sorted(singles.items()):
+         key = "limezu:%s/%s" % (theme, name)
+         u = Unit("limezu", key)
++        _st = rules.stop; rules.stop = set(rules.stop_cfg["stop"]) - set(rules.pub["stop_pub_only"])
+         content, colours, variants = rules.tokenize(name)
++        rules.stop = _st
++        full, _, _ = rules.tokenize("ME_Singles_%s_16x16_%s" % (theme, name))
+         ts = 16
+-        thinfo = pub["themes"].get(theme, {})
+-        # kind
+-        if theme in pub["tile_themes"] and e["w"] == ts and e["h"] == ts:
+-            u.kind, u.kind_conf, u.kind_rule = "tile", 1.0, "fact:grid-1x1"
+-        else:
+-            u.kind, u.kind_conf, u.kind_rule = "sprite", 0.9, "grammar:singles"
++        pk = "Modern_Exteriors_16x16"
++        u.kind, u.kind_conf, u.kind_rule = "sprite", 0.9, "grammar:singles"
+         roles = []
+-        if thinfo.get("role"):
+-            roles.append((thinfo["role"], "folder:" + theme))
+-        u.cat, u.cat_conf, u.cat_rule = rules.category(u.kind, content, "visual", pub["dictionary_overrides"].get(theme), roles, "limezu", [])
++        for d in sorted(e["dirs"]):
++            c = pub["folder_roles"].get(d)
++            if c:
++                roles.append((c, "folder:" + d))
++                break
++        u.cat, u.cat_conf, u.cat_rule = rules.category(u.kind, full, "visual", first_regex(pub["dictionary_overrides"], pk), roles, pk, sorted(e["dirs"]))
+         finish_unit(rules, u)
+         u.content = content
+         fc = {"style": "pixel", "perspective": "top-down", "tile_size": ts}
+-        if thinfo.get("theme"):
+-            fc["theme"] = thinfo["theme"]
++        if first_regex(pub["pack_theme"], pk):
++            fc["theme"] = first_regex(pub["pack_theme"], pk)
+         if colours:
+             fc["colour"] = colours[0]
+         if variants:
+@@ -641,7 +694,7 @@
+             bound += e["area16"] / 256.0
+         sheet_units.append(u)
+     # oracle: annotated paths
+-    ann = load_yaml(os.path.join(args.assets_root, INDEX_REL, "annotations/modern-exteriors-win.yaml"))
++    ann = {}
+     by_key = {u.key: u for u in units}
+     expect = []
+     for s in (ann.get("sets") or {}).values():

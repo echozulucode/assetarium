@@ -1,5 +1,7 @@
-# Default rule pack (implementation-plan §5.1-§5.2). Generic grouping; publisher packs extend it.
+# Default rule pack (implementation-plan §5.1-§5.2, §19.4.2). Generic grouping; publisher packs extend it.
 # Schema frozen (`$rules: 1`). Built-in format folders (fbx, fbx (unity), gltf, obj) need no entry.
+# `classification:` is S4's stop.yaml + common.yaml (spikes/s4-rules/rules/), keys under the frozen schema,
+# plus the §12/§14 #17 additions (hazard, glyph). Read rules/README.md before changing it.
 $rules: 1
 publisher: default
 grouping:
@@ -8,4 +10,177 @@ grouping:
   companions: []
   standalone_overrides: []
   family: { strip_suffix_tokens: [], colour_folders: [] }
-classification: {}
+classification:
+  version: "default@1"
+  # Stop list: tokens dropped everywhere (carry no meaning for classification).
+  stop:
+    - assets
+    - asset
+    - kaykit
+    - kenney
+    - me
+    - singles
+    - single_sprites
+    - fbx
+    - obj
+    - gltf
+    - glb
+    - png
+    - svg
+    - dae
+    - stl
+    - blend
+    - format
+    - formats
+    - unity
+    - default
+    - double
+    - preview
+    - previews
+    - pack
+    - bits
+    - kit
+  # Tokens matching any of these regexes are dropped as well (version tokens, sizes).
+  stop_regex:
+    - '^v\d+$'
+  # Variant words: ignored for category evidence and removed from the family key.
+  variant_words:
+    - small
+    - medium
+    - large
+    - big
+    - huge
+    - tiny
+    - tall
+    - short
+    - long
+    - wide
+    - narrow
+    - thin
+    - thick
+    - low
+    - high
+    - half
+    - full
+    - single
+    - triple
+    - left
+    - right
+    - top
+    - bottom
+    - front
+    - rear
+    - back
+    - side
+    - center
+    - middle
+    - end
+    - inner
+    - outer
+    - innercorner
+    - outercorner
+    - corner
+    - straight
+    - curve
+    - bend
+    - round
+    - square
+    - rectangle
+    - flat
+    - open
+    - closed
+    - broken
+    - damaged
+    - dirty
+    - decorated
+    - empty
+    - detail
+    - detailed
+    - variation
+    - alt
+    - ne
+    - nw
+    - se
+    - sw
+    - with
+    - without
+    - and
+    - the
+    - mid
+    - base
+    - bare
+    - extra
+    - hq
+    - lq
+    - none
+    - copy
+    - new
+    - old
+    - dark
+    - light_variant
+  # 12 colour words + colorN (facet "colour"). gray is folded into grey.
+  colours: [red, orange, yellow, green, blue, purple, pink, brown, black, white, grey, beige]
+  colour_aliases: {gray: grey}
+
+  # Shared whole-token dictionary (tier 2). A token appears under exactly one
+  # category. Ambiguous tokens (axe, hammer, staff, shield, bomb, bar, cart, ...)
+  # are deliberately absent: they get a category only from a folder or pack role.
+  # Matching is exact whole-token after the stop list; no prefix or stem matching.
+  dictionary:
+    visual:
+      character: [character, characters, knight, mage, rogue, barbarian, druid, ranger, engineer, wizard, witch, vampire, werewolf, ninja, adventurer, person, player, soldier, merchant, villager, peasant, hero, mannequin, zombie, survivor, protagonist, worker]
+      creature: [orc, goblin, skeleton, slime, monster, dragon, bat, spider, ghost, animal, fish, duck, horse, cat, dog, pig, cow, sheep, chicken, alien, rat, snake, bird, frog, bear, wolf, deer, rabbit, fox, penguin, monkey, elephant, giraffe, lion, tiger, panda, hippo, parrot, crab, turtle, crocodile, beaver, mouse_animal]
+      weapon: [sword, dagger, spear, crossbow, bow, arrow, arrows, gun, rifle, pistol, blaster, mace, whip, scimitar, katana, halberd, shotgun, minigun, bullet, bullets, ammo]
+      equipment: [helmet, armor, armour, boots, cape, hat, backpack, cloak, gloves, accessory, outfit, glasses, hair, beard, pants, jacket, snapback, belt, mask, crown, robe, hood, vest]
+      tool: [wrench, screwdriver, shovel, pickaxe, pliers, crowbar, broom, rake, lockpick, tool, tools, saw_tool, fishingrod, spanner, scissors, ruler, tape]
+      container: [barrel, barrels, crate, crates, chest, box, boxes, bucket, basket, jar, bag, sack, pot, container, containers, vase, bin, trashcan, pallet, cask, keg, urn, cauldron, suitcase, canister, tank_container]
+      food: [apple, bread, cheese, pizza, burger, cake, donut, donuts, icecream, candy, lollipop, chocolate, egg, fruit, banana, lettuce, tomato, strawberry, pepperoni, ingredient, ingredients, sausage, meat, steak, soup, stew, cookie, pie, sandwich, carrot, onion, cupcake, bacon, fries, hotdog, taco, sushi, pretzel, gingerbread, cherry, lemon, orange_fruit, grapes, pear, peach, watermelon, pineapple, popcorn, muffin, pancake, waffle, cocoa, honey, noodles, rice, salad, sundae, cone_icecream, milk, bottle_drink, wine, beer, coffee_cup]
+      furniture: [picnic, table, chair, bed, sofa, couch, armchair, stool, bench, desk, shelf, shelves, bookcase, cabinet, wardrobe, rug, fridge, stove, sink, bathtub, toilet, dresser, nightstand, counter, kitchencounter, kitchentable, kitchencabinet, kitchen, television, tv, pictureframe, ottoman, cushion, pillow, mirror, curtain, curtains, fireplace, oven, microwave, dishwasher, bathroom, loungechair, lounge, bunk, drawer, drawers, tablecloth, bookshelf, sideboard, bar_counter]
+      vehicle: [catapult, ballista, trebuchet, car, cars, truck, bus, taxi, sedan, hatchback, stationwagon, van, tractor, train, locomotive, boat, ship, ships, plane, helicopter, bike, motorcycle, ambulance, watercraft, kart, spacetruck, trailer, spaceship, ufo, submarine, sailboat, rocket, tank_vehicle, scooter, jeep, police, firetruck, excavator, bulldozer, crane_vehicle, tram, airplane, yacht, canoe, raft]
+      light: [lamp, lantern, torch, candle, streetlight, chandelier, lightbulb, spotlight, floodlight, lamppost, candelabra]
+      sign-decor: [sign, signage, signpost, banner, flag, poster, billboard, painting, statue, wreath, ornament, plaque, trophy, tapestry, bunting, garland, stocking, snowman, present, presents, gift]
+      building: [building, buildings, house, castle, tower, barn, windmill, watermill, lumbermill, church, shop, shack, cabin, hut, villa, fortress, mansion, skyscraper, factory, warehouse, lighthouse, temple, shrine, barracks, blacksmith, archeryrange, tavern, stable, workshop, home, hq_building, market, bakery, tent, igloo, cottage, bungalow, hangar, silo, mill, outpost, watchtower, townhall, monastery, inn]
+      building-part: [wall, walls, roof, door, doorway, window, stairs, stair, steps, pillar, column, arch, balcony, chimney, foundation, scaffold, ceiling, corridor, floor, floors, roofmodule, basemodule, bracing, awning, shutters, doorframe, windowframe, staircase, ladder, ramp, beam, rafter, gable, dormer, porch]
+      terrain: [rock, rocks, hill, hills, cliff, mountain, mountains, ground, terrain, dirt, soil, sand, mud, lava, boulder, boulders, coast, cave, island, crater, volcano, snow, ice, dune, slope]
+      vegetation: [seaweed, kelp, coral, tree, trees, bush, bushes, grass, plant, plants, flower, flowers, leaf, leaves, shrub, palm, pine, cactus, fern, trunk, stump, mushroom, crop, crops, wheat, hedge, foliage, vine, weed, bamboo, sapling, lily, reed, moss, clover, bramble]
+      water: [water, river, rivers, lake, pond, waterfall, ocean, sea, waves, puddle, fountain, geyser]
+      road-path: [road, roads, street, path, sidewalk, asphalt, pavement, crossing, crosswalk, railroad, rail, rails, junction, intersection, lane, highway, trail, cobblestone, track, tracks]
+      fence-barrier: [fence, fences, barrier, barriers, railing, gate, barricade, bars_jail, picket, guardrail, bollard, cone, cones, roadblock]
+      game-piece: [token, tokens, pawn, dice, chess, domino, card, cards, playercard, chip, chips, die, meeple, d4, d6, d8, d10, d12, d20, rook, bishop, knight_piece, checker, tile_piece, spinner, playerstand, tabletop]
+      effect: [explosion, smoke, spark, sparks, splash, particle, particles, muzzle, flash, shockwave, puff, burst, magic, splat, sparkle, fire, flame, flames, bubble, bubbles, lightning, dust, debris, trail_effect, smoke_puff]
+      cursor: [cursor, pointer, crosshair, crossair]
+      background: [background, backgrounds, sky, cloud, clouds, parallax, landscape, wallpaper, skybox, horizon, sunset, skyline]
+      prop: [anvil, book, books, scroll, potion, key, coin, coins, gem, gems, diamond_gem, nugget, money, swiper, lever, conveyor, turret, cannon, signboard, mailbox, hydrant, dumpster, pipe, pipes, fan, hay, log, logs, planks, plank, bone, bones, skull, coffin, grave, gravestone, tombstone, cobweb, bell, rope, chain, chains, hook, wheel, axle, gear, gears, cog, battery, antenna, satellite, radar, robot_prop, pumpkin, target, dummy, anchor, compass, telescope, globe, map_prop, parachute, balloon, kite, ball, basketball, football, soccer, trophy_prop, lock, padlock, switch_prop, button_prop, panel_prop, generator, lab, flask, bomb_prop, horseshoe, wreck, scarecrow, windturbine, solar, cable, cables, wire, wires, ladder_prop, scaffolding]
+      hazard: [spike, spikes, trap, traps, saw, sawblade, spikeblock]
+      glyph: [glyph, glyphs, letter, letters, digit, digits, alphabet]
+    audio:
+      sfx-impact: [impact, hit, punch, thud, smash, crash, slam, collide, explosion, bang, crunch, thump, slap, knock, kick]
+      sfx-interface: [click, select, toggle, confirmation, error, maximize, minimize, tick, menu, notification, tap, beep, bong, pluck, drop_ui, scratch_ui, switch, back, close_ui, open_ui, tick_ui, glitch, question, pause, resume, confirm, cancel, hover]
+      sfx-footstep: [footstep, footsteps, step_sfx, walk, walking, run_sfx, stomp]
+      sfx-weapon: [laser, phaser, gun, shoot, shot, blaster, zap, reload, sword, slash, bow, arrow, cannon, gunshot, thruster, ricochet, bullet, rifle, shotgun, unsheath, draw_sword, drawknife, knife]
+      voice: [voice, voiceover, vocal, speech, speak, talk]
+      music: [music, jingle, jingles, song, loop, loops, melody, soundtrack, ambient, saxophone, pizzicato, polka, piano, guitar, drums, strings, orchestra, fanfare]
+  # --- general rules (classify_rules.py Rules.category) ----------------------
+  # Head-noun: a trailing "props" decides regardless of theme nouns before it.
+  head_last: {props: prop, prop: prop}
+  # Head-noun: a leading face/body part or vehicle-base word decides ("eyePine" is an eye).
+  head_first: {eye: character, eyes: character, eyebrow: character, eyebrows: character, mouth: character, facial: character, nose: character, ear: character, ears: character, face: character, mobile: vehicle}
+  # Multi-word phrases matched before single tokens (consume both tokens).
+  phrases:
+    light tower: light
+    hot dog: food
+    ice cream: food
+    bus stop: sign-decor
+    gas station: building
+    police station: building
+    fire station: building
+    train station: building
+    fire hydrant: prop
+    street light: light
+    traffic light: light
+    sea weed: vegetation
+  # Ground context (tile kind, ground/terrain folder or base pack): these are terrain.
+  ground_tokens: [grass, dirt, sand, snow, mud, ice]
+  # Per-kind overlays: "light" is a lamp only for 3D models (2D "light" is a shade).
+  by_kind:
+    model: {light: light, lights: light}

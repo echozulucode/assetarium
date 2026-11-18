@@ -1,0 +1,70 @@
+{
+ "coverage": {
+  "units_classifiable": 3490,
+  "kind_only_units": 421,
+  "families": 327,
+  "T0.9": {
+   "classified": 2265,
+   "classified_pct": 64.9,
+   "residual": 1225,
+   "residual_pct": 35.1,
+   "residual_families": 138,
+   "residual_families_pct": 42.2,
+   "tier3_sheets_of_24_families": 6
+  },
+  "T0.7": {
+   "classified": 2492,
+   "classified_pct": 71.4,
+   "residual": 998,
+   "residual_pct": 28.6,
+   "residual_families": 110,
+   "residual_families_pct": 33.64,
+   "tier3_sheets_of_24_families": 5
+  },
+  "facet_coverage_pct": {
+   "perspective": 89.2,
+   "style": 100.0,
+   "theme": 89.2,
+   "tile_size": 89.2,
+   "variant": 89.2
+  },
+  "units_with_any_content_facet_pct": 100.0
+ },
+ "info": {
+  "paths_total": 22999,
+  "excluded": {
+   "txt": 4,
+   "ini": 20,
+   "zip": 3,
+   "pdf": 1,
+   "png": 1
+  },
+  "gif_previews": 909,
+  "gif_distinct_names": 305,
+  "singles_paths": 20838,
+  "sheets": 421,
+  "sheet_tiles_upper_bound_16px_sets": 355328,
+  "region_classification": "not attempted (Phase 5 slicer)",
+  "annotation_oracle": {
+   "annotated": 0,
+   "matched_unit": 0,
+   "classified_0.9": 0,
+   "classified_0.7": 0,
+   "agree_0.7": 0,
+   "disagree_0.7": [],
+   "residual_0.7": 0
+  },
+  "curated_groups_oracle": "not run (curated groups are sheet-region/tile-coordinate level; see report)",
+  "kind_only_by_kind": {
+   "sheet": 421
+  }
+ },
+ "rule_usage": {
+  "none": 425,
+  "dict": 2062,
+  "conflict": 573,
+  "headfirst": 24,
+  "headlast": 179,
+  "role": 227
+ }
+}

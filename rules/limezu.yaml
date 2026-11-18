@@ -1,6 +1,6 @@
-# LimeZu rule pack (implementation-plan §5.2, §19.4.10). Grouping keys only for now (LimeZu ships
-# singles and sheets as plain PNG files, so the generic grouping applies); the classification
-# section (S4 limezu.yaml content, mapped to the frozen schema) is WP-52's.
+# LimeZu rule pack (implementation-plan §5.2, §19.4.10). LimeZu ships singles and sheets as plain PNG
+# files, so the generic grouping applies. The classification section is S4's limezu.yaml under the frozen
+# schema (rules/README.md says what was mapped and what was dropped).
 $rules: 1
 publisher: limezu
 grouping:
@@ -9,4 +9,43 @@ grouping:
   companions: []
   standalone_overrides: []
   family: { strip_suffix_tokens: [], colour_folders: [] }
-classification: {}
+classification:
+  version: "limezu@1"
+  # Grammar: ME_Singles_<Theme>_<NN>x<NN>_<Name>_<N>. The theme words are in the file name (S4 stripped the
+  # theme before tokenising; the engine sees the whole stem). Every word of the theme
+  # names is a stop token: they would otherwise label every unit of a theme (fences, building, "police
+  # station") and push the item's own first word out of first position (head_first needs it: "Mobile_House").
+  # "props" and "station" are not stopped: a trailing "Props" is the head_last rule, and "Gas_Station" a phrase.
+  stop: [terrains, fences, generic, modular, garage, sales, swimming, pool, police, hotel, hospital, shopping, center, markets, school, garden, camping, villas, worksite, vehicles, city, building]
+  tile_sizes: [16, 32, 48]
+  excluded_exts: [ini, txt, zip, pdf]
+  excluded_names: [palette, desktop]
+  # Theme -> category role (0.7, provisional) for the theme-sorter folders of the three sizes. S4's
+  # `themes` map had no schema key; its role half is expressed as folder_roles on the sorter folders
+  # (exact lower-case folder names), its theme half as pack_theme.
+  folder_roles:
+    2_city_terrains_singles_16x16: terrain
+    2_city_terrains_singles_32x32: terrain
+    2_city_terrains_singles_48x48: terrain
+    3_city_props_singles_16x16: prop
+    3_city_props_singles_32x32: prop
+    3_city_props_singles_48x48: prop
+    5_floor_modular_building_singles_16x16: building-part
+    5_floor_modular_building_singles_32x32: building-part
+    5_floor_modular_building_singles_48x48: building-part
+    4_generic_building_singles_16x16: building
+    4_generic_building_singles_32x32: building
+    4_generic_building_singles_48x48: building
+    7_villas_singles_16x16: building
+    7_villas_singles_32x32: building
+    7_villas_singles_48x48: building
+    10_vehicles_singles_16x16: vehicle
+    10_vehicles_singles_32x32: vehicle
+    10_vehicles_singles_48x48: vehicle
+  pack_theme:
+    '^Modern_Exteriors': modern-city
+  # Theme-specific overrides of S4 (grass -> terrain in the terrain, camping and garden themes) cannot be
+  # keyed by theme; applied to the whole pack. `curb` is a road edge.
+  dictionary_overrides:
+    # buoy, stretcher, sunbed, graffiti: promoted from S4's residual-token list (WP-52), 69 units.
+    '^Modern_Exteriors': {grass: terrain, curb: road-path, buoy: prop, stretcher: prop, sunbed: furniture, graffiti: sign-decor}

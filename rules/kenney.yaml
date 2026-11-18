@@ -1,7 +1,6 @@
-# Kenney rule pack (implementation-plan §5.2, §19.4.10). Grouping keys only for now; the
-# classification section (S4 kenney.yaml content, mapped to the frozen schema) is WP-52's.
-# Kenney's format folders are named "GLB format", "FBX format", ...: without `format_dir_ids`
-# they would give the format ids `glbformat`, `fbxformat`, ...
+# Kenney rule pack (implementation-plan §5.2, §19.4.10). Grouping: format folders "GLB format", ... would
+# otherwise give the format ids `glbformat`, ...; `format_dir_ids` maps them. The classification section is
+# S4's kenney.yaml under the frozen schema (rules/README.md says what was mapped and what was dropped).
 $rules: 1
 publisher: kenney
 grouping:
@@ -11,4 +10,112 @@ grouping:
   companions: []
   standalone_overrides: []
   family: { strip_suffix_tokens: [], colour_folders: [] }
-classification: {}
+classification:
+  version: "kenney@1"
+  # Grammar: kebab-case ("tower-square"), snake_NNN ("tile_0042", "impactMetal_001"), camelCase in older
+  # 2D packs ("treePineTallLarge"). Regex keys match the sub-pack folder name; maps are sorted by key when
+  # merged (BTreeMap), so first-match-wins depends on key order: keys below are non-overlapping or agree.
+  excluded_names: [license, preview, sample, instructions, overview, readme, patreon, 'visit kenney', 'visit kenney bluesky', 'assets']
+  excluded_exts: [url, html, htm, txt, pdf, json, md]
+  colour_folders: [black, blue, green, grey, white, red, yellow, silver, gold, bronze, brown, purple, pink, orange, beige, tan]
+  # S4's style_folders (basic, outline, monochrome, ...) were folders collapsed out of unit keys, which is a
+  # grouping concern; only folder names that are a taxonomy `style` value are kept here.
+  style_folders:
+    '(?i)^pixel$': pixel
+  # Folder names whose role gives a kind (0.7). Lower-case folder name -> kind.
+  kind_folder_roles:
+    spritesheet: sheet
+    spritesheets: sheet
+    tilesheet: sheet
+    tilemap: sheet
+    tiles: tile
+    tile: tile
+    textures: texture
+    hud: ui
+  # Sub-pack name regex -> kind (0.7). S4's group_kind (2D assets: sprite, UI assets: ui, Icons: icon,
+  # Archive: sprite, Early access: model) has no key in the frozen schema (a group is not a sub-pack
+  # folder): the UI and icon packs it covered are listed by name here, and "an image no other role
+  # refines is a sprite" is left to the engine (see rules/README.md, open question 1).
+  pack_kind:
+    'Icons|Input Prompts|Game Icons|Board Game Icons|Board Game Info': icon
+    'UI Pack|UI Adventure|UI Pixel|Fantasy UI Borders|Cursor|Mobile Controls': ui
+    'Textures': texture
+    'Letter Tiles|Hexagon Base|Pixel Platformer Blocks': tile
+  # Whole-token kind dictionary (0.9), image files only: token -> kind.
+  kind_tokens:
+    spritesheet: sheet
+    tilesheet: sheet
+    tilemap: sheet
+    sheet: sheet
+    atlas: sheet
+    tileset: sheet
+    tile: tile
+    tiles: tile
+    texture: texture
+    textures: texture
+    colormap: texture
+    icon: icon
+    icons: icon
+  # Sub-pack name regex -> category (0.7, provisional until audited).
+  pack_roles:
+    'Weapon': weapon
+    'Food Kit|Donuts': food
+    'Car Kit|Toy Car|Racing Kit|Racing Pack|Watercraft|Mini Car|Pixel Vehicle|Tank Pack|Topdown Tanks|Isometric Tiles Vehicles|Train Kit|Tappy Plane': vehicle
+    'Furniture Kit': furniture
+    'Animated Characters|Blocky Characters|Mini Characters|Character Pack|Platformer Characters|Toon Characters|Roguelike Characters|Shape Characters|Cube Pets': character
+    'Animal Pack|Fish Pack|Monster Builder': creature
+    'Foliage|Nature Kit': vegetation
+    'Road|City Kit - Roads': road-path
+    'Medieval Weapons': weapon
+    'Cursor': cursor
+    'Input Prompts': input-prompt
+    'Game Icons|Board Game Icons|Board Game Info': item-icon
+    'Mobile Controls': ui-control
+    'UI Pack|UI Adventure|UI Pixel|Fantasy UI Borders': ui-panel
+    'Hexagon Buildings|Building Kit|Modular Buildings|Isometric Modular Buildings|Isometric Vector Buildings|Isometric Tiles Buildings|Platformer Assets Buildings|Fantasy Town Kit|Castle Kit|City Kit - (Commercial|Industrial|Suburban)|Retro Urban Kit|Retro Fantasy Kit': building
+    'Explosion|Particle|Smoke Particles|Splat': effect
+    'Background Elements': background
+    'Playing Cards|Boardgame|Letter Tiles|Sokoban': game-piece
+    'Impact Sounds': sfx-impact
+    'Interface Sounds|UI Audio': sfx-interface
+    'Music Jingles|Music Loops': music
+    'Voiceover|Synth Voice': voice
+  folder_roles:
+    characters: character
+    enemies: creature
+    players: character
+    player: character
+    zombie: character
+    robot: character
+    items: prop
+    backgrounds: background
+    environment: terrain
+    ground: terrain
+    keyboard & mouse: input-prompt
+    'nintendo switch': input-prompt
+    'playstation series': input-prompt
+    'xbox series': input-prompt
+  dictionary_overrides:
+    'Tank Pack|Topdown Tanks': {barrel: weapon}
+  # Sorted-key first match: the Dungeon packs (Tiny, Mini, Modular) are `dungeon` here; S4 listed them as
+  # `medieval` first. Platformer packs named Pirate/Nautical give `fantasy`. Facets only, not measured.
+  pack_theme:
+    'Medieval|Castle|Fantasy Town|Retro Fantasy': medieval
+    'Dungeon|Graveyard|Scribble Dungeons': dungeon
+    'Space|Sci-fi|Alien|Planet|Blaster': sci-fi
+    'Holiday|Christmas': holiday
+    'Nature|Foliage|Cartography|Animal': nature
+    'Platformer': platformer
+    'Prototype': prototype
+    'Boardgame|Playing Cards|Board Game': board-game
+    'City|Urban|Suburban|Road|Racing': modern-city
+    'Pirate|Nautical': fantasy
+  # Pack/folder forces (0.7): the role wins over name tokens.
+  pack_force:
+    'Brick Kit': game-piece
+    'Light Masks': effect
+    'Letter Tiles': game-piece
+  # S4's `folder_force: {hud: item-icon}` is dropped: it beat the name tokens (HUD `crosshair_outline_small`
+  # became item-icon, S4 holdout); `kind_folder_roles: hud: ui` stays.
+  ground_folders: [ground, terrain, grass, tiles]
+  ground_packs: 'Bases|Base Pack|Hexagon Base|Tiles Base'
