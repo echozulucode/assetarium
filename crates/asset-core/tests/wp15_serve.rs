@@ -177,6 +177,13 @@ fn mime_allow_list() {
         ("a.png", "image/png"),
         ("a.jpg", "image/jpeg"),
         ("a.JPEG", "image/jpeg"),
+        ("a.webp", "image/webp"),
+        ("a.wav", "audio/wav"),
+        ("a.ogg", "audio/ogg"),
+        ("a.mp3", "audio/mpeg"),
+        ("a.ttf", "font/ttf"),
+        ("a.xml", "text/plain; charset=utf-8"),
+        ("a.json", "text/plain; charset=utf-8"),
     ] {
         std::fs::write(f.pack_dir.join(name), b"x").unwrap();
         let r = call(&f, "GET", &format!("/p1/{name}"));

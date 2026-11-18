@@ -343,6 +343,21 @@ fn mime_for_ext(ext: &str) -> Option<&'static str> {
         "obj" | "mtl" => "text/plain; charset=utf-8",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
+        // Contract v5.1 (§19.14): viewers for 2D, audio and fonts. Text formats are served as
+        // plain text only (never as markup or script); svg, html and js stay refused.
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "tga" => "image/x-tga",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "mp3" => "audio/mpeg",
+        "flac" => "audio/flac",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "fnt" | "xml" | "json" | "atlas" => "text/plain; charset=utf-8",
         _ => return None,
     })
 }

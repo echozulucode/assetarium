@@ -143,7 +143,7 @@ pub struct FacetValue {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FacetGroup {
-    /// `pack` | `kind` | `category` | `format` | `tag` | `rigged` | `animated` | `tileSize` |
+    /// `pack` | `kind` | `category` | `format` | `tag` | `rigged` | `animated` | `tile_size` |
     /// `license` | `status` | taxonomy facet names
     pub name: String,
     pub values: Vec<FacetValue>,

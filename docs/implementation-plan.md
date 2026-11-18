@@ -1492,3 +1492,13 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 19.5 | Facet group names on the wire are the core's (`tile_size`); the UI maps them for display only |
 | 19.5.10 | The 250k scroll bar (≥ 55 fps) applies to the mock; the "search → first cards ≤ 150 ms p95" and "renderer ≤ 600 MB" bars apply to the bridge/Tauri path, where search runs in Rust (mock measured p95 266 ms and 669 MB because the mock searches in JS and draws SVG data-URI thumbnails). Measured again in QA-6 against the bridge |
 | — | `*.tsbuildinfo` is not tracked |
+
+### 19.14 Contract v5.1 (lead, 2026-11-18): Phase 4 review, WP-51/WP-61 rulings
+
+| § | Change | Source |
+|---|---|---|
+| 8, 19.5 | The `pack` protocol MIME allow-list adds webp, gif, bmp, tga, wav, ogg, mp3, flac, ttf, otf, woff, woff2, and serves fnt/xml/json/atlas as `text/plain; charset=utf-8`; svg, html and js stay 415 | WP-61 decision 1 (audio and font viewers, W8) |
+| 19.4 | Effective labels: one facet value per name (the winning source); accepted LLM labels beat rules; un-accepted LLM labels compete with rules on confidence, rules win ties; `Label.conf` = min(kind, category); kind-only units get conf 0 and rule `kind-only:<kind>`; Tier-0 kinds 1.0, the unrefined-image default `sprite` 0.7; `Label.tags` are the matched dictionary tokens; a malformed or newer tag file fails that pack's index load. Category `provisional` is carried on tag rows only (no DDL change in v5) | WP-51 |
+| 19.4 | Public additions accepted: `tagfile::{TAGS_FORMAT, Dropped, drop_out_of_taxonomy}`, `KitMember.{tile, note}`, `Engine::tokens()` | WP-51 |
+| 19.4.10 | Rule-pack engine conventions: regex-keyed maps match first in sorted key order; `folder_roles`, `mixed_folders`, `ground_folders` are exact lower-case names; rules emit no `rigged`/`animated`/`style`/`perspective` facets | WP-52, WP-51 |
+| 19.5 | `thumbVersion` = hash of render key and thumbnail bytes; placeholders with a temporary problem are never cacheable; long jobs (`analyze`, `warm`) cancel between 2 s chunks; `compatible_clips` scans rig signatures while `find_related` mode `rig` is unavailable | WP-61 |
