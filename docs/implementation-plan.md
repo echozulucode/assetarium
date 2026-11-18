@@ -1561,3 +1561,13 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 19.5.9 | The bridge refuses `Sec-Fetch-Site: cross-site` and `/api/*` without the allowed Origin; `start_job` is a write command; the UI reaches the bridge on the page's own loopback host name. Curl calls to `/api` need `-H "Origin: http://localhost:1420"` |
 | 19.5 | three.js loaders fetch only from the pack base, `blob:` and `data:`; TGA and BMFont `.fnt` have no viewer (thumbnail only) and an asset without a viewer format gets viewer kind `none` |
 | 19.6 | The installer stops only `assetarium-cli` processes under `$INSTDIR`; the PATH script compares entries after expanding environment variables |
+
+### 19.20 WP-66 changes (QA-6 fixes, lead, 2026-11-18)
+
+| § | Change |
+|---|---|
+| 19.5 | The app's folder listing uses asset-core's limit (200 assets per folder, truncated beyond); a failed listing shows a retryable error row |
+| 19.5.9 | The bridge writes each HTTP response in one write (a split head and body stalled every call about 40 ms behind Nagle and delayed ACK) |
+| 19.5 | Search renders once per query (first window fetched before the swap); facet counts follow the first paint and are cached per generation, query and filters; the detail view loads after the frame, related lists after the selection rests 150 ms; a closed detail panel loads nothing; `list_taxonomy` only when editing tags |
+| 19.5 | Names, paths, tags and labels render at most 256 characters (ellipsis) with tooltips of at most 1 KB; long unbroken names wrap |
+| 19.5.10 | Measured through the release bridge at 250k synthetic assets on 2 vCPUs with software rendering: search to first cards p50 90–123 ms, p95 133–176 ms over 10 runs (bar 150 ms; Eric re-measures natively, W10); scroll 58.5–59.2 fps |

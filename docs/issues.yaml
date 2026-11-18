@@ -357,3 +357,15 @@ issues:
     attempts: []
     resolution: "Rule-pack tuning and small CLI fixes after Eric has used the prototype"
     lesson: ""
+
+  - id: 27
+    date: 2026-11-18
+    title: "`list_folders` and `list_taxonomy` are slow on a 250k-asset pack"
+    status: open
+    description: |
+      WP-66: at 250k assets in one pack the server takes 0.75-0.95 s for a folder expand and 0.25-0.4 s for
+      `list_taxonomy`. Both are off the search path now (folders on expand and cached; taxonomy only while
+      editing tags), so the prototype is not affected at real collection sizes.
+    attempts: []
+    resolution: "Optimise in asset-core (per-generation folder index) if Eric's catalog shows the delay"
+    lesson: ""
