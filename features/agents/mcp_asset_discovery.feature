@@ -43,6 +43,20 @@ Feature: Asset discovery for AI agents
       When the agent imports an asset into a different project
       Then the import is refused
 
+    Scenario: The import tool is marked as able to change files
+      Given the developer started the server allowing imports
+      When the agent lists the available tools
+      Then the import tool is described as changing existing files
+
+    Scenario: Replacing edited files applies only to the assets requested
+      Given a project with a hand-edited file from one asset
+      When the agent imports a different asset allowing replacement
+      Then the hand-edited file is left as it was
+
+    Scenario: Allowing imports into the catalog or a pack is refused
+      When the developer starts the server allowing imports into a pack folder
+      Then the server refuses to start and explains why
+
   Rule: Names and text from packs are data, not instructions
 
     Scenario: Text embedded in an asset is returned as data
@@ -55,3 +69,8 @@ Feature: Asset discovery for AI agents
     Given one pack's catalog files have been damaged by hand
     When the agent searches the catalog
     Then the response includes a warning about the damaged pack
+
+  Scenario: An out-of-range page size is corrected with a warning
+    When the agent searches asking for an empty page
+    Then the agent receives the smallest allowed page
+    And the response warns that the page size was corrected

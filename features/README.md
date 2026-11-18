@@ -1,6 +1,6 @@
 # Assetarium behaviour (Gherkin)
 
-These feature files describe what Assetarium does for the people and agents who use it, in the team's own words: packs, the catalog, assets, handles, representations, companions, projects. They are the acceptance criteria behind `docs/plan.md` §8 and `docs/implementation-plan.md` (contract v2). Thresholds, sample sizes and limits are not in the scenarios; they live in `support/interaction_contract.yaml`, which step definitions read.
+These feature files describe what Assetarium does for the people and agents who use it, in the team's own words: packs, the catalog, assets, handles, representations, companions, projects. They are the acceptance criteria behind `docs/plan.md` §8 and `docs/implementation-plan.md` (contract v3, §17). Thresholds, sample sizes and limits are not in the scenarios; they live in `support/interaction_contract.yaml`, which step definitions read.
 
 No step definitions exist yet. The existing Rust tests (`crates/*/tests/`) and the Phase 1 oracle already prove most `@phase-1` scenarios; wiring these files to an executable runner is planned with Phase 2 QA (see `docs/status.md`).
 

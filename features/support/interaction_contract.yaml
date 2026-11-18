@@ -1,5 +1,5 @@
 # Values the feature files refer to by name. Step definitions read them; scenarios never repeat them.
-# Source of truth for each value: docs/implementation-plan.md (contract v2) section in the comment.
+# Source of truth for each value: docs/implementation-plan.md (contract v3, §17) section in the comment.
 assetarium_interaction_contract: 1
 locate:
   sampled_files_verified: 64            # §8 pack locate
@@ -21,3 +21,10 @@ kaykit_oracle:                          # §5.6 (Phase 1 acceptance on real data
   model_assets: 4778
   references: 18219
   unresolved_references: 0
+projects:                               # §11, §17 (contract v3)
+  files_per_import_call: 200            # §10 import_assets
+  companions_returned_per_format: 200   # §17
+  project_lock_wait_s: 10               # §17
+  long_path_warning_chars: 200          # §14 #10
+  mcp_catalog_loading_wait_s: 30        # §17
+  control_file_names: [".gitignore", ".gitattributes", ".gitmodules", ".gdignore", "project.godot", ".git", ".godot", "*.import"]

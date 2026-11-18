@@ -63,3 +63,59 @@ Feature: Project import and sync
     Scenario: Sync writes only inside the project's asset folders
       When the developer imports an asset with a destination outside the project
       Then the import is refused
+
+    Scenario: Unchanged files of a removed asset are deleted
+      Given the developer removed an asset from the project's asset list
+      And that asset's files are unchanged since they were copied
+      When the developer syncs the project
+      Then the asset's files are removed from the project
+
+    Scenario: An import never deletes files
+      Given the developer removed an asset from the project's asset list by hand
+      When the developer imports a different asset
+      Then the removed asset's files are still on disk
+
+    Scenario: One edited file does not stop the others being restored
+      Given a fresh clone where one asset file was edited by hand
+      When the developer syncs the project
+      Then every other locked file is restored
+      And sync reports the edited file and how to replace it
+
+    Scenario: A failed sync takes back only what it wrote
+      Given a sync that fails partway through copying
+      When the failure is reported
+      Then the files that sync created are removed
+      And the files that were already there are untouched
+      And the report lists what was written and what was taken back
+
+    Scenario: Two writers at once do not corrupt the project
+      Given an import is already changing the project
+      When a second import starts in the same project
+      Then the second import waits its turn or is refused
+      And the project's asset list and lock stay consistent
+
+  Rule: Asset files never become visible to git
+
+    Scenario Outline: Files left on disk stay excluded after the asset list changes
+      Given an imported asset's files are on disk
+      When the developer <change> and syncs the project
+      Then every asset file still on disk is excluded from the repository
+      And the repository shows no asset file as untracked
+
+      Examples:
+        | change                                   |
+        | removes the asset from the asset list    |
+        | moves the asset to another destination   |
+        | renames the vendor folder                |
+        | removes the last asset from the project  |
+
+    Scenario: Pack files that would change git or Godot behaviour are not copied
+      Given a pack that contains files named like git or Godot control files
+      When the developer imports an asset from that pack
+      Then those control files are skipped with a reason
+      And the asset's other files are copied
+
+    Scenario: Very long destination paths are flagged
+      Given an asset whose destination path is longer than Windows handles comfortably
+      When the developer imports the asset
+      Then the import succeeds with a warning about the long path
