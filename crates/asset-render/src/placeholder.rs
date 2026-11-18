@@ -23,8 +23,8 @@ pub fn placeholder(media: &str, badge: &str, size: u32) -> Raster {
 
     // Pictogram in the upper ~60 % of the tile.
     let cx = si / 2;
-    let cy = si * 9 / 20;
-    let u = (si / 8).max(2); // pictogram unit
+    let cy = si * 2 / 5;
+    let u = (si / 9).max(2); // pictogram unit
     match media {
         "model" => {
             // Isometric cube: a hexagon split into a light top and two darker sides.
@@ -79,7 +79,7 @@ pub fn placeholder(media: &str, badge: &str, size: u32) -> Raster {
             let bw = (u / 2).max(1);
             let total = bars.len() as i32 * bw * 2;
             for (i, v) in bars.iter().enumerate() {
-                let hh = v * u / 2 + 1;
+                let hh = v * u / 3 + 1;
                 r.fill_rect(cx - total / 2 + i as i32 * bw * 2, cy - hh, bw, hh * 2, ink);
             }
         }

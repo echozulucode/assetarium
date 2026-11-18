@@ -113,7 +113,7 @@ pub fn compose(cells: &[SheetCell], opts: &SheetOptions) -> Result<SheetImage, S
 
 fn checker(x: u32, y: u32, cell: u32) -> [u8; 4] {
     let sq = (cell / 16).max(4);
-    if ((x / sq) + (y / sq)) % 2 == 0 {
+    if ((x / sq) + (y / sq)).is_multiple_of(2) {
         [204, 204, 204, 255]
     } else {
         [236, 236, 236, 255]
@@ -126,9 +126,9 @@ fn build(cells: &[SheetCell], opts: &SheetOptions, cell: u32, cols: u32) -> (Ras
     let mut sheet = Raster::new(cols * cell, rows * cell);
     let pad = (cell / 32).max(2);
     let inner = cell.saturating_sub(2 * pad).max(1);
-    for (i, c) in cells.iter().enumerate() {
+    for i in 0..(cols * rows) as usize {
         let (cx, cy) = ((i as u32 % cols) * cell, (i as u32 / cols) * cell);
-        // background
+        // background (also the unused cells of the last row, so the sheet reads as a grid)
         match opts.background {
             Background::Transparent => {}
             bg => {
@@ -145,6 +145,7 @@ fn build(cells: &[SheetCell], opts: &SheetOptions, cell: u32, cols: u32) -> (Ras
                 }
             }
         }
+        let Some(c) = cells.get(i) else { continue };
         // image
         let thumb = match &c.image {
             Ok(r) if r.width > 0 && r.height > 0 => fit_into(r, inner),

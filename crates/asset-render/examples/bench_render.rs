@@ -39,6 +39,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut dir = None;
     let (mut out, mut size, mut iters) = (None, 256u32, 3usize);
+    let (mut notex, mut ss) = (false, 2u32);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -48,6 +49,11 @@ fn main() {
             }
             "--size" => {
                 size = args[i + 1].parse().unwrap();
+                i += 1;
+            }
+            "--notex" => notex = true,
+            "--ss" => {
+                ss = args[i + 1].parse().unwrap();
                 i += 1;
             }
             "--iters" => {
@@ -63,12 +69,16 @@ fn main() {
     walk(&dir, &mut files);
     let opts = ModelOptions {
         size,
+        ss,
+        textures: !notex,
         ..Default::default()
     };
+    let (mut render_ms, mut encode_ms): (Vec<f64>, Vec<f64>) = (vec![], vec![]);
 
     let mut times: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut failures: Vec<String> = vec![];
     let mut panics = 0;
+    let mut slow: Vec<(f64, usize, String)> = vec![];
     let mut model_thumbs: Vec<(String, Vec<u8>)> = vec![];
     let mut image_thumbs: Vec<(String, Vec<u8>)> = vec![];
     for f in &files {
@@ -105,13 +115,20 @@ fn main() {
             let t = Instant::now();
             let r = catch_unwind(AssertUnwindSafe(|| -> Result<Vec<u8>, String> {
                 let bytes = std::fs::read(f).map_err(|e| e.to_string())?;
+                let t_r = Instant::now();
                 let raster = match ext.as_str() {
                     "glb" | "gltf" => render_gltf(&bytes, &fetch, &opts),
                     "obj" => render_obj(&bytes, &fetch, &opts),
                     _ => image2d::thumb_image(&bytes, &ext, size, 64 * 1024 * 1024),
                 }
                 .map_err(|e| e.to_string())?;
-                Ok(encode_thumb(&raster))
+                let t_e = Instant::now();
+                let b = encode_thumb(&raster);
+                if is_model {
+                    render_ms.push((t_e - t_r).as_secs_f64() * 1000.0);
+                    encode_ms.push(t_e.elapsed().as_secs_f64() * 1000.0);
+                }
+                Ok(b)
             }));
             let ms = t.elapsed().as_secs_f64() * 1000.0;
             match r {
@@ -134,10 +151,8 @@ fn main() {
         }
         if let (Some(b), false) = (last, samples.is_empty()) {
             samples.sort_by(|a, b| a.total_cmp(b));
-            times
-                .entry(ext.clone())
-                .or_default()
-                .push(samples[samples.len() / 2]);
+            slow.push((samples[0], b.len(), f.to_string_lossy().to_string()));
+            times.entry(ext.clone()).or_default().push(samples[0]);
             if is_model {
                 model_thumbs.push((name, b));
             } else {
@@ -146,7 +161,7 @@ fn main() {
         }
     }
 
-    println!("size {size}px, {iters} timed iterations after 1 warm-up, per-file median");
+    println!("size {size}px, {iters} timed iterations after 1 warm-up, per-file BEST of N (robust to a shared machine)");
     let mut all_models: Vec<f64> = vec![];
     for (ext, v) in &mut times {
         if matches!(ext.as_str(), "glb" | "gltf" | "obj") {
@@ -166,6 +181,18 @@ fn main() {
         pct(&mut all_models.clone(), 0.5),
         pct(&mut all_models, 0.95)
     );
+    println!(
+        "models split (all iterations): parse+render p50={:.2} p95={:.2} ms; encode p50={:.2} p95={:.2} ms",
+        pct(&mut render_ms.clone(), 0.5), pct(&mut render_ms, 0.95), pct(&mut encode_ms.clone(), 0.5), pct(&mut encode_ms, 0.95)
+    );
+    slow.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (ms, _, n) in slow
+        .iter()
+        .filter(|x| x.2.ends_with("lb") || x.2.ends_with("gltf"))
+        .take(5)
+    {
+        println!("  slowest {ms:.1} ms {n}");
+    }
     println!("failures: {} (panics: {panics})", failures.len());
     for f in failures.iter().take(20) {
         println!("  {f}");

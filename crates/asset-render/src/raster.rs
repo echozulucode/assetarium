@@ -2,7 +2,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::RenderError;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Raster {
@@ -194,7 +194,7 @@ pub(crate) struct Img {
 pub(crate) struct Scene {
     pub prims: Vec<Prim>,
     pub mats: Vec<Mat>,
-    pub imgs: Vec<Option<Img>>,
+    pub imgs: Vec<Option<Arc<Img>>>,
     pub tris: usize,
 }
 
@@ -377,6 +377,31 @@ fn sample_tex(img: &Img, t: &TexRef, u: f32, v: f32, lut: &Luts) -> [f32; 4] {
     let (x0, y0) = ((fx - 0.5).floor(), (fy - 0.5).floor());
     let (ax, ay) = (fx - 0.5 - x0, fy - 0.5 - y0);
     let (x0, y0) = (x0 as i64, y0 as i64);
+    if x0 >= 0 && y0 >= 0 && x0 + 1 < w && y0 + 1 < h {
+        // Interior: no wrapping, direct indexing (the common case, ~3x faster).
+        let o00 = (y0 as usize * img.w + x0 as usize) * 4;
+        let o10 = o00 + img.w * 4;
+        let px = &img.rgba;
+        let (wa, wb, wc, wd) = (
+            (1.0 - ax) * (1.0 - ay),
+            ax * (1.0 - ay),
+            (1.0 - ax) * ay,
+            ax * ay,
+        );
+        let mut o = [0.0f32; 4];
+        for k in 0..3 {
+            o[k] = lut.to_lin[px[o00 + k] as usize] * wa
+                + lut.to_lin[px[o00 + 4 + k] as usize] * wb
+                + lut.to_lin[px[o10 + k] as usize] * wc
+                + lut.to_lin[px[o10 + 4 + k] as usize] * wd;
+        }
+        o[3] = (px[o00 + 3] as f32 * wa
+            + px[o00 + 7] as f32 * wb
+            + px[o10 + 3] as f32 * wc
+            + px[o10 + 7] as f32 * wd)
+            * (1.0 / 255.0);
+        return o;
+    }
     let (a, b, c, d) = (
         fetch(x0, y0),
         fetch(x0 + 1, y0),
@@ -587,7 +612,16 @@ fn raster_tri(
         None
     };
     let tex = if textures { m.tex.as_ref() } else { None };
-    let tex_img = tex.and_then(|t| sc.imgs.get(t.img).and_then(|i| i.as_ref()));
+    // Texture transform: sin/cos once per triangle; identity transforms are dropped.
+    let tt = tex.and_then(|t| t.tt).and_then(|(off, rot, sc2, _)| {
+        if off == [0.0; 2] && rot == 0.0 && sc2 == [1.0; 2] {
+            None
+        } else {
+            let (sn, cs) = rot.sin_cos();
+            Some((off, sn, cs, sc2))
+        }
+    });
+    let tex_img = tex.and_then(|t| sc.imgs.get(t.img).and_then(|i| i.as_deref()));
     for y in miny..maxy {
         let py = y as f32 + 0.5;
         for x in minx..maxx {
@@ -603,7 +637,8 @@ fn raster_tri(
             if iw <= fb.depth[di] {
                 continue;
             }
-            let (q0, q1, q2) = (w0 * a.iw / iw, w1 * b.iw / iw, w2 * c.iw / iw);
+            let inv_iw = 1.0 / iw;
+            let (q0, q1, q2) = (w0 * a.iw * inv_iw, w1 * b.iw * inv_iw, w2 * c.iw * inv_iw);
             let mut base = m.base;
             if let Some(cols) = &p.col {
                 for k in 0..4 {
@@ -615,14 +650,11 @@ fn raster_tri(
                 if let Some(uvs) = p.uv[set].as_ref().or(p.uv[0].as_ref()) {
                     let u = q0 * uvs[i0][0] + q1 * uvs[i1][0] + q2 * uvs[i2][0];
                     let v = q0 * uvs[i0][1] + q1 * uvs[i1][1] + q2 * uvs[i2][1];
-                    let (u, v) = match t.tt {
-                        Some((off, rot, sc2, _)) => {
-                            let (s, c) = rot.sin_cos();
-                            (
-                                off[0] + c * sc2[0] * u + s * sc2[1] * v,
-                                off[1] - s * sc2[0] * u + c * sc2[1] * v,
-                            )
-                        }
+                    let (u, v) = match tt {
+                        Some((off, sn, cs, sc2)) => (
+                            off[0] + cs * sc2[0] * u + sn * sc2[1] * v,
+                            off[1] - sn * sc2[0] * u + cs * sc2[1] * v,
+                        ),
                         None => (u, v),
                     };
                     let tx = sample_tex(img, t, u, v, lut);

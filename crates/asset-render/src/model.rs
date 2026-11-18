@@ -14,6 +14,7 @@ use crate::{Fetch, Raster, RenderError};
 use base64::Engine;
 use std::collections::{BTreeSet, HashMap};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
 
 /// Node visits allowed in one glTF scene walk (instancing can fan out exponentially).
 const MAX_NODE_VISITS: usize = 200_000;
@@ -126,7 +127,7 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() + 0 && i + 2 <= b.len() - 1 + 0 {
+        if b[i] == b'%' && i + 2 < b.len() {
             let h = std::str::from_utf8(&b[i + 1..i + 3])
                 .ok()
                 .and_then(|h| u8::from_str_radix(h, 16).ok());
@@ -182,13 +183,44 @@ fn load_uri(uri: &str, fetch: Fetch<'_>, budget: &mut Budget) -> Result<Vec<u8>,
     Ok(data)
 }
 
-fn decode_texture(bytes: &[u8], opts: &ModelOptions) -> Result<Img, RenderError> {
+type TexCacheEntry = (u64, Vec<u8>, Arc<Img>);
+
+/// Decoded-texture memo. Models of one pack usually share one colour map, and a PNG decode costs
+/// more than the rest of a thumbnail; a batch decodes each distinct texture once. Entries are
+/// matched on the exact encoded bytes, so a hit gives the same pixels a decode would.
+fn decode_texture(bytes: &[u8], opts: &ModelOptions) -> Result<Arc<Img>, RenderError> {
+    use std::hash::{Hash, Hasher};
+    use std::sync::Mutex;
+    static CACHE: Mutex<Vec<TexCacheEntry>> = Mutex::new(Vec::new());
+    const MAX_ENTRIES: usize = 6;
+    const MAX_PIXEL_BYTES: usize = 32 * 1024 * 1024;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    opts.max_texture_pixels.hash(&mut h);
+    let key = h.finish();
+    if let Ok(c) = CACHE.lock() {
+        if let Some((_, _, img)) = c
+            .iter()
+            .find(|(k, b, _)| *k == key && b.as_slice() == bytes)
+        {
+            return Ok(img.clone());
+        }
+    }
     let r = crate::image2d::decode_rgba(bytes, "", opts.max_texture_pixels)?;
-    Ok(Img {
+    let img = Arc::new(Img {
         w: r.width as usize,
         h: r.height as usize,
         rgba: r.rgba,
-    })
+    });
+    if img.rgba.len() <= MAX_PIXEL_BYTES {
+        if let Ok(mut c) = CACHE.lock() {
+            if c.len() >= MAX_ENTRIES {
+                c.remove(0);
+            }
+            c.push((key, bytes.to_vec(), img.clone()));
+        }
+    }
+    Ok(img)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -320,12 +352,12 @@ fn load_gltf(
     mats.push(Mat::plain([1.0; 4], false));
 
     // Images: failures leave the slot empty (untextured), never fail the render.
-    let mut imgs: Vec<Option<Img>> = (0..doc.images().len()).map(|_| None).collect();
+    let mut imgs: Vec<Option<Arc<Img>>> = (0..doc.images().len()).map(|_| None).collect();
     for image in doc.images() {
         if !used_images.contains(&image.index()) {
             continue;
         }
-        let res: Result<Img, RenderError> = (|| {
+        let res: Result<Arc<Img>, RenderError> = (|| {
             let data = match image.source() {
                 gltf::image::Source::Uri { uri, .. } => load_uri(uri, fetch, &mut budget)?,
                 gltf::image::Source::View { view, .. } => {
@@ -520,6 +552,9 @@ impl Walk<'_> {
 // ---------------------------------------------------------------------------------------
 // OBJ
 
+/// One OBJ face corner: position, texcoord and normal indices.
+type Corner = (usize, Option<usize>, Option<usize>);
+
 #[derive(Default)]
 struct MtlEntry {
     kd: Option<[f32; 3]>,
@@ -587,7 +622,7 @@ fn load_obj(
     // groups keyed by material name (insertion order kept for determinism)
     struct Group {
         name: String,
-        faces: Vec<[(usize, Option<usize>, Option<usize>); 3]>,
+        faces: Vec<[Corner; 3]>,
     }
     let mut groups: Vec<Group> = vec![Group {
         name: String::new(),

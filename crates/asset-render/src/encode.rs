@@ -12,6 +12,8 @@ pub enum ThumbFormat {
 
 pub const THUMB_FORMAT: ThumbFormat = ThumbFormat::Webp;
 pub const WEBP_QUALITY: f32 = 80.0;
+/// libwebp effort 0..6 (speed/size trade-off).
+pub const WEBP_METHOD: i32 = 2;
 
 impl ThumbFormat {
     pub fn ext(self) -> &'static str {
@@ -55,9 +57,19 @@ fn encode_webp(r: &Raster) -> Vec<u8> {
             p[2] = 0;
         }
     }
-    webp::Encoder::from_rgba(&rgba, r.width, r.height)
-        .encode(WEBP_QUALITY)
-        .to_vec()
+    let enc = webp::Encoder::from_rgba(&rgba, r.width, r.height);
+    // Method 2 (libwebp default is 4): about half the encode time for a visually equal thumbnail.
+    match webp::WebPConfig::new() {
+        Ok(mut cfg) => {
+            cfg.quality = WEBP_QUALITY;
+            cfg.method = WEBP_METHOD;
+            match enc.encode_advanced(&cfg) {
+                Ok(m) => m.to_vec(),
+                Err(_) => enc.encode(WEBP_QUALITY).to_vec(),
+            }
+        }
+        Err(_) => enc.encode(WEBP_QUALITY).to_vec(),
+    }
 }
 
 /// PNG, fast compression (S2). Ancillary chunks: none.
