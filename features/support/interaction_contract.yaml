@@ -28,3 +28,15 @@ projects:                               # §11, §17 (contract v3)
   long_path_warning_chars: 200          # §14 #10
   mcp_catalog_loading_wait_s: 30        # §17
   control_file_names: [".gitignore", ".gitattributes", ".gitmodules", ".gdignore", "project.godot", ".git", ".godot", "*.import"]
+previews:                               # §19.3 (contract v5)
+  thumbnail_sizes_px: [64, 128, 256, 512]
+  contact_sheet_max_cells: 48
+  warm_sheet_max_s: 2
+  thumb_decode_limit_mpx: 32
+classification:                         # §19.4
+  confidence_threshold: 0.7
+  audit_min_judged: 50
+app:                                    # §19.5.10, §19.13
+  scroll_fps_min: 55
+  search_first_cards_p95_ms: 150
+  renderer_memory_mb_max: 600

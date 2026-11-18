@@ -1,4 +1,4 @@
-@phase-2 @wip
+@phase-2
 Feature: Asset discovery for AI agents
   As an AI coding agent working in a game project
   I want to search, inspect and resolve assets through the MCP server

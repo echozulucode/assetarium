@@ -1,4 +1,4 @@
-@phase-2 @wip
+@phase-2
 Feature: Project import and sync
   As a developer building a Godot game in a git repository
   I want to declare the assets my project uses and have them copied in reproducibly

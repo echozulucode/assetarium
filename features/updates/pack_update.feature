@@ -1,4 +1,4 @@
-@phase-3 @wip
+@phase-3
 Feature: Pack update
   As a developer who downloads a newer release of a pack
   I want to review what changed before the catalog accepts it
