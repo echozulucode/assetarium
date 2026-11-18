@@ -426,6 +426,7 @@ fn file_refs_and_animation_kind_come_from_the_cache_not_from_asset_files() {
         animations: Some(3),
         skins: Some(0),
         error: None,
+        class: None,
     };
     schema::put_refs(&cache, &gltf_hash, &res).unwrap();
     drop(cache);

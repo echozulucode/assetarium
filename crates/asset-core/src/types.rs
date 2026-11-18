@@ -118,8 +118,9 @@ string_newtype!(/// `^[a-z0-9][a-z0-9-]{1,47}$`, assigned by the user at `pack a
 string_newtype!(/// `^[a-z0-9][a-z0-9-]{0,63}$` or `_root`; minted at first import (§5.4).
     SubpackId, "sub-pack id", keep, |s| s == "_root" || lc_ident(s, &['-'], 63));
 string_newtype!(/// Lowercased; `^[0-9a-z][0-9a-z.+_-]{0,31}$`; never parsed as semver; not a Windows device name
-    /// (`con`, `com1`, `con.1`, ...).
-    ReleaseVersion, "release version", |s| s.to_ascii_lowercase(), |s| lc_ident(s, &['.', '+', '_', '-'], 31) && !is_device_name(s));
+    /// (`con`, `com1`, `con.1`, ...); never ends with `.` (Windows drops it, so `1.` and `1` would
+    /// share a folder and a file name).
+    ReleaseVersion, "release version", |s| s.to_ascii_lowercase(), |s| lc_ident(s, &['.', '+', '_', '-'], 31) && !is_device_name(s) && !s.ends_with('.'));
 string_newtype!(/// `ast_` + 8 lowercase Crockford base32 characters.
     AssetId, "asset id", keep, |s| s.strip_prefix("ast_").is_some_and(|r| r.len() == 8 && r.bytes().all(crate::id::is_crockford)));
 string_newtype!(/// `<pack>/<alias>/<name>`.

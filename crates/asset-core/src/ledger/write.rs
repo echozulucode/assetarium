@@ -280,6 +280,38 @@ pub fn pending_manifests(
     Ok(out)
 }
 
+/// [`pending_manifests`] for a pack with a ledger, skipping a file whose header cannot be read: a
+/// torn write names no release and claims no seq (WP-33 M3).
+pub fn pending_manifests_lenient(
+    pack_dir: &Path,
+    header: &LedgerHeader,
+) -> Result<Vec<(ReleaseVersion, u64, PathBuf)>, CoreError> {
+    let dir = pack_dir.join("releases");
+    let rd = match fs::read_dir(&dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut out = Vec::new();
+    for entry in rd {
+        let path = entry?.path();
+        let is_manifest = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".manifest.ndjson") && !n.starts_with('.'));
+        if !is_manifest {
+            continue;
+        }
+        if let Ok(h) = manifest_header(&path) {
+            if h.seq > u64::from(header.seq) {
+                out.push((h.version, h.seq, path));
+            }
+        }
+    }
+    out.sort_by(|a, b| (a.1, a.0.as_str()).cmp(&(b.1, b.0.as_str())));
+    Ok(out)
+}
+
 /// Apply one release: guard pre-checks, write the manifest (overwriting a pending one with the
 /// staged bytes), then write the ledger. The ledger rename is the commit point.
 ///
@@ -327,17 +359,39 @@ pub fn commit_release(
                     None => GuardError::LedgerMissing(next.header.pack.clone()).into(),
                 });
             }
+            // The file already there decides, by its own header seq (WP-33 M3): a manifest at or
+            // below the committed seq is committed, whatever the new one says.
             match fs::read(&mpath) {
                 Ok(existing) => {
-                    if existing != manifest_bytes && mh.seq <= u64::from(p.ledger.header.seq) {
-                        return Err(CoreError::invalid(format!(
-                            "manifest {} is committed and immutable",
-                            mpath.display()
-                        )));
+                    if existing != manifest_bytes {
+                        let first = existing.split(|b| *b == b'\n').next().unwrap_or(&[]);
+                        let committed = match serde_json::from_slice::<ManifestHeader>(first) {
+                            Ok(h) => h.seq <= u64::from(p.ledger.header.seq),
+                            // A torn copy from a crash is pending; only the file of the committed
+                            // release itself is never replaced.
+                            Err(_) => p.ledger.header.release == mh.version,
+                        };
+                        if committed {
+                            return Err(CoreError::invalid(format!(
+                                "manifest {} is committed and immutable",
+                                mpath.display()
+                            )));
+                        }
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
+            }
+            // A pending manifest of another release would read as committed once this one is
+            // (its seq is not above the new ledger's).
+            for (v, s, path) in pending_manifests_lenient(pack_dir, &p.ledger.header)? {
+                if v != mh.version && s <= u64::from(next.header.seq) {
+                    return Err(CoreError::invalid(format!(
+                        "pending manifest {} (release {v}, seq {s}) would read as committed after \
+                         this release; remove it first",
+                        path.display()
+                    )));
+                }
             }
         }
     }

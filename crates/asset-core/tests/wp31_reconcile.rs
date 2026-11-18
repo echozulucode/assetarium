@@ -598,6 +598,36 @@ fn revival_by_key_then_by_hash() {
     assert!(out3.minted.is_empty());
 }
 
+/// WP-33 L2: revival goes through lookups by (sub-pack, key) and by digest; the choice among
+/// several candidates is still the lowest ID, and a key match beats a hash match.
+#[test]
+fn revival_lookup_keeps_lowest_id_and_key_first() {
+    let v1 = files(&[
+        ("S/a.png", "X"),
+        ("S/b.png", "X"), // same bytes as a.png
+        ("S/c.png", "C"),
+        ("S/keep.png", "K"),
+    ]);
+    let (r1, s1) = first(&v1);
+    let a = by_key(&s1.ledger, "s", "a.png").id.clone();
+    let b = by_key(&s1.ledger, "s", "b.png").id.clone();
+    let c = by_key(&s1.ledger, "s", "c.png").id.clone();
+    let (r2, out2) = update(&r1, &s1, "2", 2, &files(&[("S/keep.png", "K")]));
+    assert_eq!(out2.counts.tombstoned, 3);
+    let s2 = snapshot(out2.ledger.clone());
+    // `d.png` matches a and b by hash only: the lower ID wins. `c.png` has c's key (new bytes).
+    let v3 = files(&[("S/d.png", "X"), ("S/c.png", "C2"), ("S/keep.png", "K")]);
+    let (_, out3) = update(&r2, &s2, "3", 3, &v3);
+    let lower = a.clone().min(b.clone());
+    let higher = a.max(b);
+    assert_eq!(change(&out3, &lower).status, AssetStatus::Revived);
+    assert_eq!(line(&out3.ledger, &lower).key, "d.png");
+    assert_eq!(line(&out3.ledger, &higher).status, LedgerStatus::Tombstoned);
+    assert_eq!(change(&out3, &c).status, AssetStatus::Revived);
+    assert_eq!(line(&out3.ledger, &c).key, "c.png");
+    assert_eq!(out3.counts.revived, 2);
+}
+
 #[test]
 fn handle_changes_only_with_stem_or_alias() {
     let v1 = files(&[("S/Dir/x.png", "X"), ("S/a.png", "A"), ("S/k.png", "K")]);

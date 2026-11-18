@@ -153,6 +153,50 @@ impl IgnoreSet {
     }
 }
 
+/// A file's identity on its volume where std exposes it (the inode on Unix; `None` elsewhere, as
+/// the NTFS file index is not stable in std). Part of the hash-cache key (WP-33 M1): an extracted
+/// archive that keeps size and mtime still gets new IDs.
+pub fn file_id(md: &Metadata) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(md.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = md;
+        None
+    }
+}
+
+/// A stat is "racily clean" when its mtime is zero (unknown) or not at least this long before the
+/// moment the hash was recorded: a write in the same clock tick would leave size and mtime equal.
+pub const RACY_WINDOW_NS: i64 = 2_000_000_000;
+
+/// True when a hash recorded at `recorded_ns` for a file with `mtime_ns` must not be reused
+/// (`recorded_ns` 0 = unknown).
+pub fn racily_clean(mtime_ns: i64, recorded_ns: i64) -> bool {
+    mtime_ns == 0 || recorded_ns == 0 || mtime_ns >= recorded_ns.saturating_sub(RACY_WINDOW_NS)
+}
+
+/// Now, ns since the epoch.
+pub fn now_ns() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+}
+
+/// Same as [`file_id`] for a path (stat, links not followed).
+pub fn file_id_of(abs: &Path) -> Option<u64> {
+    fs::symlink_metadata(abs).ok().and_then(|m| file_id(&m))
+}
+
+/// Size, mtime and file ID from one stat.
+pub fn stat_of(md: &Metadata) -> (u64, i64, Option<u64>) {
+    (md.len(), mtime_ns(md), file_id(md))
+}
+
 fn mtime_ns(md: &Metadata) -> i64 {
     md.modified()
         .ok()
@@ -274,6 +318,18 @@ fn hash_file(
     sha: bool,
     buf: &mut [u8],
 ) -> io::Result<(BlobHash, Option<Sha256Hash>, u64)> {
+    hash_file_keep(path, sha, buf, false).map(|(b, s, n, _)| (b, s, n))
+}
+
+/// [`hash_file`] that also keeps the first `extract_prefix_len()` bytes when `keep`.
+fn hash_file_keep(
+    path: &Path,
+    sha: bool,
+    buf: &mut [u8],
+    keep: bool,
+) -> io::Result<(BlobHash, Option<Sha256Hash>, u64, Vec<u8>)> {
+    let cap = crate::refs::extract_prefix_len();
+    let mut prefix: Vec<u8> = Vec::new();
     let mut f = File::open(path)?;
     let mut b3 = blake3::Hasher::new();
     let mut s256 = sha.then(Sha256::new);
@@ -289,12 +345,17 @@ fn hash_file(
         if let Some(h) = s256.as_mut() {
             h.update(&buf[..n]);
         }
+        if keep && prefix.len() < cap {
+            let take = (cap - prefix.len()).min(n);
+            prefix.extend_from_slice(&buf[..take]);
+        }
         total += n as u64;
     }
     Ok((
         BlobHash::from_hasher(b3),
         s256.map(|h| Sha256Hash(h.finalize().into())),
         total,
+        prefix,
     ))
 }
 
@@ -450,6 +511,8 @@ pub struct HashedPath {
     pub mtime_ns: i64,
     pub blake3: BlobHash,
     pub sha256: Option<Sha256Hash>,
+    /// File ID from the stat taken before the read, where available.
+    pub file_id: Option<u64>,
     /// `Some` only when `extract_refs` and the extension is `.gltf`, `.glb`, `.obj` or `.mtl`.
     pub refs: Option<crate::refs::RefsResult>,
 }
@@ -465,14 +528,15 @@ pub fn hash_path(
 ) -> io::Result<HashedPath> {
     let before = fs::metadata(abs)?;
     let mut buf = vec![0u8; READ_BUF];
-    let (blake3, sha, size) = hash_file(abs, sha256, &mut buf)?;
-    let refs = match rel.ext_lower() {
-        Some(ext) if extract_refs && crate::refs::is_ref_bearing_ext(&ext) => {
-            let bytes = crate::refs::read_for_extract(abs, rel)?;
-            Some(crate::refs::extract(rel, &bytes))
-        }
-        _ => None,
-    };
+    // One read feeds the hashers and, for a reference-bearing file, a bounded copy of its first
+    // bytes: the references are parsed from the very bytes the hashes cover (WP-33 H1).
+    let keep = extract_refs
+        && rel
+            .ext_lower()
+            .is_some_and(|e| crate::refs::is_ref_bearing_ext(&e));
+    let (blake3, sha, size, prefix) = hash_file_keep(abs, sha256, &mut buf, keep)?;
+    let refs = keep
+        .then(|| crate::refs::extract(rel, crate::refs::extract_bytes_from_prefix(rel, &prefix)));
     let after = fs::metadata(abs)?;
     if before.len() != after.len() || mtime_ns(&before) != mtime_ns(&after) || size != after.len() {
         return Err(io::Error::other("file changed while it was being read"));
@@ -482,6 +546,7 @@ pub fn hash_path(
         mtime_ns: mtime_ns(&before),
         blake3,
         sha256: sha,
+        file_id: file_id(&before),
         refs,
     })
 }

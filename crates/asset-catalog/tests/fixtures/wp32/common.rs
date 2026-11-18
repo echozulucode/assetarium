@@ -310,6 +310,29 @@ impl Env {
         next.header.seq = u32::try_from(seq).unwrap();
         next.header.prev = Some(snap.hash);
         next.header.created = CLOCK.to_owned();
+        // The staged ledger must describe the staged manifest (WP-33 M2): carry each file's new
+        // hash, as reconcile does, before the test's own mutation.
+        for e in next.entries.iter_mut() {
+            let fix = |p: &str, h: &mut asset_core::types::ContentHash| {
+                if let Some(m) = p.parse().ok().and_then(|r| manifest.get(&r)) {
+                    match (*h, m.blake3, m.sha256) {
+                        (asset_core::types::ContentHash::B3(_), Some(b), _) => {
+                            *h = asset_core::types::ContentHash::B3(b)
+                        }
+                        (asset_core::types::ContentHash::Sha256(_), _, Some(s)) => {
+                            *h = asset_core::types::ContentHash::Sha256(s)
+                        }
+                        _ => {}
+                    }
+                }
+            };
+            for f in e.reps.values_mut() {
+                fix(&f.p.clone(), &mut f.h);
+            }
+            for c in e.companions.values_mut().flatten() {
+                fix(&c.p.clone(), &mut c.h);
+            }
+        }
         mutate(&mut next);
         next.recount();
 

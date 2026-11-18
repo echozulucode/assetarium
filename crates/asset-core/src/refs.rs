@@ -80,9 +80,18 @@ pub struct RefsResult {
     pub animations: Option<u32>,
     pub skins: Option<u32>,
     pub error: Option<RefsError>,
+    /// The extension class [`extract`] dispatched on (`gltf`, `glb`, `obj`, `mtl`). The same bytes
+    /// parse differently under another class, so a cached result is only valid for a file of this
+    /// class (WP-33 L3, see [`RefsResult::is_for`]). `None` in rows written before this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
 }
 
 impl RefsResult {
+    /// True when this result was extracted under the class of `source`'s extension.
+    pub fn is_for(&self, source: &RelPath) -> bool {
+        self.class.is_some() && self.class.as_deref() == class_of(source)
+    }
     pub fn failed(e: RefsError) -> Self {
         Self {
             error: Some(e),
@@ -98,12 +107,25 @@ pub fn is_ref_bearing_ext(ext: &str) -> bool {
 
 /// Extract references from the bytes of `source` (kind chosen by its extension).
 pub fn extract(source: &RelPath, bytes: &[u8]) -> RefsResult {
-    match source.ext_lower().as_deref() {
+    let mut r = match source.ext_lower().as_deref() {
         Some("gltf") => gltf(bytes, false),
         Some("glb") => gltf(bytes, true),
         Some("obj") => obj(bytes),
         Some("mtl") => mtl(bytes),
         _ => RefsResult::failed(RefsError::Unsupported),
+    };
+    r.class = class_of(source).map(str::to_owned);
+    r
+}
+
+/// The extraction class of a path: its lowercase extension when [`extract`] has a parser for it.
+pub fn class_of(source: &RelPath) -> Option<&'static str> {
+    match source.ext_lower().as_deref() {
+        Some("gltf") => Some("gltf"),
+        Some("glb") => Some("glb"),
+        Some("obj") => Some("obj"),
+        Some("mtl") => Some("mtl"),
+        _ => None,
     }
 }
 
@@ -141,6 +163,29 @@ pub fn read_for_extract(path: &Path, source: &RelPath) -> io::Result<Vec<u8>> {
         .take(MAX_BYTES as u64 + 1)
         .read_to_end(&mut buf)?;
     Ok(buf)
+}
+
+/// What [`read_for_extract`] would return, computed from the first bytes of a file that were read
+/// for another purpose (hashing): `prefix` must hold at least the first
+/// [`extract_prefix_len`] bytes of the file, or the whole file when it is shorter. Lets a caller
+/// hash and parse the same bytes in one read.
+pub fn extract_bytes_from_prefix<'a>(source: &RelPath, prefix: &'a [u8]) -> &'a [u8] {
+    if source.ext_lower().as_deref() == Some("glb") {
+        if prefix.len() < 20 || &prefix[0..4] != b"glTF" || &prefix[16..20] != b"JSON" {
+            return &prefix[..prefix.len().min(20)];
+        }
+        let len = u32::from_le_bytes([prefix[12], prefix[13], prefix[14], prefix[15]]) as usize;
+        if len > MAX_BYTES {
+            return &prefix[..20];
+        }
+        return &prefix[..prefix.len().min(20 + len)];
+    }
+    &prefix[..prefix.len().min(MAX_BYTES + 1)]
+}
+
+/// How many leading bytes of a file [`extract_bytes_from_prefix`] may need.
+pub const fn extract_prefix_len() -> usize {
+    MAX_BYTES + 21
 }
 
 // ---------------------------------------------------------------- glTF
