@@ -258,6 +258,10 @@ async fn flags_are_parsed_and_the_server_still_lists_the_read_tools() {
         .map(|t| t.name.to_string())
         .collect();
     assert!(READ_TOOLS.iter().all(|t| names.contains(*t)));
+    assert!(
+        names.contains("import_assets"),
+        "listed with --allow-import"
+    );
     // `tag_assets` is Phase 5: nothing is registered even with --allow-tagging.
     assert!(!names.contains("tag_assets"));
     c.cancel().await.unwrap();
