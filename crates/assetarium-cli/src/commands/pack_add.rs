@@ -73,9 +73,6 @@ pub struct Args {
 }
 
 pub fn run(global: &Global, args: Args) -> ExitCode {
-    // `main.rs` (lead-owned) still declares the Phase 3 placeholder; naming it here keeps
-    // `clippy -D warnings` green until the lead deletes it.
-    let _ = crate::not_yet;
     if let Some(listing) = args.from_manifest.clone() {
         return run_listed(global, args, listing);
     }

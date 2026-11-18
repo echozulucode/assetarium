@@ -110,6 +110,7 @@ enum PackCommand {
 }
 
 /// Placeholder for commands whose work package has not landed yet.
+#[allow(dead_code)] // unused between phases; stubs of the next phase's commands call it
 pub(crate) fn not_yet(global: &Global, name: &str, wp: &str) -> ExitCode {
     if !global.quiet {
         eprintln!("assetarium-cli {name}: not implemented yet ({wp})");
