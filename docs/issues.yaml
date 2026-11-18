@@ -201,3 +201,55 @@ issues:
     attempts: []
     resolution: "Phase 4 work package: decide between keeping referenced textures as assets (standalone_overrides) or accepting the tombstones with --accept-tombstones; the oracle should report sibling_capped_folders"
     lesson: ""
+
+  - id: 16
+    date: 2026-11-17
+    title: "Files sync left on disk dropped out of the managed .gitignore block (commercial binaries could be committed)"
+    status: resolved
+    description: |
+      FE-2 C1 and QA-2 D1. The block was rebuilt from the new lock only, so after removing a dest entry,
+      changing a dest, renaming vendor_dir or removing the last asset, files still on disk lost their ignore
+      line and `git add -A` would commit them. `sync --check` still passed. Also: files of removed dest
+      entries were never deleted (FE-2 H1) and a failed run left unrecorded files (FE-2 H2).
+    attempts:
+      - date: 2026-11-17
+        action: "QA-2 reproduced it on the VM with real KayKit assets (`import X --dest 'assets/ #lead'` then `--dest assets/other`)"
+        outcome: "old copy reported kept, git check-ignore NOT IGNORED"
+      - date: 2026-11-17
+        action: "WP-25: block always holds /<vendor_dir>/, /.assetarium/, the temp glob, new-lock dest files and every old file still on disk; deletion of unedited old-lock files whose src is in the pack; rollback on failure"
+        outcome: "tests c1_* with real git check-ignore for all four cases; QA-2b re-verification"
+    resolution: "WP-25 (merge a9c7989), contract v3 §17"
+    lesson: "A safety property that depends on derived state (an ignore list) must be computed from what is on disk, not only from the desired state."
+
+  - id: 17
+    date: 2026-11-17
+    title: "Godot 4 may extract embedded GLB textures beside a .glb placed by dest, outside the ignore block"
+    status: open
+    description: |
+      FE-2 M5. Untestable without Godot (not on the VM). If Godot's importer writes extracted textures next to
+      a .glb in a dest folder, those files are not in the managed block and could be committed.
+    attempts: []
+    resolution: "Eric on Windows: import a textured .glb with --dest, open the project in Godot 4, run `git status --porcelain`. If files appear, ignore the extraction pattern or default dest imports to gltf"
+    lesson: ""
+
+  - id: 18
+    date: 2026-11-17
+    title: "After `import --dest` moves an asset, the old unedited copy stays on disk (ignored)"
+    status: open
+    description: |
+      WP-25 ruling: import never deletes, and it rewrites the lock, so a later sync no longer knows the old
+      copy came from Assetarium. The file stays ignored (safe) but clutters the project.
+    attempts: []
+    resolution: "Candidate for Phase 3: record replaced dests in the lock (or a `sync --prune` that removes ignored, hash-matching files listed in the block) — decide with Eric"
+    lesson: ""
+
+  - id: 19
+    date: 2026-11-17
+    title: "No Windows test for NTFS 8.3 short names reaching .git (e.g. GIT~1)"
+    status: open
+    description: |
+      FE-2 M1. WP-25 rejects .git/.godot at every canonical component, tested with case variants on Linux.
+      The 8.3 case only exists on Windows and has no cfg(windows) test.
+    attempts: []
+    resolution: "Add a cfg(windows) test in the Windows pass (`dir /x` shows whether 8.3 names are on for the volume)"
+    lesson: ""

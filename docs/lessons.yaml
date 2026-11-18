@@ -146,3 +146,31 @@ lessons:
       Give every crate boundary a read API before a second crate needs the data; otherwise the second crate
       learns the schema and two crates must change together.
     applied: true
+
+  - id: 17
+    date: 2026-11-17
+    source: "issue-16"
+    category: security
+    lesson: |
+      Compute a safety list (here the .gitignore block) from what is on disk plus what is wanted, never from
+      the wanted state alone. Test it with the real tool that enforces it (git check-ignore), for every way the
+      wanted state can shrink.
+    applied: true
+
+  - id: 18
+    date: 2026-11-17
+    source: "phase-2"
+    category: testing
+    lesson: |
+      QA and the fresh-eyes review found the same Critical defect independently, from opposite directions
+      (break attempts on real data, and reading the code). Keep both gates; neither alone is enough.
+    applied: true
+
+  - id: 19
+    date: 2026-11-17
+    source: "phase-2"
+    category: process
+    lesson: |
+      Tool annotations are a contract with the agent: an MCP write tool that can overwrite or delete must say
+      destructive, and its scope must be limited to what the caller asked for.
+    applied: true

@@ -35,7 +35,11 @@ docs:
     type: reference
     status: active
     note: "Phase 1 evidence: oracle reports, QA-1 and QA-1b"
+  - file: docs/evidence/phase2/README.md
+    type: reference
+    status: active
+    note: "Phase 2 evidence: QA-2, FE-2 review and rulings, QA-2b"
   - file: features/README.md
     type: reference
     status: active
-    note: "Gherkin feature files: behaviour of the CLI and MCP server (Phase 1 delivered, Phase 2-3 planned)"
+    note: "Gherkin feature files: behaviour of the CLI and MCP server (Phase 1-2 delivered, Phase 3 planned)"
