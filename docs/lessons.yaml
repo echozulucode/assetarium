@@ -66,3 +66,64 @@ lessons:
       All 211 tests and QA-1 passed, yet the fresh-eyes review found a High (post-commit failure steering the
       user to delete IDs) and six Mediums. Keep the independent review at every phase end even when QA is green.
     applied: true
+
+  - id: 8
+    date: 2026-11-17
+    source: "issue-3"
+    category: security
+    lesson: |
+      "No asset bytes in the repo" must also cover temporary transfer copies. Name the transfer route in the
+      work package (straight from the asset folder to the build machine).
+    applied: true
+
+  - id: 9
+    date: 2026-11-17
+    source: "issue-5"
+    category: tooling
+    lesson: |
+      Never edit a toolchain pin to fit a sandbox; override the environment (RUSTUP_TOOLCHAIN) and keep the pin.
+    applied: true
+
+  - id: 10
+    date: 2026-11-17
+    source: "issue-6"
+    category: architecture
+    lesson: |
+      When a later work package has to re-derive a decision an earlier one already made (companion attribution),
+      fix the earlier output instead of duplicating the rule.
+    applied: true
+
+  - id: 11
+    date: 2026-11-17
+    source: "issue-4"
+    category: process
+    lesson: |
+      Scaffold-wide lint allows need a removal point and an owner; removing them at phase merge surfaced dead code.
+    applied: true
+
+  - id: 12
+    date: 2026-11-17
+    source: "issue-9"
+    category: architecture
+    lesson: |
+      A first ingest must be resumable from its own commit point; otherwise the only recovery is deleting catalog
+      files, which re-mints IDs.
+    applied: true
+
+  - id: 13
+    date: 2026-11-17
+    source: "issue-14"
+    category: architecture
+    lesson: |
+      Per-unit error isolation (a bad pack keeps its old rows) needs a visible signal on every read path, or the
+      failure becomes silent.
+    applied: true
+
+  - id: 14
+    date: 2026-11-17
+    source: "issue-8"
+    category: security
+    lesson: |
+      Type hand-editable fields with the validated newtype at the parse boundary instead of validating where they
+      are used.
+    applied: true

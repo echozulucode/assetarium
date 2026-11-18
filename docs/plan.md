@@ -1,7 +1,38 @@
 ---
 type: plan
+project: "Assetarium"
 status: active
-updated: 2026-11-17 (Phase 0 amendments)
+version: 3
+updated: 2026-11-17
+phases:
+  - id: 0
+    name: "Spikes"
+    status: complete
+  - id: 0b
+    name: "Contracts"
+    status: complete
+  - id: 1
+    name: "Core and CLI"
+    status: complete
+  - id: 2
+    name: "MCP and project import"
+    status: in_progress
+  - id: 3
+    name: "Pack update"
+    status: pending
+  - id: 4
+    name: "Analyzers and previews"
+    status: pending
+  - id: 5
+    name: "Classification"
+    status: pending
+  - id: 6
+    name: "Desktop app"
+    status: pending
+  - id: 7
+    name: "Release and operations"
+    status: pending
+current_phase: 2
 ---
 
 # Assetarium — High-Level Plan
@@ -260,8 +291,8 @@ CLI commands mirror the tools and add the operations agents should not improvise
 |---|---|---|
 | 0. Spikes | S1 identity replay, S2 headless 3D thumbnail, S3 three.js viewer in Tauri, S4 rule coverage, S5 scale | Done 2026-11-17; numbers and decisions in `docs/status.md`. Still owed on Windows: S3 Tauri selftest, S5 `walk` |
 | 0b. Contracts | Core types, manifest and ledger, SQLite schema, search API, CLI and MCP schemas, pack paths, taxonomy v1 | `docs/implementation-plan.md` contract v1 frozen 2026-11-17 after a fresh-eyes review (33 findings, all applied); Eric's approval pending |
-| 1. Core and CLI | Scan, hash, manifests, pack registry, logical grouping, ledger, SQLite, search; `scan`, `search`, `show`, `resolve`, `doctor` | Reproduces the OKF repo's 4,778 logical assets and 18,219 companion links on KayKit. `resolve` still works after the pack folder is moved to another drive |
-| 2. MCP and project import | Read tools, `resolve_asset_files`, `assets.toml`, `assets.lock`, `sync` | An agent in a Godot test project finds and imports ten assets; no absolute path and no asset binary is committed |
+| 1. Core and CLI | Scan, hash, manifests, pack registry, logical grouping, ledger, SQLite, search; `scan`, `search`, `show`, `resolve`, `doctor` | Reproduces the OKF repo's 4,778 logical assets and 18,219 companion links on KayKit. `resolve` still works after the pack folder is moved to another drive Done 2026-11-17: oracle match, moved-root pass, 238 tests (`docs/status.md`) |
+| 2. MCP and project import | Read tools, `resolve_asset_files`, `assets.toml`, `assets.lock`, `sync` | An agent in a Godot test project finds and imports ten assets; no absolute path and no asset binary is committed In progress from 2026-11-17 (WP-21, WP-22, WP-23) |
 | 3. Pack update | `pack update`, `pack diff`, carry-forward, tombstones, impact report | Replay v5 → v6.1 from manifests reproduces S1 exactly (implementation-plan §5.6: unchanged 25,102, moved 2,679, changed 6, new 423, removed 14; 0 old IDs on two paths) and only new or changed payloads are queued |
 | 4. Analyzers and previews | glTF, OBJ, PNG, sheet, audio and font metadata; thumbnails; contact sheets; `preview_assets` | 48-cell sheet in under 2 s warm; pathological dataset passes without a crash |
 | 5. Classification | Taxonomy, rule packs for KayKit, Kenney and LimeZu, `classify`, audit queue, kits migrated from `asset-index/curated` | Rule coverage and model residual measured per pack; audit accuracy recorded |
@@ -308,3 +339,20 @@ Phases 1 to 3 deliver your stated top priority without any UI work. Phase 6 can 
 | 7 | MCP search: logical assets or files by default? | Logical assets; `--files` in the CLI (lead's reading of the approval, 2026-11-17) |
 | 8 | SHA-256 alongside BLAKE3 in manifests? | Per pack, opt-in through `pack.yaml`; on for KayKit (lead's reading of the approval) |
 | 9 | Fresh-eyes review of the contracts before Eric's review? | Yes |
+| 10 | Contracts v1 and plan §9 wording | Approved by Eric 2026-11-17 |
+| 11 | Build route while Eric's Windows machine is unavailable | Cloud container clone, git worktree per work package, commits fast-forwarded to `C:\Projects\assetarium` through git bundles; real-data checks with static Linux builds on the VM; nothing pushed (lead, 2026-11-17) |
+| 12 | Phase 1 review outcome | Contract v2 (implementation-plan §16): 16 FE-1 findings fixed; sibling companions capped at 64 FBX per folder; refs cache self-heals from roots (lead, 2026-11-17) |
+| 13 | Repository license | Still open; workspace `publish = false` until Eric chooses (contracts open question 16) |
+| 14 | Start Phase 2 | Eric, 2026-11-17 evening: "plan the next work package and assign to the team and begin" while he is away for a day |
+
+## Errors encountered
+
+| Date | Error | Resolution |
+|---|---|---|
+| 2026-11-17 | Role files not loadable in this cloud session; `claude -p` disabled in the VM | Static check plus emulated runs; real discovery left to Eric (issue 1) |
+| 2026-11-17 | `nohup` jobs in the VM shell die when a call ends (180 s cap) | Resumable work in foreground chunks; oracle built with `--state/--budget-secs` (lesson 2) |
+| 2026-11-17 | rustup cannot download the pinned 1.97.0 channel in the container | `RUSTUP_TOOLCHAIN=stable` (same 1.97.0), pin unchanged (issue 5) |
+| 2026-11-17 | WP-00 commit included `target/` (a `.gitignore` substring check matched `spikes/**/target/`) | Amended before any transfer; `/target/` added explicitly |
+| 2026-11-17 | Container disk filled to 100% by per-worktree build caches during WP-16 | Deleted merged worktrees' target dirs; workers told to rerun; lesson 5 |
+| 2026-11-17 | Delete permission on the repo folder lost after session restarts; git left lock files and a half-applied fast-forward | Re-requested permission, verified stray files against the incoming commit, retried (lesson 4) |
+| 2026-11-17 | Session restarts stopped background agents mid-task twice | Agents resumed from transcripts; worktrees and caches survived |

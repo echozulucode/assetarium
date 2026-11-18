@@ -57,7 +57,7 @@ issues:
         action: "Removed both allows at Phase 1 integration; deleted one dead function (ingest::pending_count)"
         outcome: "clippy -D warnings clean; 211 tests pass"
     resolution: "Allows removed"
-    lesson: ""
+    lesson: "Scaffold-wide lint allows must carry a removal date and an owner; removing them surfaced one dead function."
 
   - id: 5
     date: 2026-11-17
@@ -102,13 +102,16 @@ issues:
   - id: 8
     date: 2026-11-17
     title: "group::subpack_lookup panics on an invalid sub-pack slug in a manifest header"
-    status: open
+    status: resolved
     description: |
       The catalog is hand-editable; a bad slug in a manifest header would panic instead of returning an
       error, unless Manifest::read already validates slugs.
-    attempts: []
-    resolution: "Check in FE-1; return a CoreError or validate in Manifest::read"
-    lesson: ""
+    attempts:
+      - date: 2026-11-17
+        action: "WP-18c (FE-1 L3): ManifestHeader.subpacks typed as SubpackId, validated by serde at parse"
+        outcome: "test l3_bad_subpack_slug_in_a_manifest_header_fails_at_parse"
+    resolution: "Bad slugs fail at Manifest::read, so subpack_lookup can no longer see one"
+    lesson: "Type hand-editable fields with the validated newtype at the parse boundary instead of validating at use."
 
   - id: 9
     date: 2026-11-17
@@ -116,9 +119,12 @@ issues:
     status: resolved
     description: |
       pack add refuses when any manifest exists. If it is interrupted after the manifest rename and before the ledger rename, the pack is left with a pending manifest and no way forward except deleting the file by hand. Contract §4.4 says a retry resumes.
-    attempts: []
+    attempts:
+      - date: 2026-11-17
+        action: "WP-18s: pending first manifest with no ledger resumes when a re-scan matches"
+        outcome: "test pending_manifest_resumes_when_identical_and_refuses_when_changed; QA-1b 4(c)"
     resolution: "WP-18s: a pending manifest with no ledger resumes when a re-scan gives the same manifest (ignoring created); otherwise exit 5 with a clear message. Test pending_manifest_resumes_when_identical_and_refuses_when_changed"
-    lesson: ""
+    lesson: "A first ingest must be resumable from its own commit point, or the only recovery is deleting catalog files."
 
   - id: 10
     date: 2026-11-17
@@ -132,7 +138,7 @@ issues:
 
   - id: 11
     date: 2026-11-17
-    title: "CLI deviations: no `doctor --catalog`; no rolling log file"
+    title: "CLI deviations: no `doctor --catalog`; no rolling log file (first part recorded in contract v2 §9)"
     status: open
     description: |
       `--catalog DIR` is a global flag, so a doctor-specific `--catalog` switch would clash; doctor always checks the catalog. The rolling log file (tracing-appender) is not implemented; logs go to stderr only.
@@ -167,9 +173,12 @@ issues:
     description: |
       index::sync keeps a broken pack's old rows and reports it in SyncReport.errors (FE-1 M4 design), but
       packs, search and show exit 0 without telling the user. doctor reports it (exit 4).
-    attempts: []
+    attempts:
+      - date: 2026-11-17
+        action: "WP-18w: sync errors and warnings printed to stderr on read commands"
+        outcome: "test per_pack_load_failures_are_stderr_warnings_with_clean_json"
     resolution: "WP-18w: SyncReport errors and warnings go to stderr for packs, search, show, resolve, scan (test per_pack_load_failures_are_stderr_warnings_with_clean_json). MCP `warnings` in Phase 2"
-    lesson: ""
+    lesson: "Per-unit error isolation (keep old rows) needs a visible signal on every read path, or failures become silent."
 
   - id: 15
     date: 2026-11-17

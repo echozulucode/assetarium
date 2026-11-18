@@ -1,12 +1,12 @@
 ---
 type: status
 updated: 2026-11-17
-current_phase: "1 done; Phase 2 (MCP and project import) awaiting Eric"
+current_phase: "2 — MCP and project import (in progress)"
 blockers:
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
   - "Eric: run spikes/s3-viewer/tauri-shell on Windows (README steps)"
-  - "Eric: approve Phase 2 (WP-21 MCP read tools, WP-22 project import and sync, WP-23 list/related queries)"
+  - "Phase 2: WP-23 and WP-22 in parallel, then WP-21; QA-2 and FE-2; stop for Eric"
   - "Eric on Windows: `just ci`, `pack add` of the whole KayKit v6.1 folder, cold-open re-measure (issue 13), long paths and junctions"
   - "Eric: pick the repository license (implementation-plan open question 16)"
   - "Eric, on Windows: s5-bench walk on the KayKit folder; S3 tauri-shell selftest"
@@ -15,6 +15,26 @@ next_actions:
 # Status Log
 
 Newest session first.
+
+## Session: 2026-11-17 (evening) — Eric away for a day; Phase 2 started
+
+**Phase:** 2 — MCP and project import (Phase 1 complete).
+**Instruction from Eric (18:42):** send screenshots; update status, lessons, plan and issues; write Gherkin feature files; plan the next work package, assign it to the team and begin.
+
+**Actions taken:**
+- **Screenshots:** a fresh demo catalog on the VM (`$HOME/demo`, outside the repo and the asset folders): real `pack add` of KayKit Dungeon Pack 1.1 (1,754 files, 328 assets, 18.0 s). Captured `packs`, `search`, `search --files`, `doctor`, `show`, `resolve` and the catalog files, rendered as terminal screenshots and sent with the S2 thumbnail sheet and the S3 Knight.
+- **Project docs** (project-docs conventions):
+  - `plan.md` gains phase frontmatter (Phase 2 in progress), decisions 10–14 and an errors-encountered table.
+  - New `research.md` holds the untrusted-source summaries.
+  - Issue 8 is resolved by WP-18c; every resolved issue now has an attempt and a lesson.
+  - Lessons 8–14 appended; `index.yaml` lists research, evidence and features.
+
+**Choices made under ambiguity:**
+- "Screenshots" was read as real CLI output on Eric's KayKit files plus the Phase 0 visuals, since there is no UI yet.
+- "The next work package" was read as Phase 2 as planned in contracts §13 (WP-21, WP-22, WP-23, then QA-2 and FE-2).
+- Phase 2 stops at its own QA and review gate for Eric, as Phase 1 did.
+
+**Blockers:** none. Windows-only checks remain open for Eric (see next_actions).
 
 ## Phase 1 done: core and CLI (2026-11-17)
 

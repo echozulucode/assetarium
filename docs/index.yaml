@@ -17,6 +17,10 @@ docs:
   - file: docs/status.md
     type: status
     status: active
+  - file: docs/research.md
+    type: research
+    status: active
+    note: "Untrusted zone: summaries of external sources (Claude Code docs, Tauri, three.js, OKF, Kenney, Iconarium) and how each was validated"
   - file: docs/issues.yaml
     type: issues
     status: active
@@ -27,3 +31,11 @@ docs:
     type: handoff
     status: active
     note: "Prompt that started implementation on 2026-11-17"
+  - file: docs/evidence/phase1/README.md
+    type: reference
+    status: active
+    note: "Phase 1 evidence: oracle reports, QA-1 and QA-1b"
+  - file: features/README.md
+    type: reference
+    status: active
+    note: "Gherkin feature files: behaviour of the CLI and MCP server (Phase 1 delivered, Phase 2-3 planned)"
