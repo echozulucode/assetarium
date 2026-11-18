@@ -3,6 +3,7 @@ name = "asset-render"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 publish.workspace = true
 description = "CPU thumbnail renderer and contact sheets (Phase 4)."
 

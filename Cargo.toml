@@ -12,7 +12,8 @@ members = [
 version = "0.1.0"
 edition = "2021"
 authors = ["Eric Zimmerman"]
-# License not decided (implementation-plan open question 16). Private repository; never published.
+license = "MIT"
+# Not published to crates.io; releases ship as an installer (plan §8 Phase 7).
 publish = false
 
 [workspace.dependencies]

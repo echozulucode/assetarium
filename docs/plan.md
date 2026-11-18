@@ -19,7 +19,7 @@ phases:
     status: complete
   - id: 3
     name: "Pack update"
-    status: pending
+    status: in_progress
   - id: 4
     name: "Analyzers and previews"
     status: pending
@@ -342,9 +342,12 @@ Phases 1 to 3 deliver your stated top priority without any UI work. Phase 6 can 
 | 10 | Contracts v1 and plan §9 wording | Approved by Eric 2026-11-17 |
 | 11 | Build route while Eric's Windows machine is unavailable | Cloud container clone, git worktree per work package, commits fast-forwarded to `C:\Projects\assetarium` through git bundles; real-data checks with static Linux builds on the VM; nothing pushed (lead, 2026-11-17) |
 | 12 | Phase 1 review outcome | Contract v2 (implementation-plan §16): 16 FE-1 findings fixed; sibling companions capped at 64 FBX per folder; refs cache self-heals from roots (lead, 2026-11-17) |
-| 13 | Repository license | Still open; workspace `publish = false` until Eric chooses (contracts open question 16) |
+| 13 | Repository license | MIT, same as Iconarium (Eric, 2026-11-17 21:53); `publish = false` stays (no crates.io release) |
 | 14 | Start Phase 2 | Eric, 2026-11-17 evening: "plan the next work package and assign to the team and begin" while he is away for a day |
 | 15 | Phase 2 review outcome | Contract v3 (implementation-plan §17): `tag_assets` moves to Phase 5; the managed `.gitignore` block is computed from disk plus lock; import never deletes; project lock; rollback on failure (lead, 2026-11-17). Phase 3 waits for Eric |
+| 16 | Start Phase 3 | Approved by Eric 2026-11-17 21:42 |
+| 17 | Issue 18 (old copies after `import --dest` moves) | Option C: re-importing a listed asset with a new `dest` deletes its old copies in the project when they still match the old lock. Never touches pack folders (Eric, 21:53: agreed on the condition that pack files are never moved or deleted, which I3 already guarantees) |
+| 18 | Issue 20 N3 (`sync --check` and git) | Option C: when git is present and the project is a repository, `git check-ignore` every locked file and `git ls-files` for tracked asset files; otherwise the text check, with a note (Eric agreed, following 17) |
 
 ## Errors encountered
 

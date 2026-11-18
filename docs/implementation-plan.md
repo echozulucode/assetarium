@@ -54,7 +54,7 @@ asset-core  <-  asset-analyze  <-  asset-catalog  <-  assetarium-cli
 
 ### 2.2 Toolchain and versions
 
-Copied from Iconarium: `rust-toolchain.toml` `channel = "1.97.0"`, components `rustfmt, clippy`, profile minimal; edition 2021; resolver 2; `[profile.dev.package."*"] opt-level = 2`; release `lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`; app id `com.echozed.assetarium`. License not decided (open question 16).
+Copied from Iconarium: `rust-toolchain.toml` `channel = "1.97.0"`, components `rustfmt, clippy`, profile minimal; edition 2021; resolver 2; `[profile.dev.package."*"] opt-level = 2`; release `lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`; app id `com.echozed.assetarium`. License MIT, as Iconarium (Eric, 2026-11-17; open question 16 closed).
 
 | Crate | Version | Source |
 |---|---|---|

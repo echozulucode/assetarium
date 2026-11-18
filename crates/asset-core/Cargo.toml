@@ -3,6 +3,7 @@ name = "asset-core"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 publish.workspace = true
 description = "Assetarium core: types, scanning, manifests, grouping, ledger, index and search."
 

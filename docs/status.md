@@ -1,21 +1,26 @@
 ---
 type: status
 updated: 2026-11-17
-current_phase: "2 — MCP and project import (complete; Phase 3 waits for Eric)"
+current_phase: "3 — Pack update (in progress)"
 blockers:
-  - "Phase 3 (pack update) starts only with Eric's approval"
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
-  - "Eric: approve Phase 3 (WP-31 reconcile and sub-packs, WP-32 update/diff CLI, then QA-3 and FE-3), and the start-of-Phase-3 fix WP for issues 18 and 20"
-  - "Eric: rule on issue 18 (old copies after `import --dest` moves) and issue 20 N3 (may `sync --check` run git?)"
+  - "Phase 3: WP-30 interface freeze (architect), then WP-31 and WP-32 in parallel, WP-26 fixes for issues 18 and 20 (plan decisions 17-18), QA-3 replay, FE-3; stop at the Phase 3 gate"
   - "Eric on Windows: `just ci`; Godot 4 import of a textured .glb with --dest, then `git status` (issue 17); 8.3 short names (issue 19); `pack add` of the whole KayKit folder; cold-open re-measure (issue 13); long paths and junctions"
-  - "Eric: pick the repository license (implementation-plan open question 16)"
   - "Eric, on Windows: s5-bench walk on the KayKit folder; S3 tauri-shell selftest"
 ---
 
 # Status Log
 
 Newest session first.
+
+## Session: 2026-11-17 (night) — Phase 3 approved
+
+**Eric (21:42, 21:53):** approved Phase 3; MIT license; issue 18 option C on the condition that pack files are never moved or deleted (they are not: Assetarium only reads pack folders, invariant I3, and `--allow-import` inside a pack is refused); issue 20 option C.
+
+**Actions:** `LICENSE` (MIT, byte-identical to Iconarium's) and `license = "MIT"` in the workspace; plan decisions 13 and 16–18. Replay inputs for `just replay-s1` (S1's v5 OKF path index, the v6.1 hash manifest, Phase 1's v6.1 references; paths, sizes and hashes only) copied from your repo's ignored spike output to the container at `/work/replay-data/`, not committed. WP-30 (architect): freeze the Phase 3 interface so WP-31 and WP-32 can run in parallel.
+
+**Choices made under ambiguity:** the hash-only replay runs in the container rather than on the VM, where one shell call is capped at 180 s.
 
 ## Phase 2 done: MCP and project import (2026-11-17, late evening)
 

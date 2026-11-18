@@ -3,6 +3,7 @@ name = "asset-catalog"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 publish.workspace = true
 description = "Assetarium read side for tools: reader, DTOs, resolve, project import and sync, pack update staging."
 
