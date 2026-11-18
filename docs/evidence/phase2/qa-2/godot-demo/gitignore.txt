@@ -1,0 +1,6 @@
+# >>> assetarium (managed)
+/assets/vendor/
+/assets/rugs/furniturebits_texture.png
+/assets/rugs/rug_rectangle_A.bin
+/assets/rugs/rug_rectangle_A.gltf
+# <<< assetarium

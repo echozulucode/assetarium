@@ -1,0 +1,121 @@
+assetarium = 1
+
+[[asset]]
+selector = "ast_6szh6tt6"
+id = "ast_6szh6tt6"
+pack = "kaykit-dungeon"
+release = "1.1"
+format = "gltf"
+files = [
+  { role = "rep", src = "Assets/gltf/chest.gltf", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/chest.gltf", h = "b3:a51e2e386f46522d7e46825e90616150c840ff243d5e85a19bc81750a8ca4806", size = 5111 },
+  { role = "companion", src = "Assets/gltf/chest.bin", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/chest.bin", h = "b3:ba5b09acc0ecb20fc91438df6e29b0d19396da58dc57df08fbf9a602233f8195", size = 40496 },
+  { role = "companion", src = "Assets/gltf/dungeon_texture.png", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/dungeon_texture.png", h = "b3:d5029742ee98fa0401777d779d2c19be361e6d3adae7384373fe0d75900022d9", size = 17047 },
+]
+
+[[asset]]
+selector = "ast_7jt4c44j"
+id = "ast_7jt4c44j"
+pack = "kaykit-dungeon"
+release = "1.1"
+format = "gltf"
+files = [
+  { role = "rep", src = "Assets/gltf/bookcase_double_decoratedA.gltf", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/bookcase_double_decoratedA.gltf", h = "b3:30117efbafe0e5b064ef8413c882789afc875c7a4d789f729df815b07ad014a4", size = 3040 },
+  { role = "companion", src = "Assets/gltf/bookcase_double_decoratedA.bin", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/bookcase_double_decoratedA.bin", h = "b3:13571d75b16fc154e368b2c522ce3b9559645b5f99f00c7b3ec223c3b6938efa", size = 138968 },
+  { role = "companion", src = "Assets/gltf/dungeon_texture.png", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/dungeon_texture.png", h = "b3:d5029742ee98fa0401777d779d2c19be361e6d3adae7384373fe0d75900022d9", size = 17047 },
+]
+
+[[asset]]
+selector = "ast_8kf5tyce"
+id = "ast_8kf5tyce"
+pack = "kaykit-dungeon"
+release = "1.1"
+format = "gltf"
+files = [
+  { role = "rep", src = "Assets/gltf/chair.gltf", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/chair.gltf", h = "b3:6801eeb9d05986886941acb8c03991ccdf8d02dd664bf7c7dbfcdd83a127741d", size = 3039 },
+  { role = "companion", src = "Assets/gltf/chair.bin", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/chair.bin", h = "b3:c621c4fc512bb38c4df60e98ae1b49ef8842bb8b0007f1a979a652cdf1da00ee", size = 17956 },
+  { role = "companion", src = "Assets/gltf/dungeon_texture.png", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/dungeon_texture.png", h = "b3:d5029742ee98fa0401777d779d2c19be361e6d3adae7384373fe0d75900022d9", size = 17047 },
+]
+
+[[asset]]
+selector = "ast_b0wk8x2n"
+id = "ast_b0wk8x2n"
+pack = "kaykit-dungeon"
+release = "1.1"
+format = "gltf"
+files = [
+  { role = "rep", src = "Assets/gltf/table_long.gltf", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/table_long.gltf", h = "b3:0bf00025e4bb16b1c92db8f0abbd729a715e5b14bd31ef7a910b9ad3eb5cbc1b", size = 2999 },
+  { role = "companion", src = "Assets/gltf/dungeon_texture.png", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/dungeon_texture.png", h = "b3:d5029742ee98fa0401777d779d2c19be361e6d3adae7384373fe0d75900022d9", size = 17047 },
+  { role = "companion", src = "Assets/gltf/table_long.bin", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/table_long.bin", h = "b3:d9db42aa8656e748a5e8be26b0df3009f8dc73c5c8fa15c9ede9c33e62591e31", size = 16912 },
+]
+
+[[asset]]
+selector = "ast_mnkxdzre"
+id = "ast_mnkxdzre"
+pack = "kaykit-dungeon"
+release = "1.1"
+format = "gltf"
+files = [
+  { role = "rep", src = "Assets/gltf/wall.gltf", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/wall.gltf", h = "b3:c6a2e0fb5e9cf46773abc484689f4c2aa15d1e99ec4714f033ce786e58f4214e", size = 2940 },
+  { role = "companion", src = "Assets/gltf/dungeon_texture.png", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/dungeon_texture.png", h = "b3:d5029742ee98fa0401777d779d2c19be361e6d3adae7384373fe0d75900022d9", size = 17047 },
+  { role = "companion", src = "Assets/gltf/wall.bin", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/wall.bin", h = "b3:282d9ddf8d3e7c18c59d2d7a92491eb87ae84438503cde31b96f0c13646c7154", size = 35284 },
+]
+
+[[asset]]
+selector = "ast_pjk2mnb8"
+id = "ast_pjk2mnb8"
+pack = "kaykit-dungeon"
+release = "1.1"
+format = "gltf"
+files = [
+  { role = "rep", src = "Assets/gltf/barrel_large.gltf", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/barrel_large.gltf", h = "b3:a427f410d08b1fb67922fc10626cb1a45a801ac8cf3475dceb80e66563a5a049", size = 3059 },
+  { role = "companion", src = "Assets/gltf/barrel_large.bin", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/barrel_large.bin", h = "b3:dd8141619ae019b54e65c67c8c228ff6d06849ef65f409610dbab4cc67444f2a", size = 25768 },
+  { role = "companion", src = "Assets/gltf/dungeon_texture.png", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/dungeon_texture.png", h = "b3:d5029742ee98fa0401777d779d2c19be361e6d3adae7384373fe0d75900022d9", size = 17047 },
+]
+
+[[asset]]
+selector = "ast_r2bjtr1j"
+id = "ast_r2bjtr1j"
+pack = "kaykit-dungeon"
+release = "1.1"
+format = "gltf"
+files = [
+  { role = "rep", src = "Assets/gltf/wall_doorway.gltf", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/wall_doorway.gltf", h = "b3:e646f920a9dc5f819499c15b3b9a2758d60b57c61b46e9399769e804e3e5f978", size = 5045 },
+  { role = "companion", src = "Assets/gltf/dungeon_texture.png", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/dungeon_texture.png", h = "b3:d5029742ee98fa0401777d779d2c19be361e6d3adae7384373fe0d75900022d9", size = 17047 },
+  { role = "companion", src = "Assets/gltf/wall_doorway.bin", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/wall_doorway.bin", h = "b3:a67d15bb74d782ae53209b286a426e02a139f8ec20a252e7471c484e4fd07bec", size = 52360 },
+]
+
+[[asset]]
+selector = "ast_sq7xkhx1"
+id = "ast_sq7xkhx1"
+pack = "kaykit-dungeon"
+release = "1.1"
+format = "gltf"
+files = [
+  { role = "rep", src = "Assets/gltf/torch_mounted.gltf", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/torch_mounted.gltf", h = "b3:d4bbf3eda8f6dced5c87fbb85a2e6275d91ff50ccaed817259767f9bfb536fc8", size = 3060 },
+  { role = "companion", src = "Assets/gltf/dungeon_texture.png", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/dungeon_texture.png", h = "b3:d5029742ee98fa0401777d779d2c19be361e6d3adae7384373fe0d75900022d9", size = 17047 },
+  { role = "companion", src = "Assets/gltf/torch_mounted.bin", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/torch_mounted.bin", h = "b3:7177b392921e2cdb8ee2d50f2bd0f17ad6183b347b8fc4b8a5982f9379664ab6", size = 14180 },
+]
+
+[[asset]]
+selector = "ast_vm993y4j"
+id = "ast_vm993y4j"
+pack = "kaykit-furniture"
+release = "1.0"
+format = "gltf"
+files = [
+  { role = "rep", src = "Assets/gltf/rug_rectangle_A.gltf", dest = "assets/rugs/rug_rectangle_A.gltf", h = "b3:cd877355a4513f2ba970c00979a946a3b517ca49e1cdab5dad3c38d4edea4959", size = 2971 },
+  { role = "companion", src = "Assets/gltf/furniturebits_texture.png", dest = "assets/rugs/furniturebits_texture.png", h = "b3:e3b66585aced794a4e199fc795b766c8cf5a51e29cdf0b7f2cd17a82c808dfb3", size = 15605 },
+  { role = "companion", src = "Assets/gltf/rug_rectangle_A.bin", dest = "assets/rugs/rug_rectangle_A.bin", h = "b3:0046d475a16bae6799975454236d95b4fdc343cb421d127fc0dc8991d4d20e67", size = 1800 },
+]
+
+[[asset]]
+selector = "ast_zp7d88s2"
+id = "ast_zp7d88s2"
+pack = "kaykit-dungeon"
+release = "1.1"
+format = "gltf"
+files = [
+  { role = "rep", src = "Assets/gltf/banner_patternA_red.gltf", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/banner_patternA_red.gltf", h = "b3:b2535988e29b44d090df187a2008310d9a13545afedd6322052452c9994640d2", size = 3070 },
+  { role = "companion", src = "Assets/gltf/banner_patternA_red.bin", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/banner_patternA_red.bin", h = "b3:00f6f37e469ae47f142118cea5420d8b08a65479c546b0892512376828718b42", size = 7700 },
+  { role = "companion", src = "Assets/gltf/dungeon_texture.png", dest = "assets/vendor/kaykit-dungeon/Assets/gltf/dungeon_texture.png", h = "b3:d5029742ee98fa0401777d779d2c19be361e6d3adae7384373fe0d75900022d9", size = 17047 },
+]

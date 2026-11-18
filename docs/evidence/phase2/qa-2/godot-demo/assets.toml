@@ -1,0 +1,47 @@
+assetarium = 1
+
+[project]
+engine = "godot4"
+vendor_dir = "assets/vendor"
+commit_assets = false
+
+[[asset]]
+id = "ast_r2bjtr1j"
+format = "gltf"
+
+[[asset]]
+id = "ast_sq7xkhx1"
+format = "gltf"
+
+[[asset]]
+id = "ast_b0wk8x2n"
+format = "gltf"
+
+[[asset]]
+id = "ast_8kf5tyce"
+format = "gltf"
+
+[[asset]]
+id = "ast_pjk2mnb8"
+format = "gltf"
+
+[[asset]]
+id = "ast_6szh6tt6"
+format = "gltf"
+
+[[asset]]
+id = "ast_mnkxdzre"
+format = "gltf"
+
+[[asset]]
+id = "ast_zp7d88s2"
+format = "gltf"
+
+[[asset]]
+id = "ast_7jt4c44j"
+format = "gltf"
+
+[[asset]]
+id = "ast_vm993y4j"
+format = "gltf"
+dest = "assets/rugs"

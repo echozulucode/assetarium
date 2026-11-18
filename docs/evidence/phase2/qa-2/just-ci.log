@@ -1,0 +1,841 @@
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.191
+   Compiling syn v3.0.10
+    Checking cfg-if v1.0.5
+    Checking memchr v2.8.3
+   Compiling serde_core v1.0.229
+    Checking pin-project-lite v0.2.17
+   Compiling zmij v1.0.23
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.15
+    Checking once_cell v1.21.4
+   Compiling crossbeam-utils v0.8.23
+   Compiling cc v1.11.2
+   Compiling version_check v0.9.5
+   Compiling rustversion v1.0.23
+    Checking smallvec v1.16.5
+   Compiling autocfg v1.5.1
+    Checking foldhash v0.2.0
+    Checking hashbrown v0.17.1
+   Compiling num-traits v0.2.19
+   Compiling generic-array v0.14.7
+    Checking tracing-core v0.1.36
+    Checking aho-corasick v1.1.5
+   Compiling syn v2.0.119
+    Checking bytes v1.12.2
+    Checking regex-syntax v0.8.11
+    Checking bitflags v2.13.2
+    Checking regex-automata v0.4.18
+   Compiling crossbeam-epoch v0.9.21
+    Checking scopeguard v1.2.0
+    Checking anstyle v1.0.14
+   Compiling serde v1.0.229
+    Checking typenum v1.20.1
+   Compiling encoding_rs v0.8.44
+   Compiling serde_derive v1.0.229
+   Compiling tracing-attributes v0.1.31
+    Checking log v0.4.35
+   Compiling thiserror v2.0.21
+    Checking itoa v1.0.19
+   Compiling serde_json v1.0.154
+   Compiling vcpkg v0.2.15
+    Checking tracing v0.1.44
+   Compiling pkg-config v0.3.34
+    Checking equivalent v1.0.3
+   Compiling crossbeam-deque v0.8.8
+    Checking indexmap v2.14.2
+   Compiling libsqlite3-sys v0.38.2
+   Compiling thiserror-impl v2.0.21
+    Checking core_detect v1.0.0
+   Compiling multiversion_no_op v1.0.0
+    Checking winnow v1.0.5
+    Checking simdutf8 v0.1.5
+   Compiling rayon-core v1.13.0
+   Compiling getrandom v0.3.4
+    Checking toml_parser v1.1.5+spec-1.1.0
+    Checking crypto-common v0.1.7
+    Checking block-buffer v0.10.4
+   Compiling blake3 v1.8.7
+    Checking toml_datetime v0.7.5+spec-1.1.0
+    Checking unicode-width v0.2.3
+    Checking winnow v0.7.15
+    Checking base64 v0.23.1
+    Checking toml_writer v1.2.0+spec-1.1.0
+    Checking arraydeque v0.5.1
+    Checking granit-parser v1.3.0
+    Checking annotate-snippets v0.12.18
+    Checking digest v0.10.7
+    Checking encoding_rs_io v0.1.8
+    Checking hashlink v0.12.2
+    Checking serde_spanned v1.1.3
+    Checking bstr v1.13.1
+    Checking arrayvec v0.7.8
+    Checking tinyvec v1.13.3
+    Checking either v1.19.0
+    Checking fallible-iterator v0.3.0
+    Checking nohash-hasher v0.2.0
+    Checking same-file v1.0.6
+    Checking cpufeatures v0.3.1
+    Checking constant_time_eq v0.4.2
+    Checking fallible-streaming-iterator v0.1.9
+    Checking cpufeatures v0.2.17
+    Checking sha2 v0.10.9
+    Checking walkdir v2.5.0
+    Checking serde-saphyr v1.3.0
+    Checking rayon v1.12.0
+    Checking unicode-normalization v0.1.26
+    Checking globset v0.4.21
+    Checking toml v0.9.12+spec-1.1.0
+    Checking toml_edit v0.23.10+spec-1.0.0
+    Checking http v1.5.0
+    Checking regex v1.13.1
+   Compiling rustix v1.1.6
+    Checking linux-raw-sys v0.12.1
+    Checking fastrand v2.5.0
+    Checking tempfile v3.27.0
+    Checking futures-core v0.3.34
+   Compiling ref-cast v1.0.27
+   Compiling ref-cast-impl v1.0.27
+   Compiling serde_derive_internals v0.30.0
+    Checking futures-sink v0.3.34
+   Compiling parking_lot_core v0.9.12
+   Compiling schemars_derive v1.2.3
+    Checking rusqlite v0.40.2
+    Checking asset-core v0.1.0 (/work/wt/qa-2/crates/asset-core)
+    Checking chrono v0.4.45
+    Checking errno v0.3.15
+    Checking option-ext v0.2.0
+    Checking dyn-clone v1.0.20
+    Checking dirs-sys v0.5.0
+    Checking signal-hook-registry v1.4.8
+    Checking futures-channel v0.3.34
+    Checking lock_api v0.4.14
+   Compiling tokio-macros v2.7.2
+    Checking schemars v1.2.3
+   Compiling futures-macro v0.3.34
+    Checking mio v1.2.5
+    Checking slab v0.4.12
+    Checking futures-task v0.3.34
+   Compiling strsim v0.11.1
+   Compiling cfg_aliases v0.2.2
+   Compiling ident_case v1.0.1
+    Checking futures-io v0.3.34
+   Compiling darling_core v0.24.1
+    Checking futures-util v0.3.34
+   Compiling nix v0.31.4
+    Checking tokio v1.54.1
+    Checking parking_lot v0.12.5
+    Checking dirs v7.0.0
+    Checking asset-analyze v0.1.0 (/work/wt/qa-2/crates/asset-analyze)
+    Checking asset-render v0.1.0 (/work/wt/qa-2/crates/asset-render)
+    Checking utf8parse v0.2.2
+   Compiling getrandom v0.4.3
+    Checking anstyle-parse v1.0.0
+    Checking futures-executor v0.3.34
+    Checking lazy_static v1.5.1
+    Checking is_terminal_polyfill v1.70.2
+    Checking anstyle-query v1.1.5
+    Checking colorchoice v1.0.5
+    Checking anstream v1.0.0
+    Checking sharded-slab v0.1.7
+    Checking futures v0.3.34
+    Checking asset-catalog v0.1.0 (/work/wt/qa-2/crates/asset-catalog)
+    Checking tracing-log v0.2.0
+    Checking matchers v0.2.0
+    Checking thread_local v1.1.10
+    Checking deranged v0.5.9
+   Compiling darling_macro v0.24.1
+   Compiling rmcp v3.5.1
+    Checking time-core v0.1.9
+    Checking clap_lex v1.1.2
+   Compiling heck v0.5.0
+    Checking powerfmt v0.2.1
+    Checking num-conv v0.2.2
+    Checking nu-ansi-term v0.50.3
+    Checking tracing-subscriber v0.3.23
+   Compiling darling v0.24.1
+   Compiling rmcp-macros v3.5.1
+    Checking time v0.3.55
+    Checking clap_builder v4.6.7
+   Compiling clap_derive v4.6.8
+    Checking uuid v1.29.3
+    Checking process-wrap v10.0.1
+    Checking tokio-stream v0.1.19
+    Checking tokio-util v0.7.20
+    Checking crossbeam-channel v0.5.17
+   Compiling pastey v0.2.3
+    Checking symlink v0.1.0
+    Checking tracing-appender v0.2.5
+    Checking clap v4.6.8
+    Checking base64 v0.22.1
+    Checking assetarium-cli v0.1.0 (/work/wt/qa-2/crates/assetarium-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 27s
+cargo test --workspace
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling memchr v2.8.3
+   Compiling serde_core v1.0.229
+   Compiling pin-project-lite v0.2.17
+   Compiling once_cell v1.21.4
+   Compiling smallvec v1.16.5
+   Compiling foldhash v0.2.0
+   Compiling hashbrown v0.17.1
+   Compiling crossbeam-utils v0.8.23
+   Compiling zmij v1.0.23
+   Compiling tracing-core v0.1.36
+   Compiling aho-corasick v1.1.5
+   Compiling itoa v1.0.19
+   Compiling bytes v1.12.2
+   Compiling bitflags v2.13.2
+   Compiling regex-syntax v0.8.11
+   Compiling regex-automata v0.4.18
+   Compiling scopeguard v1.2.0
+   Compiling typenum v1.20.1
+   Compiling anstyle v1.0.14
+   Compiling generic-array v0.14.7
+   Compiling num-traits v0.2.19
+   Compiling tracing v0.1.44
+   Compiling log v0.4.35
+   Compiling equivalent v1.0.3
+   Compiling indexmap v2.14.2
+   Compiling serde v1.0.229
+   Compiling crossbeam-epoch v0.9.21
+   Compiling winnow v1.0.5
+   Compiling simdutf8 v0.1.5
+   Compiling core_detect v1.0.0
+   Compiling encoding_rs v0.8.44
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling thiserror v2.0.21
+   Compiling crossbeam-deque v0.8.8
+   Compiling serde_json v1.0.154
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling toml_datetime v0.7.5+spec-1.1.0
+   Compiling unicode-width v0.2.3
+   Compiling arraydeque v0.5.1
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling base64 v0.23.1
+   Compiling winnow v0.7.15
+   Compiling granit-parser v1.3.0
+   Compiling annotate-snippets v0.12.18
+   Compiling digest v0.10.7
+   Compiling libsqlite3-sys v0.38.2
+   Compiling rayon-core v1.13.0
+   Compiling encoding_rs_io v0.1.8
+   Compiling getrandom v0.3.4
+   Compiling hashlink v0.12.2
+   Compiling serde_spanned v1.1.3
+   Compiling bstr v1.13.1
+   Compiling same-file v1.0.6
+   Compiling either v1.19.0
+   Compiling cpufeatures v0.2.17
+   Compiling tinyvec v1.13.3
+   Compiling fallible-iterator v0.3.0
+   Compiling nohash-hasher v0.2.0
+   Compiling arrayvec v0.7.8
+   Compiling cpufeatures v0.3.1
+   Compiling constant_time_eq v0.4.2
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling rusqlite v0.40.2
+   Compiling blake3 v1.8.7
+   Compiling serde-saphyr v1.3.0
+   Compiling unicode-normalization v0.1.26
+   Compiling sha2 v0.10.9
+   Compiling rayon v1.12.0
+   Compiling walkdir v2.5.0
+   Compiling globset v0.4.21
+   Compiling toml v0.9.12+spec-1.1.0
+   Compiling toml_edit v0.23.10+spec-1.0.0
+   Compiling regex v1.13.1
+   Compiling http v1.5.0
+   Compiling asset-core v0.1.0 (/work/wt/qa-2/crates/asset-core)
+   Compiling linux-raw-sys v0.12.1
+   Compiling rustix v1.1.6
+   Compiling fastrand v2.5.0
+   Compiling tempfile v3.27.0
+   Compiling futures-core v0.3.34
+   Compiling ref-cast v1.0.27
+   Compiling chrono v0.4.45
+   Compiling futures-sink v0.3.34
+   Compiling option-ext v0.2.0
+   Compiling strsim v0.11.1
+   Compiling dyn-clone v1.0.20
+   Compiling schemars v1.2.3
+   Compiling dirs-sys v0.5.0
+   Compiling parking_lot_core v0.9.12
+   Compiling asset-render v0.1.0 (/work/wt/qa-2/crates/asset-render)
+   Compiling asset-analyze v0.1.0 (/work/wt/qa-2/crates/asset-analyze)
+   Compiling lock_api v0.4.14
+   Compiling errno v0.3.15
+   Compiling signal-hook-registry v1.4.8
+   Compiling parking_lot v0.12.5
+   Compiling dirs v7.0.0
+   Compiling futures-channel v0.3.34
+   Compiling mio v1.2.5
+   Compiling futures-task v0.3.34
+   Compiling futures-io v0.3.34
+   Compiling slab v0.4.12
+   Compiling futures-util v0.3.34
+   Compiling darling_core v0.24.1
+   Compiling tokio v1.54.1
+   Compiling utf8parse v0.2.2
+   Compiling anstyle-parse v1.0.0
+   Compiling futures-executor v0.3.34
+   Compiling asset-catalog v0.1.0 (/work/wt/qa-2/crates/asset-catalog)
+   Compiling anstyle-query v1.1.5
+   Compiling lazy_static v1.5.1
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling colorchoice v1.0.5
+   Compiling anstream v1.0.0
+   Compiling darling_macro v0.24.1
+   Compiling darling v0.24.1
+   Compiling sharded-slab v0.1.7
+   Compiling nix v0.31.4
+   Compiling futures v0.3.34
+   Compiling getrandom v0.4.3
+   Compiling tracing-log v0.2.0
+   Compiling matchers v0.2.0
+   Compiling thread_local v1.1.10
+   Compiling nu-ansi-term v0.50.3
+   Compiling time-core v0.1.9
+   Compiling powerfmt v0.2.1
+   Compiling num-conv v0.2.2
+   Compiling clap_lex v1.1.2
+   Compiling deranged v0.5.9
+   Compiling clap_builder v4.6.7
+   Compiling time v0.3.55
+   Compiling process-wrap v10.0.1
+   Compiling tracing-subscriber v0.3.23
+   Compiling uuid v1.29.3
+   Compiling rmcp-macros v3.5.1
+   Compiling tokio-stream v0.1.19
+   Compiling tokio-util v0.7.20
+   Compiling crossbeam-channel v0.5.17
+   Compiling symlink v0.1.0
+   Compiling tracing-appender v0.2.5
+   Compiling clap v4.6.8
+   Compiling base64 v0.22.1
+   Compiling rmcp v3.5.1
+   Compiling assetarium-cli v0.1.0 (/work/wt/qa-2/crates/assetarium-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 51s
+     Running unittests src/lib.rs (/work/target-qa2/debug/deps/asset_analyze-14ee18bfde9a5514)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/work/target-qa2/debug/deps/asset_catalog-78ae2beb744c2640)
+
+running 8 tests
+test project::gitignore::tests::block_insert_replace_remove_keep_other_lines ... ok
+test project::gitignore::tests::damaged_markers_are_refused ... ok
+test project::gitignore::tests::dest_files_under_vendor_are_not_repeated ... ok
+test project::gitignore::tests::escapes_metacharacters_and_trailing_spaces ... ok
+test project::lock::tests::render_parse_roundtrip_is_byte_stable ... ok
+test project::toml::tests::parses_defaults_and_entries ... ok
+test project::toml::tests::refuses_bad_dest_and_double_selectors ... ok
+test ingest::tests::read_error_refuses_but_rejected_refs_do_not ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/wp16_reader.rs (/work/target-qa2/debug/deps/wp16_reader-b91aafd3bc66b540)
+
+running 18 tests
+test a_catalog_inside_a_pack_root_is_refused_and_nothing_is_written ... ok
+test a_flag_that_contradicts_pack_yaml_is_a_usage_error_and_an_authored_yaml_is_kept ... ok
+test a_second_pack_cannot_reuse_ids_or_handles ... ok
+test config_precedence_flag_then_env_then_config_toml_then_default ... ok
+test an_old_handle_redirects_and_a_tombstoned_asset_shows_its_last_files ... ok
+test format_order_is_gltf_glb_fbx_obj_then_first ... ok
+test locate_sample_is_deterministic_and_capped ... ok
+test doctor_finds_problems ... ok
+test pack_add_builds_the_catalog_and_never_writes_into_the_pack ... ok
+test pack_add_twice_is_refused ... ok
+test pack_add_is_reproducible_with_a_seed_and_a_fixed_clock ... ok
+test pack_locate_verifies_a_sample_then_writes_the_root ... ok
+test reader_refresh_makes_a_catalog_change_visible ... ok
+test refresh_is_throttled_to_the_interval ... ok
+test scan_reports_drift_for_available_packs_only ... ok
+test search_levels_cursors_and_errors ... ok
+test show_resolve_and_old_handles ... ok
+test roots_reload_when_the_mtime_changes ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/wp22_project.rs (/work/target-qa2/debug/deps/wp22_project-dc26fc170da01b07)
+
+running 20 tests
+test a_link_out_of_the_project_is_never_followed ... ok
+test a_hand_edited_destination_is_not_overwritten_without_overwrite ... ok
+test a_pack_that_forbids_committing_cannot_be_imported_with_commit_assets ... ok
+test a_pack_file_that_changed_makes_the_lock_out_of_date ... ok
+test a_shared_texture_is_copied_once ... ok
+test check_is_offline_and_names_what_is_unlocked ... ok
+test dest_layout_keeps_paths_relative_to_the_representation_and_refuses_escapes ... ok
+test check_reports_stale_entries_and_a_missing_gitignore_block ... ok
+test destinations_outside_the_project_or_in_git_are_refused_and_nothing_is_written ... ok
+test gitignore_block_leaves_other_lines_alone ... ok
+test import_copies_files_with_companions_and_records_the_choice ... ok
+test import_keeps_comments_in_assets_toml ... ok
+test imported_files_are_ignored_but_the_lock_and_list_are_not ... ok
+test same_dest_with_different_bytes_is_refused_by_key_and_identical_bytes_are_written_once ... ok
+test import_is_capped_at_200_files_and_unresolvable_assets_are_skipped ... ok
+test special_folder_and_file_names_are_excluded_by_real_git ... ok
+test sync_deletes_only_unmodified_files_it_wrote ... ok
+test sync_restores_locked_files_on_a_fresh_clone ... ok
+test the_mcp_core_refuses_more_than_200_files_in_one_call ... ok
+test update_is_refused_when_a_selector_now_names_another_asset ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+     Running unittests src/lib.rs (/work/target-qa2/debug/deps/asset_core-d6b98d151e01f00d)
+
+running 17 tests
+test group::adapter_tests::subpacks_come_from_the_folder_map ... ok
+test group::adapter_tests::files_keep_order_size_and_hash ... ok
+test lock::tests::gives_up_after_ten_retries ... ok
+test lock::tests::other_errors_are_not_retried ... ok
+test lock::tests::retries_then_succeeds ... ok
+test lock::tests::sharing_error_classification ... ok
+test paths::tests::decode_once ... ok
+test paths::tests::verbatim ... ok
+test search::query::tests::empty_and_regex ... ok
+test search::query::tests::quoted_globs_are_literal_and_unterminated_quote_runs_to_end ... ok
+test search::query::tests::nfd_query_is_normalized_to_nfc ... ok
+test search::query::tests::tokens_phrases_negation_globs ... ok
+test search::ranking::tests::exact_beats_prefix_beats_substring ... ok
+test search::ranking::tests::exact_bonus_accepts_stem_plus_extension_without_svg ... ok
+test search::ranking::tests::exclusion_and_regex ... ok
+test search::ranking::tests::glob_prefilter_is_conservative ... ok
+test search::ranking::tests::path_glob_matches_any_representation_line ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/lead_ledger_types.rs (/work/target-qa2/debug/deps/lead_ledger_types-87da112580f14276)
+
+running 1 test
+test ledger_entry_key_order_matches_contract ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/wp11_ids.rs (/work/target-qa2/debug/deps/wp11_ids-72ba53c139a632fb)
+
+running 9 tests
+test clock_format ... ok
+test collision_retry_skips_taken ... ok
+test handle_name_rules ... ok
+test handle_name_truncates_at_92_on_char_boundary ... ok
+test next_free_handle_suffixing ... ok
+test os_rng_minter_differs_between_instances ... ok
+test seeded_is_reproducible_and_snapshot ... ok
+test slugify_rules ... ok
+test alphabet_length_and_uniqueness_over_10000 ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/wp11_relpath.rs (/work/target-qa2/debug/deps/wp11_relpath-fddcb35616ad088c)
+
+running 19 tests
+test empty_and_absolute ... ok
+test accessors ... ok
+test encoded_slash_decodes_to_a_valid_relpath ... ok
+test from_fs_cases ... ok
+test from_fs_non_utf8 ... ok
+test every_device_name_any_case_and_extension ... ok
+test key_nfc_vs_nfd_and_case ... ok
+test ordering_is_byte_order_of_stored_string ... ok
+test positive_cases ... ok
+test probe_table_backslash ... ok
+test probe_table_colon ... ok
+test probe_table_device_names ... ok
+test probe_table_dot_segments ... ok
+test probe_table_empty_segment ... ok
+test probe_table_nul ... ok
+test length_limits_in_utf16_units ... ok
+test probe_table_trailing_dot_or_space ... ok
+test reserved_and_control_chars ... ok
+test serde_roundtrip ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/wp11_types.rs (/work/target-qa2/debug/deps/wp11_types-8e2b4a21c9ed3a10)
+
+running 8 tests
+test format_and_kind ... ok
+test asset_id ... ok
+test handle ... ok
+test pack_id ... ok
+test hashes ... ok
+test release_version_lowercases ... ok
+test subpack_id ... ok
+test serde_through_string_form ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/wp12_lock.rs (/work/target-qa2/debug/deps/wp12_lock-d8da2ecfe78ac376)
+
+running 5 tests
+test atomic_write_failure_cleans_up_its_temp_file ... ok
+test atomic_write_replaces_and_leaves_no_temp_files ... ok
+test compare_then_rename_refuses_when_the_file_changed ... ok
+test waiter_gets_the_lock_when_holder_releases_within_the_wait ... ok
+test second_acquire_times_out_with_locked_then_succeeds_after_release ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/wp12_scan.rs (/work/target-qa2/debug/deps/wp12_scan-5b2b44c4acbebcfe)
+
+running 16 tests
+test bad_ignore_glob_and_bad_root_are_errors ... ok
+test default_subpack_slugs ... ok
+test drift_reports_missing_changed_extra ... ok
+test hashes_match_reference_and_sha256_is_opt_in ... ok
+test ignores_are_counted_not_listed ... ok
+test key_collision_for_case_twins_first_in_path_order_owns ... ok
+test manifest_layout_and_byte_identity_with_fixed_clock ... ok
+test media_table ... ok
+test newer_format_and_line_numbered_errors ... ok
+test nfd_name_warns_once_per_offending_prefix ... ok
+test non_utf8_name_is_unindexable ... ok
+test root_git_dir_is_ignored_and_counted_nested_repo_is_not_descended ... ok
+test symlinks_are_skipped_and_reported ... ok
+test unindexable_name_with_colon_and_unreadable_dir ... ok
+test unreadable_blocks_manifest_write ... ok
+test identical_modulo_created_with_system_clock ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s
+
+     Running tests/wp12_yaml.rs (/work/target-qa2/debug/deps/wp12_yaml-8e1570401890cb2c)
+
+running 9 tests
+test concurrent_edit_between_read_and_rename_is_refused ... ok
+test no_bak_when_original_is_already_canonical ... ok
+test pack_update_keeps_unknown_keys_writes_bak_and_is_canonical ... ok
+test pack_yaml_loads_every_field_and_keeps_unknown_keys ... ok
+test refuses_newer_version_unparsable_and_wrong_shape ... ok
+test tags_style_file_round_trips_dates_floats_and_nested_keys ... ok
+test toml_keeps_comments_adds_version_and_refuses_newer ... ok
+test update_or_default_creates_and_value_editor_keeps_everything ... ok
+test oversized_yaml_is_refused_before_parsing ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/wp13_group.rs (/work/target-qa2/debug/deps/wp13_group-708ad6d59eccfe27)
+
+running 19 tests
+test embedded_packs_load ... ok
+test format_dir_matching_is_case_and_space_insensitive_and_only_for_folders ... ok
+test gltf_with_animations_gets_kind_animation_and_data_uri_is_embedded ... ok
+test four_format_folders_make_one_asset_with_companions ... ok
+test grouping_is_deterministic_regardless_of_input_order ... ok
+test key_collision_is_reported_first_in_path_order_owns_the_key ... ok
+test logical_key_is_compared_by_key_and_assets_are_per_subpack ... ok
+test mini_release_attributes_companions_per_format ... ok
+test no_format_folder_means_extension_is_the_format ... ok
+test obj_mtllib_with_spaces_and_several_names ... ok
+test one_texture_shared_by_two_formats_and_two_assets ... ok
+test orphan_companions_and_standalone_rules ... ok
+test oversized_gltf_is_not_read ... ok
+test ref_targets_match_by_key_and_follow_dotdot_inside_the_pack ... ok
+test read_is_called_only_for_reference_bearing_files ... ok
+test rule_pack_version_and_validation ... ok
+test same_key_same_format_is_a_format_collision ... ok
+test unreadable_file_is_counted_not_fatal ... ok
+test rule_pack_extra_format_dirs_extensions_companions_overrides ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/wp13_oracle.rs (/work/target-qa2/debug/deps/wp13_oracle-554d2ea36d242cf3)
+
+running 6 tests
+test casefold_matches_python_for_the_known_differences ... ok
+test mini_fixture_matches ... ok
+test changed_manifest_identity_invalidates_state ... ok
+test mismatches_are_reported_and_exit_nonzero ... ok
+test resumes_across_budgeted_runs ... ok
+test works_without_a_manifest_by_walking_the_root ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/wp13_refs.rs (/work/target-qa2/debug/deps/wp13_refs-197bfa1c1d65df82)
+
+running 10 tests
+test glb_reads_only_the_json_chunk ... ok
+test gltf_uris_decoded_once_data_embedded_counts ... ok
+test hostile_fixture_extracts_without_resolving_anything_outside ... ok
+test deep_json_rejected_before_parsing ... ok
+test malformed_gltf_is_an_error_not_a_panic ... ok
+test more_than_4096_refs_truncate ... ok
+test mtl_options_skipped_by_arity_spaces_kept ... ok
+test obj_mtllib_keeps_the_whole_line ... ok
+test resolution_hostile_targets ... ok
+test huge_gltf_rejected_by_size ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/wp14_ledger.rs (/work/target-qa2/debug/deps/wp14_ledger-b650483d72df133b)
+
+running 19 tests
+test alias_from_pack_yaml ... ok
+test byte_identical_and_stable_under_shuffle ... ok
+test commit_release_first_mint_refuses_existing_ledger_without_touching_manifest ... ok
+test commit_point_crash_and_retry ... ok
+test commit_release_guard_failure_writes_no_manifest ... ok
+test commit_release_unreadable_existing_manifest_is_refused ... ok
+test first_mint_kaykit_shape ... ok
+test guard_handle_reissued ... ok
+test guard_id_collision ... ok
+test guard_ids_unique ... ok
+test issued_handles_and_taken_ids_are_respected ... ok
+test read_round_trips_byte_identical ... ok
+test read_refusals_with_line_numbers ... ok
+test refuses_counts_mismatch_on_write ... ok
+test refuses_id_dropped ... ok
+test refuses_ledger_changed ... ok
+test refuses_ledger_missing ... ok
+test write_first_then_rewrite_chain ... ok
+test refuses_locked ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/wp15_roots.rs (/work/target-qa2/debug/deps/wp15_roots-b833f193148828ab)
+
+running 18 tests
+test from_map_is_never_stale ... ok
+test bad_pack_id_is_an_error ... ok
+test load_reads_roots_and_records_missing ... ok
+test missing_file_loads_empty ... ok
+test newer_version_refused ... ok
+test moved_root_gives_same_relative_results ... ok
+test resolves_existing_and_missing ... ok
+test set_root_creates_file_with_version ... ok
+test set_root_keeps_comments_and_updates ... ok
+test set_root_windows_style_path_round_trips ... ok
+test unix::dangling_symlink_is_refused ... ok
+test unix::missing_file_under_escaping_symlink_dir ... ok
+test unix::symlink_dir_escape ... ok
+test unix::symlink_file_escape ... ok
+test unix::symlink_inside_root_is_fine ... ok
+test unknown_pack_and_missing_root ... ok
+test verbatim_display ... ok
+test reload_on_mtime_change ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s
+
+     Running tests/wp15_serve.rs (/work/target-qa2/debug/deps/wp15_serve-9166928c6b41b10d)
+
+running 12 tests
+test error_responses_carry_cors_and_nosniff ... ok
+test head_and_methods ... ok
+test bytes_identical_to_source ... ok
+test mime_allow_list ... ok
+test never_200_for_any_probe ... ok
+test ok_with_spaces_dots_and_headers ... ok
+test probe_table_decode_400 ... ok
+test probe_table_mime_415 ... ok
+test probe_table_lookup_and_canonicalize_404 ... ok
+test probe_table_relpath_403 ... ok
+test probe_table_symlink_escapes_403 ... ok
+test vanished_root_is_404 ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/wp17_index.rs (/work/target-qa2/debug/deps/wp17_index-a156cf329679f178)
+
+running 12 tests
+test build_rows_follow_the_row_scope ... ok
+test cache_has_its_own_migrations ... ok
+test corrupt_or_empty_index_is_rebuilt ... ok
+test a_broken_pack_is_reported_and_does_not_block_the_others ... ok
+test file_refs_and_animation_kind_come_from_the_cache_not_from_asset_files ... ok
+test handles_current_and_old_are_one_table ... ok
+test many_unsynchronised_syncs_converge ... ok
+test migrations_are_append_only_and_rebuild_kind_is_reported ... ok
+test migrations_are_idempotent_and_newer_is_refused ... ok
+test rebuild_takes_a_new_epoch_and_continues_the_generation ... ok
+test incremental_sync_equals_full_rebuild ... ok
+test two_concurrent_syncs_apply_once_and_lose_nothing ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running tests/wp17_search.rs (/work/target-qa2/debug/deps/wp17_search-c5418da6396c07ce)
+
+running 9 tests
+test file_level_hits_roles_and_owners ... ok
+test filters_or_within_and_across ... ok
+test grammar_classes_find_what_they_should ... ok
+test hit_fields_follow_the_contract ... ok
+test nfc_normalization_both_ways ... ok
+test cursors_go_stale_after_a_rebuild_or_an_incremental_change_and_are_bound_to_their_search ... ok
+test ranking_orders_exact_then_word_then_prefix_then_substring_and_ties_by_path ... ok
+test pagination_concatenates_to_the_full_list_without_duplicates ... ok
+test snapshot_swaps_only_forward ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/wp18c_review.rs (/work/target-qa2/debug/deps/wp18c_review-73385031df3025db)
+
+running 16 tests
+test l3_bad_subpack_slug_in_a_manifest_header_fails_at_parse ... ok
+test l1_large_glb_is_read_by_prefix_not_rejected ... ok
+test l5_relative_root_is_refused_and_missing_root_is_rechecked ... ok
+test l7_guard_refuses_two_active_assets_with_one_key ... ok
+test l7_standalone_keys_keep_their_extension_and_never_collide ... ok
+test l8_device_names_are_refused_in_pack_ids_and_release_versions ... ok
+test l9_sibling_companions_are_capped_per_folder ... ok
+test m2_read_error_is_counted_apart_from_rejections ... ok
+test m3_empty_cache_with_roots_refills_refs_and_animation ... ok
+test l6_swap_forward_refuses_a_lower_generation_of_another_epoch ... ok
+test m3_refilled_cache_changes_the_signature_so_sync_picks_it_up ... ok
+test m3_sync_with_roots_heals_a_deleted_cache_and_rejects_a_changed_file ... ok
+test m4_handle_of_another_pack_is_that_packs_error_on_sync_and_rebuild ... ok
+test m4_good_pack_still_applies_next_to_a_bad_one ... ok
+test m4_insert_failure_rolls_back_that_pack_only_and_keeps_old_rows ... ok
+test m5_reader_open_takes_the_shared_lock ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+
+     Running tests/wp23_lists.rs (/work/target-qa2/debug/deps/wp23_lists-0fe27a28f66e44c9)
+
+running 19 tests
+test asset_hits_keep_order_and_skip_unknown ... ok
+test a_broken_taxonomy_file_falls_back_to_v1 ... ok
+test family_honours_colour_folders_of_the_rule_pack ... ok
+test family_key_defaults_and_rule_pack_keys ... ok
+test family_groups_colour_and_variant_names_in_the_same_subpack ... ok
+test family_uses_the_default_keys_for_default_rule_packs ... ok
+test folders_cap_subfolders_at_200 ... ok
+test folders_list_subfolders_and_direct_assets ... ok
+test folders_refuse_bad_input ... ok
+test get_asset_follows_old_handles_and_rejects_malformed_keys ... ok
+test kit_memberships_report_roles ... ok
+test get_asset_matches_the_reader_queries_field_by_field ... ok
+test list_packs_counts_active_assets_and_marks_available ... ok
+test related_limits_and_errors ... ok
+test kits_come_from_kits_yaml_and_are_empty_without_it ... ok
+test taxonomy_counts_match_the_fixture_and_use_the_catalog_file ... ok
+test subpack_kit_and_rig_modes ... ok
+test taxonomy_v1_is_built_in_without_a_catalog_file ... ok
+test tombstoned_assets_read_their_last_files_from_the_ledger ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running unittests src/lib.rs (/work/target-qa2/debug/deps/asset_render-f1fa2e4a2ff79038)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/work/target-qa2/debug/deps/assetarium_cli-eeef3ebc85c3ff8f)
+
+running 1 test
+test support::tests::corrupt_data_exits_1_and_bad_input_exits_2 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/wp16_cli.rs (/work/target-qa2/debug/deps/wp16_cli-192e003db6ace363)
+
+running 6 tests
+test golden_doctor_problems ... ok
+test golden_old_handle_redirect ... ok
+test exit_codes_cover_every_class ... ok
+test pack_add_reports_warnings_on_stderr_in_text_mode_only ... ok
+test stdout_is_only_the_result_and_logs_go_to_stderr ... ok
+test golden_phase1_commands ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/wp18_cli.rs (/work/target-qa2/debug/deps/wp18_cli-a5f57bdd7c9fde2b)
+
+running 7 tests
+test h1_post_commit_failure_is_a_warning_and_rerun_says_already_added ... ok
+test doctor_reports_drift ... ok
+test l2_gitattributes_written_once ... ok
+test pending_manifest_resumes_when_identical_and_refuses_when_changed ... ok
+test per_pack_load_failures_are_stderr_warnings_with_clean_json ... ok
+test l9_corrupt_catalog_exits_1_and_locate_refuses_catalog_folder ... ok
+test rebuild_without_cache_restores_refs_dependent_output ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/wp21_cli.rs (/work/target-qa2/debug/deps/wp21_cli-ef686e48babe32ba)
+
+running 7 tests
+test folders_lists_subfolders_and_assets ... ok
+test folders_needs_a_pack_when_there_are_several_and_refuses_unknown_ones ... ok
+test kits_and_exit_codes ... ok
+test related_modes_and_exit_codes ... ok
+test show_reports_kit_membership ... ok
+test tags_are_empty_before_classification ... ok
+test taxonomy_lists_vocabulary_and_one_facet ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/wp21_mcp.rs (/work/target-qa2/debug/deps/wp21_mcp-0df8a4283516607e)
+
+running 11 tests
+2026-11-18T01:49:32.059672Z  WARN index: pack props could not be read, its stored rows are unchanged: /tmp/.tmpYP6rD7/catalog/packs/props/assets.ndjson:1: header: expected ident at line 1 column 2
+test a_damaged_pack_is_reported_as_a_warning ... ok
+2026-11-18T01:49:32.103606Z  WARN response error id=2 error=ErrorData { code: ErrorCode(-32602), message: "tool not found", data: None }
+test default_server_is_read_only_with_schemas_and_guidance ... ok
+test cli_json_equals_the_mcp_dto ... ok
+test flags_are_parsed_and_the_server_still_lists_the_read_tools ... ok
+test every_read_tool_returns_valid_structured_content ... ok
+test names_that_read_like_instructions_come_back_unchanged_as_data ... ok
+test stateless_2026_07_28_client ... ok
+test problems_are_tool_errors_with_helpful_messages ... ok
+test the_schema_validator_rejects_wrong_shapes ... ok
+test unconfigured_catalog_is_a_readable_tool_error ... ok
+test stdout_is_json_rpc_only_and_logs_go_to_stderr_and_a_file ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+     Running tests/wp22_cli.rs (/work/target-qa2/debug/deps/wp22_cli-fe43045815f69b43)
+
+running 3 tests
+test exit_codes_for_changed_selector_and_out_of_date_lock ... ok
+test import_and_sync_outside_a_project_find_nothing ... ok
+test golden_init_import_sync_check ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/wp24_import_tool.rs (/work/target-qa2/debug/deps/wp24_import_tool-dd2cee68084c762f)
+
+running 2 tests
+test import_tool_is_absent_without_allow_import ... ok
+test import_tool_is_scoped_and_writes_the_project_files ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+   Doc-tests asset_analyze
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests asset_catalog
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests asset_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests asset_render
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+real	5m24.837s
+user	9m40.644s
+sys	0m37.216s
