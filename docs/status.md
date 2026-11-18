@@ -1,19 +1,37 @@
 ---
 type: status
-updated: 2026-11-17
-current_phase: "3 — Pack update (in progress); Phases 4-6 being planned (Eric wants a full prototype)"
+updated: 2026-11-18
+current_phase: "6 — Desktop app at its gate (QA-6 fixes in WP-66); Phases 3-5 complete"
 blockers:
+  - "Windows-only checks (W1-W12) need Eric's laptop: computer use is off there, so the build scripts cannot be started remotely yet"
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
-  - "Phase 3: WP-30 interface freeze (architect), then WP-31 and WP-32 in parallel, WP-26 fixes for issues 18 and 20 (plan decisions 17-18), QA-3 replay, FE-3; stop at the Phase 3 gate"
-  - "After the Phase 3 gate: create the real catalog and add KayKit v5 from the OKF listing, then update to 6.1.0 (plan decision 19)"
-  - "Eric on Windows: `just ci`; Godot 4 import of a textured .glb with --dest, then `git status` (issue 17); 8.3 short names (issue 19); `pack add` of the whole KayKit folder; cold-open re-measure (issue 13); long paths and junctions"
-  - "Eric, on Windows: s5-bench walk on the KayKit folder; S3 tauri-shell selftest"
+  - "Merge WP-66 (QA-6 fixes: folder tree, search latency at 250k, name caps), then a short QA-6b through the bridge"
+  - "On Eric's laptop (when computer use is on, or by Eric): `.transfer\\win\\ci.cmd` (W1 `just ci`), then `just build` (W9) and `just dev` (W2)"
+  - "Eric: follow docs/runbooks/prototype.md to create the real catalog and add KayKit (v5 then 6.1.0), Kenney per top folder, LimeZu; then the Windows checklist"
+  - "Eric: confirm the Haiku model ID and a spending cap before any `classify llm submit` (nothing has been submitted)"
 ---
 
 # Status Log
 
 Newest session first.
+
+## Phases 3-6: the prototype (2026-11-18, overnight)
+
+Eric asked (17 Nov, 22:41) to keep working through the phases while he was away so he can try a fully featured prototype. Phase gates ran as internal QA and fresh-eyes reviews. `main` at the latest docs commit; fast-forwarded to your repo through git bundles; nothing pushed.
+
+| Phase | Delivered | Gate evidence |
+|---|---|---|
+| 3 Pack update | `pack update` (stage, `--apply`, tombstone gate, `--relink`), `pack diff`, `pack regroup`, `projects`, `pack add --from-manifest`, resumable hashing (`--budget-secs`, exit 6, `--no-cache`) | Both v5 → v6.1 replays reproduce S1 exactly; the real folders on the VM give the same numbers (QA-3). FE-3 (1 High) and QA-3/3b defects fixed (WP-33, WP-34) |
+| 4 Analyzers and previews | glTF/GLB, OBJ/MTL, FBX (binary and ASCII), images, sheets, atlases, audio, fonts; rig signatures and clips; CPU thumbnails (WebP), waveforms, font samples; 48-cell contact sheets; `analyze`, `thumbs`, `preview`; MCP `preview_assets` and thumbnail resources | 48-cell sheet 0.11-0.18 s warm, 0.95 s cold (bar 2 s); pathological dataset without a panic (QA-4). FE-4 (2 High: hostile font abort, transient failures remembered) fixed in WP-45 |
+| 5 Classification | Rules engine (port of S4), rule packs for KayKit, Kenney, LimeZu; tag files, `tags.yaml` overlay, effective labels; `classify`, review queue, audits; `tag` and MCP `tag_assets`; `migrate asset-index`; Haiku batch classifier built and tested offline only | Coverage on subsets: LimeZu 70.9 % (Python 71.4 %), KayKit 6 sub-packs 90.9 %, Kenney 2 kits 74.6 %; audits 17/20 on two samples; `migrate` on the real asset-index: 7 kits, 0 unmatched, source untouched (QA-5). Full collections on Windows (issue 25). FE-5 (1 High: API key would follow redirects) fixed in WP-55 |
+| 6 Desktop app | `assetarium-app` core (no Tauri dependency), dev bridge, Tauri shell from Iconarium, React UI (gallery, search, facets, folder tree, detail panel, multi-select), viewers (three.js 3D with rig clips, image with pixel grid, sheet slicer, audio, font), tag editor, import dialog, jobs, related lists, self-test page, icons, quick-start and runbooks | QA-6 through the bridge: self-test 12/12, 33/33 protocol probes, CORS and write gating, import through the app; defects D1 (folder tree), search latency at 250k (p95 389-1,464 ms vs 150 ms), D2 (huge names) in WP-66. FE-6 (1 High: grid blinked during long jobs) fixed in WP-65 |
+
+**Tests:** `just ci-core` 645 Rust tests and `just ci-ui` 130 UI tests at WP-65.
+
+**Choices made under ambiguity (all recorded in plan §10, contract §18-§19 and issues):** the UI gate runs on mock data plus the dev bridge, since the Tauri crate cannot compile without WebKitGTK; the Haiku batch is never submitted (cost); Kenney is added per top folder because its rule pack matches sub-pack names; KayKit's `neutral` colour folder maps to `grey`; the "v5" KayKit folder on your drive holds v6.1 content, so v5 comes from the OKF listing (issue 22); the 250k search bar is measured again natively (W10).
+
+**Process notes:** two merge-only compile breaks (lessons 15, 20) were caught by running the full gate after each merge; container disk ran out twice until the dev profile switched to line tables only (lesson 21); every server restart resumed the running agents from their transcripts.
 
 ## Session: 2026-11-17 (late night) — Eric away; working toward a full prototype
 
