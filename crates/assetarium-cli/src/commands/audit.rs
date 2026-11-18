@@ -2,7 +2,10 @@
 
 use std::process::ExitCode;
 
-use crate::Global;
+use asset_catalog::classify::audit::{self, AuditReport, AuditSampleRequest, AuditSource};
+use asset_catalog::CatalogError;
+
+use crate::{exit, support, Global};
 
 #[derive(clap::Args, Debug)]
 pub struct Args {
@@ -34,7 +37,91 @@ pub enum Sub {
     },
 }
 
+fn print_report(r: &AuditReport) {
+    println!(
+        "audit {}: judged {}, correct {}, accuracy {:.4}",
+        r.audit, r.judged, r.correct, r.accuracy
+    );
+    for (f, a) in &r.by_field {
+        println!("  {f}: {a:.4}");
+    }
+    for d in r.disagreements.iter().take(20) {
+        println!(
+            "  {} {} {}: labelled {:?}, verdict {:?}, rule {:?}",
+            d.id, d.name, d.field, d.labelled, d.verdict, d.rule
+        );
+    }
+}
+
 pub fn run(global: &Global, args: Args) -> ExitCode {
-    let _ = args;
-    crate::not_yet(global, "audit", "WP-53")
+    support::run(global, |cfg| match args.command {
+        Sub::Sample {
+            pack,
+            source,
+            n,
+            seed,
+        } => {
+            let source = match source.as_str() {
+                "rules" => AuditSource::Rules,
+                "llm" => AuditSource::Llm,
+                other => {
+                    return Err(CatalogError::Invalid(format!(
+                        "--source must be rules or llm, not {other:?}"
+                    )))
+                }
+            };
+            let s = audit::sample(
+                cfg,
+                &AuditSampleRequest {
+                    pack,
+                    source,
+                    n,
+                    seed,
+                },
+            )?;
+            if global.json {
+                support::print_json(&s);
+            } else {
+                println!(
+                    "audit {}: {} items\n  sample {}\n  verdicts {}",
+                    s.audit, s.items, s.sample_file, s.verdicts_file
+                );
+                for p in &s.sheets {
+                    println!("  sheet {p}");
+                }
+            }
+            Ok(exit::OK)
+        }
+        Sub::Report { pack, audit: id } => {
+            let r = audit::report(cfg, &pack, &id)?;
+            if global.json {
+                support::print_json(&r);
+            } else {
+                print_report(&r);
+            }
+            Ok(exit::OK)
+        }
+        Sub::Accept {
+            pack,
+            audit: id,
+            min,
+        } => {
+            let r = audit::accept(cfg, &pack, &id, min)?;
+            let ok = r.judged > 0 && r.accuracy >= min;
+            if global.json {
+                support::print_json(&r);
+            } else {
+                print_report(&r);
+                if ok {
+                    println!("accepted");
+                } else {
+                    eprintln!(
+                        "not accepted: accuracy {:.4} is below {min}; nothing written",
+                        r.accuracy
+                    );
+                }
+            }
+            Ok(if ok { exit::OK } else { exit::CHECK_FAILED })
+        }
+    })
 }

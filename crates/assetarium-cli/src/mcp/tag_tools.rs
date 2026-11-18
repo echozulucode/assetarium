@@ -7,7 +7,7 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
 use rmcp::{tool, tool_router, ErrorData};
 
-use super::Server;
+use super::{blocking, fail, structured, Server};
 
 #[tool_router(router = tag_tool_router, vis = "pub(super)")]
 impl Server {
@@ -20,7 +20,25 @@ impl Server {
         &self,
         Parameters(req): Parameters<TagRequest>,
     ) -> Result<CallToolResult, ErrorData> {
-        let _ = req;
-        todo!("WP-53")
+        let cfg = self.state.cfg.clone();
+        tracing::info!(tool = "tag_assets", ids = req.ids.len(), "call");
+        Ok(
+            match blocking(move || asset_catalog::tagging::tag(&cfg, &req)).await {
+                Ok(r) => {
+                    let text = format!(
+                        "{} asset(s) updated, {} not found, files: {}",
+                        r.updated.len(),
+                        r.not_found.len(),
+                        if r.files.is_empty() {
+                            "none changed".to_owned()
+                        } else {
+                            r.files.join(", ")
+                        }
+                    );
+                    structured(&r, text)
+                }
+                Err(e) => fail(e),
+            },
+        )
     }
 }
