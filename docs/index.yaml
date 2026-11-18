@@ -51,6 +51,14 @@ docs:
     type: reference
     status: active
     note: "Contract v5 work packages and schedule for Phases 4-6"
+  - file: docs/runbooks/prototype.md
+    type: reference
+    status: active
+    note: "Exact commands to build Eric's real catalog and try the prototype on Windows"
+  - file: docs/runbooks/windows-checklist.md
+    type: reference
+    status: active
+    note: "What only Eric can verify on Windows (W1-W12 and earlier items)"
   - file: features/README.md
     type: reference
     status: active
