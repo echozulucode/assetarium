@@ -1,0 +1,65 @@
+{
+ "coverage": {
+  "units_classifiable": 4778,
+  "kind_only_units": 0,
+  "families": 1339,
+  "T0.9": {
+   "classified": 3805,
+   "classified_pct": 79.64,
+   "residual": 973,
+   "residual_pct": 20.36,
+   "residual_families": 444,
+   "residual_families_pct": 33.16,
+   "tier3_sheets_of_24_families": 19
+  },
+  "T0.7": {
+   "classified": 3939,
+   "classified_pct": 82.44,
+   "residual": 839,
+   "residual_pct": 17.56,
+   "residual_families": 372,
+   "residual_families_pct": 27.78,
+   "tier3_sheets_of_24_families": 16
+  },
+  "facet_coverage_pct": {
+   "animated": 0.8,
+   "colour": 60.5,
+   "perspective": 100.0,
+   "rigged": 2.1,
+   "style": 100.0,
+   "theme": 85.3,
+   "variant": 74.7
+  },
+  "units_with_any_content_facet_pct": 100.0
+ },
+ "info": {
+  "okf_head": "n/a",
+  "okf_records": 4778,
+  "okf_category_counts": {
+   "animations": 36,
+   "assets": 4677,
+   "characters": 65
+  },
+  "oracle_mismatches": 1,
+  "oracle_mismatch_list": [
+   [
+    "characters",
+    "MM4/Monster Costume/building_C_broken",
+    "model",
+    false
+   ]
+  ],
+  "oracle_by_class": {
+   "characters": 1
+  },
+  "fbx_only_units": 345,
+  "kind_only_by_kind": {}
+ },
+ "rule_usage": {
+  "role": 199,
+  "conflict": 371,
+  "dict": 3708,
+  "none": 465,
+  "headfirst": 35
+ }
+}
