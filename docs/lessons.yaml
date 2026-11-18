@@ -127,3 +127,22 @@ lessons:
       Type hand-editable fields with the validated newtype at the parse boundary instead of validating where they
       are used.
     applied: true
+
+  - id: 15
+    date: 2026-11-17
+    source: "phase-2"
+    category: process
+    lesson: |
+      Two parallel work packages merged without textual conflicts but did not compile together (WP-21 typed the
+      asset status and changed the logging signature that WP-22 called). Run the full gate after every merge,
+      and announce signature changes to shared helpers before parallel work starts.
+    applied: true
+
+  - id: 16
+    date: 2026-11-17
+    source: "issue-10"
+    category: architecture
+    lesson: |
+      Give every crate boundary a read API before a second crate needs the data; otherwise the second crate
+      learns the schema and two crates must change together.
+    applied: true

@@ -129,32 +129,41 @@ issues:
   - id: 10
     date: 2026-11-17
     title: "Catalog crate runs its own SQL for show, resolve and packs"
-    status: open
+    status: resolved
     description: |
       Core has no read API for one asset or for packs, so asset-catalog queries the index directly. Two crates now know the schema.
-    attempts: []
-    resolution: "Phase 2 (WP-23 or WP-21): core read helpers (get_asset, list_packs) and remove SQL from asset-catalog"
-    lesson: ""
+    attempts:
+      - date: 2026-11-17
+        action: "WP-23 core read API (index::read); WP-21 switched asset-catalog to it"
+        outcome: "asset-catalog has no SQL; wp16 goldens byte-identical"
+    resolution: "Schema knowledge lives in asset-core only"
+    lesson: "Give every crate boundary a read API before a second crate needs the data."
 
   - id: 11
     date: 2026-11-17
     title: "CLI deviations: no `doctor --catalog`; no rolling log file (first part recorded in contract v2 §9)"
-    status: open
+    status: resolved
     description: |
       `--catalog DIR` is a global flag, so a doctor-specific `--catalog` switch would clash; doctor always checks the catalog. The rolling log file (tracing-appender) is not implemented; logs go to stderr only.
-    attempts: []
-    resolution: "Contract §9 note at the next revision; add tracing-appender in Phase 2 with the MCP server, which needs a log file"
-    lesson: ""
+    attempts:
+      - date: 2026-11-17
+        action: "WP-21: daily rolling log file in <data>/logs for mcp; doctor --catalog recorded in contract v2 §9"
+        outcome: "test stdout_is_json_rpc_only_and_logs_go_to_stderr_and_a_file"
+    resolution: "Both deviations closed"
+    lesson: "A server that owns stdout needs its log file from the first release."
 
   - id: 12
     date: 2026-11-17
     title: "Asset-level name globs match only the asset name"
-    status: open
+    status: resolved
     description: |
       Per §7 the asset-level filename slot is the asset name, so `*.fbx` finds nothing at asset level (it works with --files or as a path glob `*/*.fbx`). Agents may try it.
-    attempts: []
-    resolution: "MCP server instructions (WP-21) tell agents to use the `formats` filter; revisit if agents stumble"
-    lesson: ""
+    attempts:
+      - date: 2026-11-17
+        action: "WP-21: MCP server instructions tell agents that name globs match asset names and to use the formats filter"
+        outcome: "checked in default_server_is_read_only_with_schemas_and_guidance"
+    resolution: "Guidance in place; revisit if QA-2 or real agents stumble"
+    lesson: "Document query-language limits where the agent reads them: the server instructions."
 
   - id: 13
     date: 2026-11-17
