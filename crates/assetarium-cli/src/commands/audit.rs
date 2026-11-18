@@ -48,6 +48,18 @@ fn print_report(r: &AuditReport) {
     for (f, a) in &r.by_field {
         println!("  {f}: {a:.4}");
     }
+    if !r.unknown_verdicts.is_empty() {
+        eprintln!(
+            "warning: {} verdict id(s) are not in the sample and were ignored: {}",
+            r.unknown_verdicts.len(),
+            r.unknown_verdicts
+                .iter()
+                .take(10)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
     for d in r.disagreements.iter().take(20) {
         println!(
             "  {} {} {}: labelled {:?}, verdict {:?}, rule {:?}",

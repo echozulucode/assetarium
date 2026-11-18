@@ -245,17 +245,24 @@ impl ServerHandler for Server {
 }
 
 /// Why `dir` may not be an import target: it lies inside the catalog or inside a pack folder (I5).
-fn inside_catalog_or_pack(cfg: &Config, dir: &std::path::Path) -> Option<&'static str> {
+fn inside_catalog_or_pack(cfg: &Config, dir: &std::path::Path) -> Option<String> {
     if let Some(cat) = cfg.catalog.as_ref().and_then(|c| c.canonicalize().ok()) {
         if dir.starts_with(&cat) {
-            return Some("inside the catalog folder");
+            return Some("inside the catalog folder".into());
+        }
+        if cat.starts_with(dir) {
+            return Some("a folder that contains the catalog".into());
         }
     }
     if let Ok(roots) = asset_core::paths::Roots::load(&cfg.roots) {
         for p in roots.packs() {
             if let Ok(root) = roots.root(p) {
-                if dir.starts_with(root) {
-                    return Some("inside a pack folder");
+                let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+                if dir.starts_with(&root) {
+                    return Some(format!("inside the folder of pack {p}"));
+                }
+                if root.starts_with(dir) {
+                    return Some(format!("a folder that contains the root of pack {p}"));
                 }
             }
         }

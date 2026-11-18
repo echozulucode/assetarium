@@ -397,8 +397,9 @@ fn overlay_edits() {
     assert_eq!(
         a.tags,
         TagDelta {
+            // banner was added by the overlay, so removing it cancels the add (WP-56)
             add: vec!["flag".into(), "pattern-a".into()],
-            remove: vec!["banner".into()]
+            remove: vec![]
         }
     );
     assert_eq!(a.category.as_deref(), Some("sign-decor"));
@@ -421,14 +422,20 @@ fn overlay_edits() {
     assert_eq!(
         a.tags,
         TagDelta {
+            // WP-56 (issue 26 D5): removing a tag the overlay itself added cancels the add.
             add: vec!["banner".into(), "pattern-a".into()],
-            remove: vec!["flag".into()]
+            remove: vec![]
         }
     );
     // an entry that ends empty is dropped; an entry with an unknown key stays
     let mut e4 = te(B);
     e4.add = vec!["x".into()];
     apply_edits(d.path(), "p", &[e4], &clock).unwrap();
+    let mut e7 = te(B);
+    e7.remove = vec!["x".into()];
+    apply_edits(d.path(), "p", &[e7], &clock).unwrap();
+    // x was added by the overlay: the add is cancelled and no removal is recorded
+    assert!(!read_overrides(&dir).unwrap().contains_key(B));
     let mut e7 = te(B);
     e7.remove = vec!["x".into()];
     apply_edits(d.path(), "p", &[e7], &clock).unwrap();

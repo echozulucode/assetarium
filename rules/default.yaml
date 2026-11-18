@@ -11,7 +11,7 @@ grouping:
   standalone_overrides: []
   family: { strip_suffix_tokens: [], colour_folders: [] }
 classification:
-  version: "default@1"
+  version: "default@2"
   # Stop list: tokens dropped everywhere (carry no meaning for classification).
   stop:
     - assets
@@ -138,8 +138,8 @@ classification:
       furniture: [picnic, table, chair, bed, sofa, couch, armchair, stool, bench, desk, shelf, shelves, bookcase, cabinet, wardrobe, rug, fridge, stove, sink, bathtub, toilet, dresser, nightstand, counter, kitchencounter, kitchentable, kitchencabinet, kitchen, television, tv, pictureframe, ottoman, cushion, pillow, mirror, curtain, curtains, fireplace, oven, microwave, dishwasher, bathroom, loungechair, lounge, bunk, drawer, drawers, tablecloth, bookshelf, sideboard, bar_counter]
       vehicle: [catapult, ballista, trebuchet, car, cars, truck, bus, taxi, sedan, hatchback, stationwagon, van, tractor, train, locomotive, boat, ship, ships, plane, helicopter, bike, motorcycle, ambulance, watercraft, kart, spacetruck, trailer, spaceship, ufo, submarine, sailboat, rocket, tank_vehicle, scooter, jeep, police, firetruck, excavator, bulldozer, crane_vehicle, tram, airplane, yacht, canoe, raft]
       light: [lamp, lantern, torch, candle, streetlight, chandelier, lightbulb, spotlight, floodlight, lamppost, candelabra]
-      sign-decor: [sign, signage, signpost, banner, flag, poster, billboard, painting, statue, wreath, ornament, plaque, trophy, tapestry, bunting, garland, stocking, snowman, present, presents, gift]
-      building: [building, buildings, house, castle, tower, barn, windmill, watermill, lumbermill, church, shop, shack, cabin, hut, villa, fortress, mansion, skyscraper, factory, warehouse, lighthouse, temple, shrine, barracks, blacksmith, archeryrange, tavern, stable, workshop, home, hq_building, market, bakery, tent, igloo, cottage, bungalow, hangar, silo, mill, outpost, watchtower, townhall, monastery, inn]
+      sign-decor: [sign, signage, signpost, banner, flag, poster, billboard, painting, statue, wreath, ornament, plaque, trophy, tapestry, bunting, garland, stocking, snowman]
+      building: [windturbine, building, buildings, house, castle, tower, barn, windmill, watermill, lumbermill, church, shop, shack, cabin, hut, villa, fortress, mansion, skyscraper, factory, warehouse, lighthouse, temple, shrine, barracks, blacksmith, archeryrange, tavern, stable, workshop, home, hq_building, market, bakery, tent, igloo, cottage, bungalow, hangar, silo, mill, outpost, watchtower, townhall, monastery, inn]
       building-part: [wall, walls, roof, door, doorway, window, stairs, stair, steps, pillar, column, arch, balcony, chimney, foundation, scaffold, ceiling, corridor, floor, floors, roofmodule, basemodule, bracing, awning, shutters, doorframe, windowframe, staircase, ladder, ramp, beam, rafter, gable, dormer, porch]
       terrain: [rock, rocks, hill, hills, cliff, mountain, mountains, ground, terrain, dirt, soil, sand, mud, lava, boulder, boulders, coast, cave, island, crater, volcano, snow, ice, dune, slope]
       vegetation: [seaweed, kelp, coral, tree, trees, bush, bushes, grass, plant, plants, flower, flowers, leaf, leaves, shrub, palm, pine, cactus, fern, trunk, stump, mushroom, crop, crops, wheat, hedge, foliage, vine, weed, bamboo, sapling, lily, reed, moss, clover, bramble]
@@ -150,7 +150,7 @@ classification:
       effect: [explosion, smoke, spark, sparks, splash, particle, particles, muzzle, flash, shockwave, puff, burst, magic, splat, sparkle, fire, flame, flames, bubble, bubbles, lightning, dust, debris, trail_effect, smoke_puff]
       cursor: [cursor, pointer, crosshair, crossair]
       background: [background, backgrounds, sky, cloud, clouds, parallax, landscape, wallpaper, skybox, horizon, sunset, skyline]
-      prop: [anvil, book, books, scroll, potion, key, coin, coins, gem, gems, diamond_gem, nugget, money, swiper, lever, conveyor, turret, cannon, signboard, mailbox, hydrant, dumpster, pipe, pipes, fan, hay, log, logs, planks, plank, bone, bones, skull, coffin, grave, gravestone, tombstone, cobweb, bell, rope, chain, chains, hook, wheel, axle, gear, gears, cog, battery, antenna, satellite, radar, robot_prop, pumpkin, target, dummy, anchor, compass, telescope, globe, map_prop, parachute, balloon, kite, ball, basketball, football, soccer, trophy_prop, lock, padlock, switch_prop, button_prop, panel_prop, generator, lab, flask, bomb_prop, horseshoe, wreck, scarecrow, windturbine, solar, cable, cables, wire, wires, ladder_prop, scaffolding]
+      prop: [present, presents, gift, anvil, book, books, scroll, potion, key, coin, coins, gem, gems, diamond_gem, nugget, money, swiper, lever, conveyor, turret, cannon, signboard, mailbox, hydrant, dumpster, pipe, pipes, fan, hay, log, logs, planks, plank, bone, bones, skull, coffin, grave, gravestone, tombstone, cobweb, bell, rope, chain, chains, hook, wheel, axle, gear, gears, cog, battery, antenna, satellite, radar, robot_prop, pumpkin, target, dummy, anchor, compass, telescope, globe, map_prop, parachute, balloon, kite, ball, basketball, football, soccer, trophy_prop, lock, padlock, switch_prop, button_prop, panel_prop, generator, lab, flask, bomb_prop, horseshoe, wreck, scarecrow, solar, cable, cables, wire, wires, ladder_prop, scaffolding]
       hazard: [spike, spikes, trap, traps, saw, sawblade, spikeblock]
       glyph: [glyph, glyphs, letter, letters, digit, digits, alphabet]
     audio:
@@ -169,6 +169,9 @@ classification:
   phrases:
     light tower: light
     hot dog: food
+    ammo crate: container
+    gift box: container
+    present box: container
     ice cream: food
     bus stop: sign-decor
     gas station: building

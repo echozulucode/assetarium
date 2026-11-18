@@ -10,7 +10,7 @@ grouping:
   standalone_overrides: []
   family: { strip_suffix_tokens: [], colour_folders: [] }
 classification:
-  version: "limezu@1"
+  version: "limezu@2"
   # Grammar: ME_Singles_<Theme>_<NN>x<NN>_<Name>_<N>. The theme words are in the file name (S4 stripped the
   # theme before tokenising; the engine sees the whole stem). Every word of the theme
   # names is a stop token: they would otherwise label every unit of a theme (fences, building, "police
@@ -42,6 +42,8 @@ classification:
     10_vehicles_singles_16x16: vehicle
     10_vehicles_singles_32x32: vehicle
     10_vehicles_singles_48x48: vehicle
+  # `Hot_Dog_Cart`: phrase `hot dog` (food) would win and phrases are two tokens; a trailing `cart` is a vehicle.
+  head_last: {cart: vehicle}
   pack_theme:
     '^Modern_Exteriors': modern-city
   # Theme-specific overrides of S4 (grass -> terrain in the terrain, camping and garden themes) cannot be
