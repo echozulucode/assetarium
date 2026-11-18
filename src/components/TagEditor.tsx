@@ -7,6 +7,7 @@ import { errorMessage, normalizeError } from "../api/errors";
 import { backend } from "../app/backendRef";
 import { NO_EDITS, addTag, categoriesFor, categoryProvisional, hasEdits, kindParents, removeTag, sourceLabel, tagRows, toRequest, type TagEdits, type TagRow } from "../app/tagEdits";
 import { useTaxonomy } from "../app/taxonomy";
+import { clipText } from "../lib/format";
 import { useDetail } from "../stores/detailStore";
 import { useSearch } from "../stores/searchStore";
 import { toast, useUi } from "../stores/uiStore";
@@ -41,7 +42,7 @@ export function TagEditor({ ids, tags = [], category, kind }: TagEditorProps) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const tax = useTaxonomy();
+  const tax = useTaxonomy(editing);
   const rows = useMemo(() => tagRows(tags), [tags]);
   const names = useMemo(() => rows.map((r) => r.tag), [rows]);
   const catProvisional = categoryProvisional(category, tags);
@@ -150,8 +151,8 @@ export function TagEditor({ ids, tags = [], category, kind }: TagEditorProps) {
                 data-provisional={r.provisional ? "1" : "0"}
                 className={["flex h-[22px] items-center gap-1 rounded-full pr-1 pl-2 text-[11.5px]", r.provisional ? "border border-dashed border-line-strong text-fg-muted" : "bg-surface-2 text-fg", removed ? "line-through opacity-50" : ""].join(" ")}
               >
-                <button type="button" disabled={editing} onClick={() => filterBy(r.tag)} className="focus-ring rounded-[4px] disabled:cursor-default">
-                  {r.tag}
+                <button type="button" disabled={editing} onClick={() => filterBy(r.tag)} className="focus-ring max-w-[260px] truncate rounded-[4px] disabled:cursor-default">
+                  {clipText(r.tag, 128)}
                 </button>
                 <span className={`pr-1 text-[9.5px] uppercase ${r.provisional ? "text-warning" : "text-fg-subtle"}`}>
                   {r.provisional ? `${sourceLabel(r)}?` : sourceLabel(r) === "you" ? "you" : ""}

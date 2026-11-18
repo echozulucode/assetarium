@@ -5,6 +5,7 @@ import type { RelatedResponse } from "../api/types";
 import { useDetail } from "../stores/detailStore";
 import { useSearch } from "../stores/searchStore";
 import { KindIcon } from "./KindIcon";
+import { clipText, clipTitle } from "../lib/format";
 
 const MODES: { id: RelatedResponse["mode"]; label: string; title: string }[] = [
   { id: "family", label: "Family", title: "Variants of the same item" },
@@ -51,11 +52,11 @@ export function RelatedList() {
                   s.setQuery(r.name);
                   void s.runNow();
                 }}
-                title={`Search for ${r.name}${typeof r.why === "string" ? ` (${r.why})` : ""}`}
+                title={clipTitle(`Search for ${clipText(r.name, 900)}${typeof r.why === "string" ? ` (${clipText(r.why, 100)})` : ""}`)}
                 className="focus-ring flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-surface-2"
               >
                 <KindIcon kind={r.kind} size={12} className="shrink-0 text-fg-subtle" />
-                <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg">{r.name}</span>
+                <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg">{clipText(r.name)}</span>
                 <span className="shrink-0 text-[11px] text-fg-subtle">{r.formats.slice(0, 2).join(" ")}</span>
                 <ChevronRight size={12} className="shrink-0 text-fg-subtle" />
               </button>

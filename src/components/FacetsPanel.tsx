@@ -1,9 +1,10 @@
 import { Check, ChevronDown, ChevronRight, Folder, FolderOpen, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { FacetGroup, FilterSpec, PackDto } from "../api/types";
+import { errorMessage } from "../api/errors";
 import { backend } from "../app/backendRef";
 import { canonGroup, GROUP_ORDER, groupLabel, hasFilters, isActive, toggleFilter } from "../lib/filters";
-import { formatCount } from "../lib/format";
+import { clipText, formatCount } from "../lib/format";
 import { useApp } from "../stores/appStore";
 import { useSearch } from "../stores/searchStore";
 
@@ -157,7 +158,7 @@ function ValueRow({ label, count, active, onClick }: { label: string; count: num
       className={["focus-ring flex h-[26px] w-full items-center gap-2 rounded-[6px] px-2 text-left transition-colors duration-100", active ? "bg-accent-soft" : "hover:bg-surface-2", count === 0 && !active ? "opacity-50" : ""].join(" ")}
     >
       <span className={["flex h-[14px] w-[14px] shrink-0 items-center justify-center rounded-[4px] border transition-colors", active ? "border-accent bg-accent text-accent-fg" : "border-line-strong"].join(" ")}>{active && <Check size={10} strokeWidth={3} />}</span>
-      <span className={`min-w-0 flex-1 truncate text-[12.5px] ${active ? "font-medium text-fg" : "text-fg-muted"}`}>{label}</span>
+      <span className={`min-w-0 flex-1 truncate text-[12.5px] ${active ? "font-medium text-fg" : "text-fg-muted"}`}>{clipText(label)}</span>
       <span className="shrink-0 text-[11.5px] text-fg-subtle tnum">{formatCount(count)}</span>
     </button>
   );
@@ -203,17 +204,31 @@ export function clearFolderCache(): void {
 function FolderNode({ pack, label, path, depth, count, filters }: { pack: string; label: string; path: string; depth: number; count: number; filters: FilterSpec }) {
   const [open, setOpen] = useState(false);
   const [kids, setKids] = useState<Listing["subfolders"] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const active = (filters.packs ?? []).length === 1 && filters.packs![0] === pack && (filters.folder ?? "") === path && (path !== "" || filters.folder == null);
   const generation = useSearch((s) => s.generation);
 
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    void loadListing(pack, path).then((l) => alive && setKids(l.subfolders));
+    // WP-66 D1: a failed listing shows an error row with a retry, never an unhandled rejection.
+    loadListing(pack, path).then(
+      (l) => {
+        if (!alive) return;
+        setFailed(null);
+        setKids(l.subfolders);
+      },
+      (e: unknown) => {
+        if (!alive) return;
+        setKids(null);
+        setFailed(errorMessage(e));
+      },
+    );
     return () => {
       alive = false;
     };
-  }, [open, pack, path, generation]);
+  }, [open, pack, path, generation, attempt]);
 
   const select = () => {
     const s = useSearch.getState();
@@ -229,10 +244,20 @@ function FolderNode({ pack, label, path, depth, count, filters }: { pack: string
         </button>
         <button type="button" onClick={select} aria-pressed={active} className="focus-ring flex min-w-0 flex-1 items-center gap-1.5 rounded-[5px] text-left">
           {open ? <FolderOpen size={13} className="shrink-0 text-fg-subtle" /> : <Folder size={13} className="shrink-0 text-fg-subtle" />}
-          <span className={`min-w-0 flex-1 truncate text-[12.5px] ${active ? "font-medium text-fg" : "text-fg-muted"}`}>{label}</span>
+          <span className={`min-w-0 flex-1 truncate text-[12.5px] ${active ? "font-medium text-fg" : "text-fg-muted"}`}>{clipText(label)}</span>
           <span className="shrink-0 text-[11.5px] text-fg-subtle tnum">{formatCount(count)}</span>
         </button>
       </div>
+      {open && failed !== null && (
+        <div role="alert" className="flex min-h-[26px] items-center gap-1.5 pr-2 text-[12px] text-danger" style={{ paddingLeft: 28 + depth * 12 }}>
+          <span className="min-w-0 flex-1 truncate" title={failed.slice(0, 1024)}>
+            Could not list folders
+          </span>
+          <button type="button" onClick={() => setAttempt((a) => a + 1)} className="focus-ring shrink-0 rounded-[5px] px-1.5 py-0.5 text-[12px] text-accent hover:bg-accent-soft">
+            Retry
+          </button>
+        </div>
+      )}
       {open && kids && kids.map((k) => <FolderNode key={k.path} pack={pack} label={k.name} path={k.path} depth={depth + 1} count={k.assets} filters={filters} />)}
     </div>
   );

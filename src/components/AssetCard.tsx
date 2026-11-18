@@ -10,8 +10,11 @@ import { useCard } from "../stores/cardCache";
 import { useSelection } from "../stores/selectionStore";
 import { useUi } from "../stores/uiStore";
 import { KindIcon } from "./KindIcon";
+import { TITLE_MAX, clipText, clipTitle } from "../lib/format";
 
 const DRAG_THRESHOLD = 5;
+/** A thumbnail that loads within this long appears without the fade. */
+const FADE_AFTER_MS = 120;
 
 const MATCH: Record<string, { label: string; icon: typeof TextQuote }> = {
   path: { label: "matched path", icon: Route },
@@ -53,6 +56,11 @@ export const AssetCard = memo(function AssetCard({ pos, row, layout }: Props) {
   const base = card ? backend().thumbnailUrl(card, thumbSizeFor(layout.cardWidth)) : null;
   const src = base !== null && retrying?.base === base && retrying.due ? (retryUrl(base) ?? base) : base;
   const isLoaded = src !== null && loaded === src;
+  // Fade in only a thumbnail that took a while; a cached one appears at once, so the frames
+  // after a search do not animate dozens of images (WP-66).
+  const requested = useRef<{ src: string | null; at: number }>({ src: null, at: 0 });
+  if (requested.current.src !== src) requested.current = { src, at: performance.now() };
+  const [fade, setFade] = useState(false);
   const isFailed = src !== null && failed === src;
   const waiting = base !== null && retrying?.base === base && !retrying.due;
   const previous = card && shown && shown.id === card.id && shown.src !== src && !isLoaded && !isFailed ? shown.src : null;
@@ -131,7 +139,7 @@ export const AssetCard = memo(function AssetCard({ pos, row, layout }: Props) {
       data-pos={pos}
       data-asset-id={card?.id}
       data-ready={card ? "1" : "0"}
-      title={card ? `${card.name}\n${card.handle}` : undefined}
+      title={card ? clipTitle(`${clipText(card.name, TITLE_MAX - 80)}\n${clipText(card.handle, 64)}`) : undefined}
       onPointerDown={onPointerDown}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
@@ -145,7 +153,7 @@ export const AssetCard = memo(function AssetCard({ pos, row, layout }: Props) {
       style={{ width: layout.cardWidth, height: layout.cardHeight }}
     >
       <div className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-[7px] bg-tile transition-colors duration-150 group-hover:bg-tile-hover" style={{ height: layout.thumbHeight - 8 }}>
-        {card && !isLoaded && !isFailed && !previous && <div className="skeleton absolute inset-[24%] rounded-[8px] bg-tile-hover" />}
+        {card && !isLoaded && !isFailed && !previous && <div className="skeleton-still absolute inset-[24%] rounded-[8px] bg-tile-hover" />}
         {previous && <img src={previous} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-contain p-[10%]" />}
         {src && !isFailed && !waiting && (
           <img
@@ -155,11 +163,12 @@ export const AssetCard = memo(function AssetCard({ pos, row, layout }: Props) {
             draggable={false}
             decoding="async"
             onLoad={() => {
+              setFade(performance.now() - requested.current.at > FADE_AFTER_MS);
               setLoaded(src);
               if (card) setShown({ id: card.id, src });
             }}
             onError={onImgError}
-            className="pointer-events-none relative h-full w-full object-contain p-[10%] transition-opacity duration-150"
+            className={`pointer-events-none relative h-full w-full object-contain p-[10%] ${fade ? "transition-opacity duration-150" : ""}`}
             style={{ opacity: isLoaded ? 1 : 0 }}
           />
         )}
@@ -199,7 +208,7 @@ export const AssetCard = memo(function AssetCard({ pos, row, layout }: Props) {
       <div className="flex min-w-0 flex-1 flex-col justify-center px-1.5">
         {card ? (
           <>
-            <div className="truncate text-[12.5px] leading-[18px] font-medium text-fg">{card.name}</div>
+            <div className="truncate text-[12.5px] leading-[18px] font-medium text-fg">{clipText(card.name)}</div>
             {match ? (
               <div className="flex min-w-0 items-center gap-1 text-[11px] leading-4 text-accent" title={match.label}>
                 <match.icon size={11} strokeWidth={2.2} className="shrink-0 opacity-80" />
@@ -207,15 +216,15 @@ export const AssetCard = memo(function AssetCard({ pos, row, layout }: Props) {
               </div>
             ) : (
               <div className="flex min-w-0 items-center justify-between gap-2 text-[11px] leading-4 text-fg-subtle">
-                <span className="truncate">{card.subpack ? `${card.pack} / ${card.subpack}` : card.pack}</span>
-                <span className="shrink-0 uppercase tracking-wide">{card.formats.slice(0, 2).join(" ")}</span>
+                <span className="truncate">{clipText(card.subpack ? `${card.pack} / ${card.subpack}` : card.pack)}</span>
+                <span className="shrink-0 uppercase tracking-wide">{clipText(card.formats.slice(0, 2).join(" "), 16)}</span>
               </div>
             )}
           </>
         ) : (
           <>
-            <div className="skeleton my-[5px] h-2 w-2/3 rounded-full bg-tile" />
-            <div className="skeleton h-1.5 w-1/3 rounded-full bg-tile" />
+            <div className="skeleton-still my-[5px] h-2 w-2/3 rounded-full bg-tile" />
+            <div className="skeleton-still h-1.5 w-1/3 rounded-full bg-tile" />
           </>
         )}
       </div>

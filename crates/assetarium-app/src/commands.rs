@@ -72,8 +72,9 @@ pub const WRITE_COMMANDS: [&str; 5] = [
 const MAX_CARD_ROWS: usize = 2_000;
 /// Values listed per facet (the rest is `other`, §19.5.6 "top 50").
 const MAX_FACET_VALUES: usize = 50;
-/// Assets per `list_folders` call.
-const MAX_FOLDER_ASSETS: usize = 500;
+/// Assets per `list_folders` call: the core's own maximum (WP-66 D1: 500 here against 200 in
+/// asset-core made every call fail).
+pub const MAX_FOLDER_ASSETS: usize = asset_core::search::lists::MAX_FOLDER_ASSETS;
 /// IDs per `copy_paths` / drag-out.
 const MAX_IDS: usize = 500;
 /// Background index refresh (the reader's throttle, §6).

@@ -33,8 +33,11 @@ export function toArrayBuffer(raw: unknown): ArrayBuffer {
   throw normalizeError({ kind: "error", message: "unexpected search reply" });
 }
 
+/** `{id}/{size}?v={token}` for the `thumb` protocol and the bridge's `/thumb/`. The ID is encoded
+ *  too (WP-66 D4): a hostile ID such as `../x?y` stays one path segment, which the backend refuses
+ *  because real IDs are `[A-Za-z0-9_-]`. */
 export function thumbPath(card: { id: string; thumbVersion: string }, size: number): string {
-  return `${card.id}/${size}?v=${encodeURIComponent(card.thumbVersion)}`;
+  return `${encodeURIComponent(card.id)}/${size}?v=${encodeURIComponent(card.thumbVersion)}`;
 }
 
 export function createTauriBackend(): Backend {
