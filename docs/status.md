@@ -21,7 +21,15 @@ Newest session first.
 
 **Actions:** WP-40 (architect) drafts contract v5 for Phases 4–6 plus the Phase 7 minimum to run the prototype on Windows, with stubs and work packages for up to three parallel engineers. Iconarium `0f051f3` cloned into the container from a bundle (read-only reference; Eric's uncommitted change in its `mcp.rs` was not touched). The retiring `asset-index` `curated/` and `annotations/` (two small YAML files) staged for the kit migration. Disk: cleared the lead's own build caches (container disk had reached 2 GB free).
 
+**Progress:**
+- WP-31 merged (`c5f1495`): `just replay-s1-core` reproduces every §18.10 number. WP-32 merged after rebasing on it: `just replay-s1` end to end (pack add from the v5 listing, stage, apply, diff) exact; 412 tests at `8ef6951`.
+- FE-3 (Phase 3 review): no Critical; 1 High (a resumed hash run trusted a stale saved walk), 3 Medium, 6 Low. Fixes in WP-33 (`docs/evidence/phase3/fe-3-review.md`). QA-3 is running at `8ef6951` and will be re-run after WP-33.
+- Contract v5 frozen (`7b73e7c`, §19): analyzers, thumbnails and contact sheets, `preview_assets`, classification (rules, tags, audits, kits migration, Haiku batch offline), the desktop app (new `assetarium-app` crate with no Tauri dependency, dev bridge, thin Tauri shell copied from Iconarium, React UI with a mock mode). Work packages and the schedule in `docs/evidence/phase4-6/wp-40/`. Container gate is `just ci-core` plus `just ci-ui`; full `just ci` (with the Tauri crate) is Eric's Windows check W1.
+- Running now: WP-33 (FE-3 fixes), WP-41 (analyzers), WP-44 (facts in the index, gallery rows).
+
 **Choices made under ambiguity:**
+- The ui-engineer role file was not edited to add `crates/assetarium-app/`; ownership is recorded in contract §19 and passed to each worker, since roles are emulated here.
+- WP-40's open questions take their defaults until Eric answers (`docs/evidence/phase4-6/wp-40/open-questions.md`): Haiku model `claude-haiku-5-5`, nothing submitted; pack slugs proposed but nothing added to his real catalog; FBX grouping switch and sheet regions deferred; `asset-index` migrated on a demo catalog only; unsigned installer without updater.
 - Phase gates continue as internal QA and fresh-eyes gates and no longer stop for Eric.
 - The Haiku batch classifier is built and tested offline; submitting it costs money, so it waits for Eric.
 - Windows-only checks (Tauri build, NSIS installer) cannot run here; they go on Eric's checklist with mock-mode screenshots as evidence meanwhile.
