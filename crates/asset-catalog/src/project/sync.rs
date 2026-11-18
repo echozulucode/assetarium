@@ -84,6 +84,7 @@ fn is_false(b: &bool) -> bool {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WrittenFile {
     /// Project-relative.
@@ -93,6 +94,7 @@ pub struct WrittenFile {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SkippedAsset {
     pub id: String,
@@ -100,6 +102,7 @@ pub struct SkippedAsset {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct KeptFile {
     pub dest: String,
@@ -109,6 +112,7 @@ pub struct KeptFile {
 /// `{written:[{dest, hash}], skipped:[{id, reason}], lockUpdated}` (§10) plus `removed` and
 /// `kept` for `sync`'s deletions.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SyncResult {
     pub written: Vec<WrittenFile>,
@@ -144,6 +148,7 @@ pub struct SyncCheck {
 
 /// One asset of an `import_assets` call (`id` may also be a handle).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ImportItem {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -154,6 +159,7 @@ pub struct ImportItem {
 
 /// `import_assets` input (snake_case, §10): `project` is the project folder as the caller named it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ImportRequest {
     pub project: String,
     pub assets: Vec<ImportItem>,

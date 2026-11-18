@@ -122,18 +122,10 @@ pub(crate) async fn blocking<T: Send + 'static>(
 
 impl Server {
     pub(crate) fn new(cfg: Config, args: &Args, allow_import: Vec<PathBuf>) -> Self {
-        let router = Self::read_tool_router();
-        // ======================= WP-22 REGISTRATION POINT: import_assets =======================
-        // Register `import_assets` here, only when `--allow-import` was given (the tool is absent
-        // from `tools/list` otherwise). In `write_tools.rs`, put the tool in an
-        // `impl Server { #[tool_router(router = write_tool_router, vis = "pub(super)")] ... }`
-        // block (use `super::{Server, State, fail, structured, blocking}`), then replace this
-        // comment with:
-        //     if !allow_import.is_empty() {
-        //         router.merge(Self::write_tool_router());
-        //     }
-        // and make `router` mutable. The handler checks `state.allow_import` for scope.
-        // =======================================================================================
+        let mut router = Self::read_tool_router();
+        if !allow_import.is_empty() {
+            router.merge(Self::write_tool_router());
+        }
         // Phase 5: `tag_assets` behind `args.allow_tagging`; nothing is registered before then.
         let _ = args.allow_tagging;
         Self {
