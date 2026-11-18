@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b3a55"/>
+      <stop offset="1" stop-color="#14192a"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffcf6b"/>
+      <stop offset="1" stop-color="#f08a3c"/>
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="200" fill="url(#bg)"/>
+  <!-- an "A" built from a cube outline: the catalog of 3D and 2D assets -->
+  <path d="M512 176 L812 832 H676 L616 696 H408 L348 832 H212 Z M512 404 L446 584 H578 Z" fill="url(#mark)"/>
+  <path d="M512 176 L812 832 H676 L512 452 L348 832 H212 Z" fill="none" stroke="#fff4dc" stroke-opacity="0.35" stroke-width="10" stroke-linejoin="round"/>
+  <rect x="440" y="740" width="144" height="92" rx="14" fill="#7fd0c4"/>
+</svg>
