@@ -4,6 +4,18 @@ This is the exact sequence for trying the prototype on your own packs. Every com
 
 Status of the numbers below: measured in QA-3 (KayKit), QA-4 (previews) and QA-5 (classification); see `docs/evidence/`.
 
+## GUI route (no CLI needed)
+
+Everything below can be done in the app (`just dev`):
+
+1. Setup screen → **New catalog…** → `C:\Projects\assetarium-catalog` (git init on).
+2. KayKit v5: extract the listing once (`git -C "C:\resources\game-assets\The Complete KayKit Collection v5\okf-kaykit-assets" show 5e984888:sources/path-index.ndjson > %TEMP%\v5.okf.ndjson`), then **Add pack…** → "Add an older release from a hash listing": file `%TEMP%\v5.okf.ndjson`, format `okf`, references from `C:\resources\game-assets\The Complete KayKit Collection v6.1`, pack ID `kaykit-complete`, version `5.0.0`, rule pack KayKit, ignore `*.url`.
+3. **Packs** → kaykit-complete → **Update…** → folder `The Complete KayKit Collection v6.1`, version `6.1.0` → review the report (expect no blocking item) → **Apply** with "point the pack at this folder" on.
+4. **Add pack…** for each Kenney top folder (`3D assets`, `2D assets`, `UI assets`, `Audio`) and for `modernexteriors-win`; the pre-check suggests IDs and rule packs.
+5. Settings → **Command line & MCP** shows the CLI path and the `claude mcp add` command to copy.
+
+The CLI steps below do the same thing.
+
 ## 0. Build once
 
 ```powershell
