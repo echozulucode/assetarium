@@ -78,6 +78,16 @@ pub fn run() {
             commands::locate_pack,
             commands::detect_git,
             commands::init_catalog,
+            // Pack update, listings, CLI (WP-69).
+            commands::pick_file,
+            commands::preflight_update,
+            commands::stage_update,
+            commands::get_staged_update,
+            commands::apply_update,
+            commands::discard_update,
+            commands::preflight_listing,
+            commands::add_pack_listing,
+            commands::cli_info,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Assetarium");

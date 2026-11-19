@@ -32,16 +32,16 @@ const MAX_LISTED: usize = 64;
 /// (QA-5: add each as its own pack).
 const KENNEY_TOP: [&str; 4] = ["3d assets", "2d assets", "ui assets", "audio"];
 
-fn invalid(msg: impl Into<String>) -> AppError {
+pub(super) fn invalid(msg: impl Into<String>) -> AppError {
     AppError::new("invalid", msg)
 }
 
-fn clip(s: &str, n: usize) -> String {
+pub(super) fn clip(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
 /// An absolute, existing folder from the UI, canonicalised.
-fn existing_dir(dir: &str, what: &str) -> Result<PathBuf, AppError> {
+pub(super) fn existing_dir(dir: &str, what: &str) -> Result<PathBuf, AppError> {
     let dir = dir.trim();
     if dir.is_empty() {
         return Err(invalid(format!("choose the {what}")));
@@ -63,7 +63,7 @@ fn existing_dir(dir: &str, what: &str) -> Result<PathBuf, AppError> {
         .map_err(|e| AppError::new("io", format!("{}: {e}", clip(dir, 200))))
 }
 
-fn canonical_or(p: &Path) -> PathBuf {
+pub(super) fn canonical_or(p: &Path) -> PathBuf {
     p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
 }
 
@@ -82,7 +82,7 @@ pub fn rule_pack_names() -> Vec<String> {
 // ------------------------------------------------------------------------------- suggestions
 
 /// The publisher a folder name points at: (rule pack, display name).
-fn publisher_of(name: &str) -> Option<(&'static str, &'static str)> {
+pub(super) fn publisher_of(name: &str) -> Option<(&'static str, &'static str)> {
     let n = name.to_ascii_lowercase().replace([' ', '_', '-'], "");
     if n.contains("kaykit") {
         Some(("kaykit", "KayKit"))
@@ -114,7 +114,7 @@ fn version_token(t: &str) -> Option<(String, bool)> {
 }
 
 /// A version in `name`: the last strong token (dotted or `v`-prefixed), else none.
-fn version_in(name: &str) -> Option<String> {
+pub(super) fn version_in(name: &str) -> Option<String> {
     tokens(name)
         .filter_map(version_token)
         .filter(|(_, strong)| *strong)
@@ -157,15 +157,15 @@ fn slugify(name: &str) -> String {
     s
 }
 
-struct Suggestion {
-    pack: String,
-    title: String,
-    version: Option<String>,
-    rules: String,
+pub(super) struct Suggestion {
+    pub(super) pack: String,
+    pub(super) title: String,
+    pub(super) version: Option<String>,
+    pub(super) rules: String,
 }
 
 /// Suggestions from the folder name and up to three parents (nearest first).
-fn suggest(folder: &Path, taken: &[String]) -> Suggestion {
+pub(super) fn suggest(folder: &Path, taken: &[String]) -> Suggestion {
     let names: Vec<String> = folder
         .ancestors()
         .take(4)
@@ -213,17 +213,17 @@ fn suggest(folder: &Path, taken: &[String]) -> Suggestion {
 
 // ------------------------------------------------------------------------------- preflight
 
-struct Walk {
-    files: u64,
-    bytes: u64,
-    complete: bool,
-    top: Vec<String>,
-    nested: Vec<String>,
+pub(super) struct Walk {
+    pub(super) files: u64,
+    pub(super) bytes: u64,
+    pub(super) complete: bool,
+    pub(super) top: Vec<String>,
+    pub(super) nested: Vec<String>,
 }
 
 /// Bounded, read-only walk: no links followed, `.git` folders not entered, folders holding their
 /// own `.git` recorded and not entered (as the scanner does).
-fn walk(root: &Path, cap: Duration) -> Walk {
+pub(super) fn walk(root: &Path, cap: Duration) -> Walk {
     let start = Instant::now();
     let mut w = Walk {
         files: 0,
@@ -285,7 +285,7 @@ fn walk(root: &Path, cap: Duration) -> Walk {
     w
 }
 
-fn note(code: &str, blocking: bool, message: impl Into<String>) -> PreflightNote {
+pub(super) fn note(code: &str, blocking: bool, message: impl Into<String>) -> PreflightNote {
     PreflightNote {
         code: code.to_owned(),
         blocking,
@@ -299,6 +299,16 @@ fn note(code: &str, blocking: bool, message: impl Into<String>) -> PreflightNote
 /// catalog, holding the catalog, already a pack's root, inside a pack's root. Warning: holding
 /// another pack's root.
 fn location_notes(core: &AppCore, folder: &Path) -> Vec<PreflightNote> {
+    location_notes_for(core, folder, None)
+}
+
+/// [`location_notes`] for a new release of `updating` (WP-69): its own current folder is a
+/// warning (`same_root`: files replaced in place), not a refusal.
+pub(super) fn location_notes_for(
+    core: &AppCore,
+    folder: &Path,
+    updating: Option<&str>,
+) -> Vec<PreflightNote> {
     let mut notes = Vec::new();
     let Some(s) = core.inner.session() else {
         return notes;
@@ -324,7 +334,13 @@ fn location_notes(core: &AppCore, folder: &Path) -> Vec<PreflightNote> {
             continue;
         };
         let r = canonical_or(r);
-        if r == folder {
+        if r == folder && updating == Some(p.as_str()) {
+            notes.push(note(
+                "same_root",
+                false,
+                format!("This is the folder pack {p} already uses. Staging compares the files in it now with the committed release; that is right when the new release replaced the files in place."),
+            ));
+        } else if r == folder {
             notes.push(note(
                 "already_registered",
                 true,
@@ -558,12 +574,7 @@ fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
 /// `add_pack`: validate, then run `pack add` as the `pack` job (progress events; cancel between
 /// chunks; a later add of the same pack and version resumes the hashing).
 pub fn add_pack(core: &AppCore, r: &AddPackRequest) -> Result<JobStatus, AppError> {
-    if core.inner.jobs.get(PACK_JOB)?.state == "running" {
-        return Err(AppError::new(
-            "unavailable",
-            "a pack is being added; wait for it or cancel it first",
-        ));
-    }
+    catalog_job_idle(core)?;
     let plan = plan(core, r)?;
     let w = core.inner.me.clone();
     let chunk = core.inner.hooks.pack_chunk.unwrap_or(JOB_CHUNK);
@@ -577,7 +588,24 @@ pub fn add_pack(core: &AppCore, r: &AddPackRequest) -> Result<JobStatus, AppErro
     launch_job(core, PACK_JOB, runner)
 }
 
-fn progress(ctx: &JobCtx, pack: &str, stage: &str, done: u64, total: u64) {
+/// One catalog-changing job at a time: adding a pack (`pack`) or updating one (`update`, WP-69).
+pub(super) fn catalog_job_idle(core: &AppCore) -> Result<(), AppError> {
+    if core.inner.jobs.get(PACK_JOB)?.state == "running" {
+        return Err(AppError::new(
+            "unavailable",
+            "a pack is being added; wait for it or cancel it first",
+        ));
+    }
+    if core.inner.jobs.get(crate::jobs::UPDATE_JOB)?.state == "running" {
+        return Err(AppError::new(
+            "unavailable",
+            "a pack update is running; wait for it or cancel it first",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn progress(ctx: &JobCtx, pack: &str, stage: &str, done: u64, total: u64) {
     ctx.progress(&Progress {
         job: PACK_JOB.to_owned(),
         stage: stage.to_owned(),
@@ -588,7 +616,7 @@ fn progress(ctx: &JobCtx, pack: &str, stage: &str, done: u64, total: u64) {
 }
 
 /// Sync the reader (twice when `roots.toml` changed, so availability follows) and tell the UI.
-fn refresh_reader(core: &AppCore) {
+pub(super) fn refresh_reader(core: &AppCore) {
     let Some(s) = core.inner.session() else {
         return;
     };
@@ -655,13 +683,26 @@ fn run_add(
     if !plan.chain {
         return Ok(Some(msg));
     }
-    let threads = crate::thumbs::default_workers();
-    let packs = vec![pack.clone()];
+    Ok(Some(run_chain(&s, &pack, chunk, ctx, msg)))
+}
 
+/// After a pack was added or updated: analyze, render thumbnails and classify (rules) that pack,
+/// each in chunks with a cancel check between them. All three skip finished work (analysis and
+/// thumbnails are keyed by content), so after an update only new and changed assets cost time.
+/// Returns the job message, `msg` extended with each step's outcome.
+pub(super) fn run_chain(
+    s: &super::Session,
+    pack: &str,
+    chunk: Duration,
+    ctx: &JobCtx,
+    mut msg: String,
+) -> String {
+    let threads = crate::thumbs::default_workers();
+    let packs = vec![pack.to_owned()];
     // Analyze (chunked, cancellable).
     let analyzed = loop {
         if ctx.canceled() {
-            return Ok(Some(format!("{msg}; analysis canceled")));
+            return format!("{msg}; analysis canceled");
         }
         let rep = guarded("analysis", || {
             asset_catalog::analysis::analyze(
@@ -673,7 +714,7 @@ fn run_add(
                     force: false,
                     limits: Default::default(),
                 },
-                &|p: &Progress| progress(ctx, &pack, "analyze", p.done, p.total),
+                &|p: &Progress| progress(ctx, pack, "analyze", p.done, p.total),
             )
             .map_err(cat_err)
         });
@@ -694,7 +735,7 @@ fn run_add(
     // Thumbnails (chunked, cancellable).
     let thumbs = loop {
         if ctx.canceled() {
-            return Ok(Some(format!("{msg}; thumbnails canceled")));
+            return format!("{msg}; thumbnails canceled");
         }
         let rep = guarded("thumbnails", || {
             s.thumbs
@@ -707,7 +748,7 @@ fn run_add(
                         threads,
                         force: false,
                     },
-                    &|p: &Progress| progress(ctx, &pack, "thumbs", p.done, p.total),
+                    &|p: &Progress| progress(ctx, pack, "thumbs", p.done, p.total),
                 )
                 .map_err(cat_err)
         });
@@ -724,9 +765,9 @@ fn run_add(
 
     // Rule classification (one call; holds the catalog lock briefly).
     if ctx.canceled() {
-        return Ok(Some(format!("{msg}; classification canceled")));
+        return format!("{msg}; classification canceled");
     }
-    progress(ctx, &pack, "classify", 0, 0);
+    progress(ctx, pack, "classify", 0, 0);
     let classified = guarded("classification", || {
         asset_catalog::classify::rules_run::run_rules(
             &s.cfg,
@@ -748,7 +789,7 @@ fn run_add(
             clip(&e.message, 160)
         )),
     }
-    Ok(Some(msg))
+    msg
 }
 
 // ------------------------------------------------------------------------------- packs, locate
@@ -771,6 +812,9 @@ pub fn list_packs(core: &AppCore) -> Result<Vec<PackInfo>, AppError> {
             PackInfo {
                 root: configured.map(display_path),
                 root_status: root_status.to_owned(),
+                staged: id
+                    .as_ref()
+                    .and_then(|id| super::pack_update::staged_version(&s.cfg, id)),
                 pack: p.pack,
                 title: p.title,
                 release: p.release,

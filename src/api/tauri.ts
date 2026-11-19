@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { decodeRows, type Backend, type Unlisten } from "./backend";
 import { normalizeError } from "./errors";
 import type { AddPackRequest, GitInfo, InitCatalogResult, PackInfo, PackLocateResult, PackPreflight } from "./types";
+import type { AddListingRequest, ApplyUpdateRequest, CliInfo, ListingPreflight, ListingPreflightRequest, StagedUpdate, StageUpdateRequest, UpdatePreflight } from "./types";
 import type { AppEvent, AppState, AssetCard, AssetView, CardsResponse, ClipSource, FacetCounts, FolderListing, JobStatus, KitsResponse, PackFile, ProjectDto, RelatedResponse, SearchQuery, SearchRows, Settings, SyncResult, TagResult, TaxonomyResponse } from "./types";
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -80,6 +81,16 @@ export function createTauriBackend(): Backend {
     locatePack: (pack, dir) => call<PackLocateResult>("locate_pack", { pack, dir }),
     detectGit: () => call<GitInfo>("detect_git"),
     initCatalog: (dir, git) => call<InitCatalogResult>("init_catalog", { dir, git }),
+
+    pickFile: (title) => call<string | null>("pick_file", { title: title ?? null }),
+    preflightUpdate: (pack, dir) => call<UpdatePreflight>("preflight_update", { pack, dir }),
+    stageUpdate: (req: StageUpdateRequest) => call<JobStatus>("stage_update", { req }),
+    getStagedUpdate: (pack) => call<StagedUpdate | null>("get_staged_update", { pack }),
+    applyUpdate: (req: ApplyUpdateRequest) => call<JobStatus>("apply_update", { req }),
+    discardUpdate: (pack, version) => call<boolean>("discard_update", { pack, version }),
+    preflightListing: (req: ListingPreflightRequest) => call<ListingPreflight>("preflight_listing", { req }),
+    addPackListing: (req: AddListingRequest) => call<JobStatus>("add_pack_listing", { req }),
+    cliInfo: () => call<CliInfo>("cli_info"),
 
     async onEvent(cb: (e: AppEvent) => void): Promise<Unlisten> {
       const a = await listen<AppEvent>("catalog-changed", (e) => cb(e.payload));

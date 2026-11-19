@@ -46,8 +46,10 @@ export interface CatalogInfo {
 }
 
 export interface JobStatus {
-  /** `pack` (WP-68): adding a pack, then analyze, thumbnails and classify it; listed once run. */
-  job: "analyze" | "thumbs" | "pack";
+  /** `pack` (WP-68): adding a pack, then analyze, thumbnails and classify it; listed once run.
+   *  `update` (WP-69): staging a new release of a pack, or applying it (terminal message starts
+   *  with `staged ` or `applied ` / `nothing to apply`). */
+  job: "analyze" | "thumbs" | "pack" | "update";
   state: "idle" | "running" | "done" | "failed" | "canceled";
   done: number;
   total: number;
@@ -371,6 +373,8 @@ export interface PackInfo {
   license: string | null;
   root: string | null;
   rootStatus: "available" | "missing" | "unset";
+  /** Version of a staged update waiting for review (WP-69). */
+  staged?: string | null;
 }
 
 /** asset-catalog `PackLocateResult`. */
@@ -390,4 +394,195 @@ export interface InitCatalogResult {
   git: boolean;
   warnings: string[];
   state: AppState;
+}
+
+// ---------------------------------------------------------------- pack update, listings, CLI (WP-69)
+// Mirrors the WP-69 additions to crates/assetarium-app/src/dto.rs.
+
+/** `preflight_update`: the new release folder of a pack, checked. Notes reuse `PreflightNote`
+ *  codes, plus `same_root` (the folder the pack already uses; a warning). */
+export interface UpdatePreflight {
+  pack: string;
+  title: string;
+  currentRelease: string;
+  currentSeq: number;
+  currentRoot: string | null;
+  folder: string;
+  name: string;
+  suggestedVersion: string | null;
+  suggestedAfterCurrent: boolean;
+  files: number;
+  bytes: number;
+  complete: boolean;
+  elapsedMs: number;
+  topFolders: string[];
+  nestedRepos: string[];
+  notes: (Omit<PreflightNote, "code"> & { code: PreflightNote["code"] | "same_root" })[];
+  blocked: boolean;
+}
+
+export interface StageUpdateRequest {
+  pack: string;
+  dir: string;
+  version: string;
+  /** Explicit sequence number (for a version that sorts before the current release). */
+  seq?: number | null;
+  /** Forget the saved walk of the folder. */
+  rescan?: boolean;
+}
+
+export interface UpdateFiles {
+  unchanged: number;
+  movedSameKey: number;
+  movedBlobOnly: number;
+  changed: number;
+  new: number;
+  removed: number;
+  ignored: number;
+  unindexable: number;
+  unreadable: number;
+  keyCollision: number;
+  refsMissing: number;
+}
+
+export interface UpdateAssets {
+  unchanged: number;
+  moved: number;
+  changed: number;
+  new: number;
+  tombstoned: number;
+  revived: number;
+}
+
+export interface UpdateSubpack {
+  folder: string | null;
+  slug: string;
+  /** `blob:0.975` | `keys:0.950` | `new` | `root` | `gone` */
+  signal: string;
+  tombstoned: number;
+  activeBefore: number;
+  /** The tombstone gate fires (blocking until accepted). */
+  gate: boolean;
+}
+
+export interface UpdateAttention {
+  blocking: boolean;
+  code: "tombstone_gate" | "representation_lost" | "handle_changed" | "subpack_gone" | "subpack_new" | "refs_missing" | "project_unreadable" | string;
+  subpack: string | null;
+  asset: string | null;
+  reason: string;
+  detail: string | null;
+}
+
+export interface UpdateImpact {
+  project: string;
+  asset: string;
+  status: "moved" | "changed" | "revived" | "tombstoned" | string;
+  format: string;
+}
+
+/** A staged update waiting for Apply or Discard (machine-local; the catalog is unchanged). */
+export interface StagedUpdate {
+  pack: string;
+  from: string;
+  to: string;
+  seq: number;
+  sourceKind: "folder" | "listing" | string;
+  sourcePath: string;
+  stagingDir: string;
+  /** The first input changed since staging: Apply would be refused; stage again. */
+  stale: string | null;
+  files: UpdateFiles;
+  assets: UpdateAssets;
+  subpacks: UpdateSubpack[];
+  /** Blocking first; at most 200 (see attentionTotal). */
+  attention: UpdateAttention[];
+  attentionTotal: number;
+  blockingSubpacks: string[];
+  impact: UpdateImpact[];
+  impactTotal: number;
+  impactProjects: number;
+  reclassify: number;
+  currentRoot: string | null;
+}
+
+export interface ApplyUpdateRequest {
+  pack: string;
+  version: string;
+  acceptTombstones: string[];
+  /** Point the pack's folder at the folder the release was staged from. */
+  relink: boolean;
+  /** Then analyze, render thumbnails and classify (only new and changed work is done). */
+  chain: boolean;
+}
+
+export type ListingFormat = "okf" | "assetarium" | "hashlist";
+
+export interface ListingPreflightRequest {
+  file: string;
+  format: ListingFormat;
+  refsFrom?: string | null;
+  ignore?: string[];
+}
+
+export interface ListingProblem {
+  line: number | null;
+  message: string;
+}
+
+export interface ListingPreflight {
+  file: string;
+  format: ListingFormat;
+  bytes: number;
+  lines: number;
+  listed: number;
+  kept: number;
+  ignored: number;
+  unindexable: number;
+  keyCollisions: number;
+  hashes: string[];
+  error: ListingProblem | null;
+  refBearing: number;
+  refsCached: number;
+  refsNeeded: number;
+  refsFrom: string | null;
+  refsSamePath: number | null;
+  refsCheckedAll: boolean;
+  suggestedPack: string;
+  suggestedTitle: string;
+  suggestedVersion: string | null;
+  suggestedRules: string;
+  rulePacks: string[];
+  /** Codes `listing_error` | `refs_needed` | `refs_unmatched` | `refs_folder` | `url_files` |
+   *  `nested_repo` | `unindexable` (PreflightNote shape; `url_files` carries `ignore: "*.url"`). */
+  notes: (Omit<PreflightNote, "code"> & { code: string })[];
+  blocked: boolean;
+}
+
+export interface AddListingRequest {
+  listing: string;
+  format: ListingFormat;
+  refsFrom?: string | null;
+  allowMissingRefs?: boolean;
+  pack: string;
+  version: string;
+  title?: string | null;
+  license?: string | null;
+  rules?: string | null;
+  sha256?: boolean;
+  ignore?: string[];
+}
+
+export interface CliProjectCommand {
+  project: string;
+  command: string;
+}
+
+export interface CliInfo {
+  found: boolean;
+  path: string | null;
+  searched: string[];
+  buildCommand: string;
+  mcpCommand: string | null;
+  mcpImportCommands: CliProjectCommand[];
 }

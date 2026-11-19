@@ -1,4 +1,4 @@
-import { Check, ChevronDown, FolderOpen, FolderPlus, Layers, PackagePlus, PanelLeft, PanelRight, Settings2 } from "lucide-react";
+import { Check, ChevronDown, FolderOpen, FolderPlus, Layers, PackagePlus, PanelLeft, PanelRight, RefreshCcwDot, Settings2, SquareTerminal } from "lucide-react";
 import { useState } from "react";
 import type { Settings } from "../api/types";
 import { backend } from "../app/backendRef";
@@ -47,6 +47,7 @@ function Brand() {
     { id: "path", label: name ?? "No catalog", secondary: path ?? "", icon: <Check size={14} className="text-accent" />, onSelect: () => {} },
     { type: "separator", id: "s" },
     { id: "add-pack", label: "Add pack…", icon: <PackagePlus size={14} />, onSelect: () => useDialogs.getState().openAddPack() },
+    { id: "update-pack", label: "Update pack…", icon: <RefreshCcwDot size={14} />, secondary: "stage a new release, review, apply", onSelect: () => useDialogs.getState().openUpdate() },
     { id: "packs", label: "Packs…", icon: <Layers size={14} />, secondary: "releases, folders, locate", onSelect: () => useDialogs.getState().openPacks() },
     { type: "separator", id: "s2" },
     { id: "new", label: "New catalog…", icon: <FolderPlus size={14} />, onSelect: () => useDialogs.getState().openNewCatalog() },
@@ -151,9 +152,12 @@ function SettingsMenu() {
         { type: "separator", id: "s3" },
         { type: "heading", id: "h3", label: "Catalog" },
         { id: "add-pack", label: "Add pack…", icon: <PackagePlus size={14} />, onSelect: () => useDialogs.getState().openAddPack() },
+        { id: "update-pack", label: "Update pack…", icon: <RefreshCcwDot size={14} />, onSelect: () => useDialogs.getState().openUpdate() },
         { id: "packs", label: "Packs…", icon: <Layers size={14} />, onSelect: () => useDialogs.getState().openPacks() },
         { type: "separator", id: "s4" },
-        ...jobItems(jobs, undefined).filter((e) => e.type !== "heading" && e.id !== "add-pack"),
+        ...jobItems(jobs, undefined).filter((e) => e.type !== "heading" && e.id !== "add-pack" && e.id !== "update-pack"),
+        { type: "separator", id: "s5" },
+        { id: "cli", label: "Command line & MCP…", icon: <SquareTerminal size={14} />, secondary: "where assetarium-cli is; MCP registration", onSelect: () => useDialogs.getState().openCli() },
       ]
     : [];
   return (

@@ -17,7 +17,7 @@ const JOBS: { job: JobStatus["job"]; label: string }[] = [
 /** One line about a job's last state for the menu's secondary text. */
 export function jobSummary(j: JobStatus | undefined): string {
   if (!j || j.state === "idle") return "not run yet";
-  if (j.state === "running" && j.job === "pack") return `${j.pack ?? "pack"} · ${packStage(j.message)}${j.total > 0 ? ` ${formatCount(j.done)} / ${formatCount(j.total)}` : ""}`;
+  if (j.state === "running" && (j.job === "pack" || j.job === "update")) return `${j.pack ?? "pack"} · ${packStage(j.message)}${j.total > 0 ? ` ${formatCount(j.done)} / ${formatCount(j.total)}` : ""}`;
   if (j.state === "running") return `running ${formatCount(j.done)} / ${formatCount(j.total)}${j.pack ? ` · ${j.pack}` : ""}`;
   if (j.state === "done") return j.message ?? "done";
   if (j.state === "canceled") return "canceled";
@@ -43,6 +43,13 @@ export function jobItems(jobs: JobStatus[], autoAnalyze: boolean | undefined): M
     pack?.state === "running"
       ? { id: "cancel-pack", label: "Cancel: adding a pack", secondary: jobSummary(pack), onSelect: () => void app.cancelJob("pack") }
       : { id: "add-pack", label: "Add pack…", secondary: pack ? jobSummary(pack) : "add a pack folder to the catalog", danger: pack?.state === "failed", onSelect: () => useDialogs.getState().openAddPack() },
+  );
+  // The update job (WP-69): staging or applying a new release of a pack.
+  const update = by.get("update");
+  items.push(
+    update?.state === "running"
+      ? { id: "cancel-update", label: "Cancel: updating a pack", secondary: jobSummary(update), onSelect: () => void app.cancelJob("update") }
+      : { id: "update-pack", label: "Update pack…", secondary: update ? jobSummary(update) : "stage a new release of a pack", danger: update?.state === "failed", onSelect: () => useDialogs.getState().openUpdate(update?.pack ?? null) },
   );
   if (autoAnalyze !== undefined) {
     items.push({ type: "separator", id: "s" });

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { AddPackDialog } from "../components/AddPackDialog";
 import { AssetContextMenu } from "../components/AssetContextMenu";
+import { CliDialog } from "../components/CliDialog";
 import { AssetGrid } from "../components/AssetGrid";
 import { DetailPanel } from "../components/DetailPanel";
 import { EmptyCatalog, NoResults, Searching, SetupScreen } from "../components/EmptyState";
@@ -13,6 +14,7 @@ import { PacksDialog } from "../components/PacksDialog";
 import { StatusBar } from "../components/StatusBar";
 import { Toasts } from "../components/Toasts";
 import { TopBar } from "../components/TopBar";
+import { UpdatePackDialog } from "../components/UpdatePackDialog";
 import { useApp } from "../stores/appStore";
 import { useDetail } from "../stores/detailStore";
 import { useSearch } from "../stores/searchStore";
@@ -76,6 +78,8 @@ export function App() {
       <AddPackDialog />
       <PacksDialog />
       <NewCatalogDialog />
+      <UpdatePackDialog />
+      <CliDialog />
       <Toasts />
     </div>
   );

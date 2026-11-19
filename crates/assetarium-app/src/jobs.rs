@@ -26,8 +26,15 @@ pub const JOB_NAMES: [&str; 2] = ["analyze", "thumbs"];
 /// started by `add_pack`, never by `start_job`, and `status` lists it only once it has run.
 pub const PACK_JOB: &str = "pack";
 
+/// The pack-update job (WP-69): staging a new release (hashing in chunks, the catalog unchanged),
+/// or applying a staged one and then analyzing, rendering and classifying the pack. Started by
+/// `stage_update` / `apply_update`, never by `start_job`; listed once it has run. Its terminal
+/// message starts with `staged ` after a staging and `applied ` (or `nothing to apply`) after an
+/// apply.
+pub const UPDATE_JOB: &str = "update";
+
 /// Every job slot.
-const ALL_JOBS: [&str; 3] = ["analyze", "thumbs", PACK_JOB];
+const ALL_JOBS: [&str; 4] = ["analyze", "thumbs", PACK_JOB, UPDATE_JOB];
 
 /// At most 4 progress events a second (the terminal event is always sent).
 pub const MIN_EVENT_GAP: Duration = Duration::from_millis(250);
@@ -79,7 +86,7 @@ fn job_name(job: &str) -> Result<&'static str, AppError> {
         AppError::new(
             "invalid",
             format!(
-                "unknown job `{}`; use analyze, thumbs or pack",
+                "unknown job `{}`; use analyze, thumbs, pack or update",
                 job.chars().take(32).collect::<String>()
             ),
         )
@@ -110,7 +117,7 @@ impl Jobs {
         }
     }
 
-    /// `analyze` and `thumbs` always; `pack` once it has run (WP-68).
+    /// `analyze` and `thumbs` always; `pack` and `update` once they have run (WP-68, WP-69).
     pub fn status(&self) -> Vec<JobStatus> {
         let s = self.slots.lock();
         ALL_JOBS

@@ -34,11 +34,16 @@ pub use catalog_admin::{
     add_pack, detect_git, init_catalog, list_packs, locate_pack, preflight_pack, rule_pack_names,
     PREFLIGHT_MAX_ENTRIES, PREFLIGHT_TIME_CAP,
 };
+mod pack_update;
+pub use pack_update::{
+    add_pack_listing, apply_update, cli_info, discard_update, get_staged_update, preflight_listing,
+    preflight_update, stage_update, LISTING_MAX_BYTES,
+};
 
 // ------------------------------------------------------------------------------- names
 
 /// Every command [`dispatch`] serves (the Tauri names, §19.5.4).
-pub const COMMANDS: [&str; 25] = [
+pub const COMMANDS: [&str; 33] = [
     "get_app_state",
     "set_catalog",
     "update_settings",
@@ -65,10 +70,25 @@ pub const COMMANDS: [&str; 25] = [
     "locate_pack",
     "detect_git",
     "init_catalog",
+    // Pack update, listings, CLI (WP-69).
+    "preflight_update",
+    "stage_update",
+    "get_staged_update",
+    "apply_update",
+    "discard_update",
+    "preflight_listing",
+    "add_pack_listing",
+    "cli_info",
 ];
 
 /// Commands that need a window; [`dispatch`] answers `unsupported`.
-pub const WINDOW_ONLY: [&str; 4] = ["pick_catalog", "pick_folder", "start_drag", "reveal"];
+pub const WINDOW_ONLY: [&str; 5] = [
+    "pick_catalog",
+    "pick_folder",
+    "pick_file",
+    "start_drag",
+    "reveal",
+];
 
 /// Commands that write files (config, settings, a project, the catalog's tag files, and through
 /// the `analyze` / `thumbs` jobs the analysis cache, the thumbnail cache and the index). The bridge
@@ -77,7 +97,12 @@ pub const WINDOW_ONLY: [&str; 4] = ["pick_catalog", "pick_folder", "start_drag",
 /// Catalog management (WP-68) is gated the same way: `add_pack`, `locate_pack` and `init_catalog`
 /// write the catalog, `roots.toml` and the index; `preflight_pack` writes nothing but walks any
 /// folder the caller names, so it is only served where adding is.
-pub const WRITE_COMMANDS: [&str; 9] = [
+///
+/// Pack update and listings (WP-69): `stage_update` writes the machine-local staging folder and
+/// hash cache, `apply_update` and `add_pack_listing` the catalog, `discard_update` deletes a
+/// staging folder; `preflight_update` and `preflight_listing` write nothing but read any folder or
+/// file the caller names, so they are gated like `preflight_pack`.
+pub const WRITE_COMMANDS: [&str; 15] = [
     "set_catalog",
     "import_into_project",
     "tag_assets",
@@ -87,6 +112,12 @@ pub const WRITE_COMMANDS: [&str; 9] = [
     "add_pack",
     "locate_pack",
     "init_catalog",
+    "preflight_update",
+    "stage_update",
+    "apply_update",
+    "discard_update",
+    "preflight_listing",
+    "add_pack_listing",
 ];
 
 /// Gallery card windows are 200 rows; anything far beyond that is a client bug.
@@ -139,6 +170,9 @@ pub struct Hooks {
     pub pack_chunk: Option<Duration>,
     /// Time cap of the `preflight_pack` walk (default [`PREFLIGHT_TIME_CAP`]).
     pub preflight_cap: Option<Duration>,
+    /// The running app's executable (default `std::env::current_exe()`): `cli_info` looks for
+    /// `assetarium-cli` beside it (WP-69).
+    pub exe_path: Option<PathBuf>,
 }
 
 /// The open catalog.
@@ -1625,10 +1659,18 @@ pub fn tag_assets(
 /// `analyze` | `thumbs` (the `pack` job is started by `add_pack`).
 pub fn start_job(core: &AppCore, job: &str) -> Result<JobStatus, AppError> {
     let inner = &core.inner;
-    if job == crate::jobs::PACK_JOB {
+    if job == crate::jobs::PACK_JOB || job == crate::jobs::UPDATE_JOB {
         return Err(AppError::new(
             "invalid",
-            "the pack job is started by add_pack",
+            format!(
+                "the {} job is started by {}",
+                job,
+                if job == crate::jobs::PACK_JOB {
+                    "add_pack"
+                } else {
+                    "stage_update or apply_update"
+                }
+            ),
         ));
     }
     let runner: JobRunner = match &inner.hooks.job_runner {
@@ -1852,6 +1894,28 @@ pub fn dispatch(core: &AppCore, name: &str, args: &serde_json::Value) -> Result<
             &arg::<String>(a, "dir")?,
             opt::<bool>(a, "git")?.unwrap_or(false),
         )?),
+        "preflight_update" => json(preflight_update(
+            core,
+            &arg::<String>(a, "pack")?,
+            &arg::<String>(a, "dir")?,
+        )?),
+        "stage_update" => json(stage_update(core, &arg::<StageUpdateRequest>(a, "req")?)?),
+        "get_staged_update" => json(get_staged_update(core, &arg::<String>(a, "pack")?)?),
+        "apply_update" => json(apply_update(core, &arg::<ApplyUpdateRequest>(a, "req")?)?),
+        "discard_update" => json(discard_update(
+            core,
+            &arg::<String>(a, "pack")?,
+            &arg::<String>(a, "version")?,
+        )?),
+        "preflight_listing" => json(preflight_listing(
+            core,
+            &arg::<ListingPreflightRequest>(a, "req")?,
+        )?),
+        "add_pack_listing" => json(add_pack_listing(
+            core,
+            &arg::<AddListingRequest>(a, "req")?,
+        )?),
+        "cli_info" => json(cli_info(core)?),
         n if WINDOW_ONLY.contains(&n) => Err(AppError::new(
             "unsupported",
             format!("{n} needs the desktop app window"),

@@ -11,13 +11,17 @@ import { formatCount } from "../lib/format";
 import { formatBytes, ignoreProblem, joinPath, licenseProblem, packIdProblem, splitIgnore, versionProblem, withIgnore } from "../lib/packForm";
 import { useApp } from "../stores/appStore";
 import { toast } from "../stores/uiStore";
+import { ListingDialog } from "./AddListingForm";
 import { btnGhost, btnOutline, btnPrimary, inputCls, labelCls, Modal } from "./Modal";
 
-const RULE_LABEL: Record<string, string> = { default: "Default", kaykit: "KayKit", kenney: "Kenney", limezu: "LimeZu" };
+export const RULE_LABEL: Record<string, string> = { default: "Default", kaykit: "KayKit", kenney: "Kenney", limezu: "LimeZu" };
 
 export function AddPackDialog() {
   const open = useDialogs((s) => s.addPack);
+  const listing = useDialogs((s) => s.addPackListing);
   if (!open) return null;
+  // WP-69: an older release from a hash listing (advanced) is its own form.
+  if (listing) return <ListingDialog onFolder={() => useDialogs.setState({ addPackListing: false })} />;
   return <Dialog initialDir={open.dir} />;
 }
 
@@ -149,7 +153,12 @@ function Dialog({ initialDir }: { initialDir: string }) {
         </>
       }
     >
-      <p className="mb-3 text-[12.5px] text-fg-muted">Assetarium reads the folder and records it in the catalog. Nothing is written into the folder.</p>
+      <p className="mb-3 text-[12.5px] text-fg-muted">
+        Assetarium reads the folder and records it in the catalog. Nothing is written into the folder.{" "}
+        <button type="button" onClick={() => useDialogs.setState({ addPackListing: true })} className="text-accent hover:underline" data-testid="add-pack-listing-mode">
+          Add an older release from a hash listing (advanced)
+        </button>
+      </p>
       <label className={labelCls} htmlFor="add-pack-dir">
         Pack folder
       </label>
@@ -281,7 +290,7 @@ function NoteRow({ n, ignored, onIgnore, onUseFolder }: { n: PreflightNote; igno
   );
 }
 
-function Field({ label, hint, problem, children }: { label: string; hint?: string; problem?: string | null; children: React.ReactNode }) {
+export function Field({ label, hint, problem, children }: { label: string; hint?: string; problem?: string | null; children: React.ReactNode }) {
   return (
     <div>
       <div className={labelCls}>{label}</div>

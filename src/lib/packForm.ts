@@ -105,7 +105,65 @@ export function packStage(stage: string | null | undefined): string {
       return "rendering thumbnails";
     case "classify":
       return "classifying";
+    case "apply":
+      return "applying";
+    case "listing":
+      return "reading the listing";
     default:
       return "working";
   }
+}
+
+/** Release order of the backend's `OlderRelease` check (asset-catalog `compare_versions`): digit
+ *  runs compare as numbers (leading zeros ignored), everything else byte-wise, ASCII case folded. */
+export function compareVersions(a: string, b: string): number {
+  let i = 0;
+  let j = 0;
+  const isD = (c: string) => c >= "0" && c <= "9";
+  while (i < a.length && j < b.length) {
+    if (isD(a[i]) && isD(b[j])) {
+      const si = i;
+      while (i < a.length && isD(a[i])) i++;
+      const sj = j;
+      while (j < b.length && isD(b[j])) j++;
+      const x = a.slice(si, i).replace(/^0+/, "");
+      const y = b.slice(sj, j).replace(/^0+/, "");
+      if (x.length !== y.length) return x.length < y.length ? -1 : 1;
+      if (x !== y) return x < y ? -1 : 1;
+    } else {
+      const x = a[i].toLowerCase();
+      const y = b[j].toLowerCase();
+      if (x !== y) return x < y ? -1 : 1;
+      i++;
+      j++;
+    }
+  }
+  const ra = a.length - i;
+  const rb = b.length - j;
+  return ra === rb ? 0 : ra < rb ? -1 : 1;
+}
+
+/** Why `v` cannot be staged on top of `current` (WP-69), or null. Without an explicit sequence
+ *  the new version must sort after the current release, as the backend's `OlderRelease` rule. */
+export function updateVersionProblem(v: string, current: string, seq: string): string | null {
+  const basic = versionProblem(v);
+  if (basic) return basic;
+  const s = seq.trim();
+  if (s) {
+    if (!/^\d+$/.test(s)) return "The sequence number is a whole number.";
+    return null;
+  }
+  const c = compareVersions(v.trim().toLowerCase(), current);
+  if (c === 0) return `${current} is the current release.`;
+  if (c < 0) return `${v.trim()} sorts before the current release ${current}. Give a sequence number (Advanced) to stage it anyway.`;
+  return null;
+}
+
+/** Why `seq` is not usable on top of `currentSeq`, or null (empty = automatic). */
+export function seqProblem(seq: string, currentSeq: number): string | null {
+  const s = seq.trim();
+  if (!s) return null;
+  if (!/^\d+$/.test(s)) return "Use a whole number.";
+  if (Number(s) <= currentSeq) return `Use a number above ${currentSeq}, the current release's sequence.`;
+  return null;
 }

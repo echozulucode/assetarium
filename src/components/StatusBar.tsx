@@ -7,7 +7,13 @@ import { useSearch } from "../stores/searchStore";
 import { useSelection } from "../stores/selectionStore";
 import { JobsMenu } from "./JobsMenu";
 
-const JOB_LABEL: Record<JobStatus["job"], string> = { analyze: "Analyzing", thumbs: "Rendering thumbnails", pack: "Adding" };
+const JOB_LABEL: Record<JobStatus["job"], string> = { analyze: "Analyzing", thumbs: "Rendering thumbnails", pack: "Adding", update: "Updating" };
+
+/** Status-bar verb of a running job: an `update` job is "Staging" while it walks and hashes. */
+export function jobLabel(j: JobStatus): string {
+  if (j.job === "update" && (j.message === "walk" || j.message === "hash" || j.message === "refs")) return "Staging";
+  return JOB_LABEL[j.job];
+}
 
 export function StatusBar() {
   const catalog = useApp((s) => s.state?.catalog);
@@ -44,9 +50,9 @@ export function StatusBar() {
           running.map((j) => (
             <span key={j.job} className="flex items-center gap-1.5" data-job={j.job}>
               <LoaderCircle size={12} className="spin text-accent" />
-              {JOB_LABEL[j.job]}
+              {jobLabel(j)}
               {j.pack ? <span className="text-fg-subtle">{j.pack}</span> : null}
-              {j.job === "pack" && <span className="text-fg-subtle">· {packStage(j.message)}</span>}
+              {(j.job === "pack" || j.job === "update") && <span className="text-fg-subtle">· {packStage(j.message)}</span>}
               {j.total > 0 ? (
                 <>
                   <span>{formatCount(j.done)} / {formatCount(j.total)}</span>
@@ -54,7 +60,7 @@ export function StatusBar() {
                     <span className="block h-full rounded-full bg-accent transition-[width] duration-200" style={{ width: `${Math.round((j.done / j.total) * 100)}%` }} />
                   </span>
                 </>
-              ) : j.job === "pack" && j.done > 0 ? (
+              ) : (j.job === "pack" || j.job === "update") && j.done > 0 ? (
                 <span>{formatCount(j.done)} found</span>
               ) : (
                 <span className="text-fg-subtle">starting…</span>
