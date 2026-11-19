@@ -1,0 +1,994 @@
+//! Catalog management from the GUI (WP-68): a new catalog, a preflight look at a pack folder,
+//! `pack add` as a cancellable, resumable job (then analyze, thumbnails and rule classification of
+//! the new pack), the pack list with root status, and `pack locate`.
+//!
+//! Invariants kept here: pack folders are only read (I5). Every path from the UI is canonicalised
+//! here and checked with the core's own refusals (`ingest::check_add_folder`,
+//! `ingest::check_new_catalog`) before use; the add job hashes and commits through
+//! `ingest::pack_add_resumable`, exactly what `pack add --from DIR --budget-secs` runs, in chunks
+//! so a cancel lands between chunks and a later add of the same pack and version resumes.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use asset_catalog::analysis::Progress;
+use asset_catalog::ingest::{self, AddResume, PackAddOutcome, PackAddRequest};
+use asset_core::paths::{display_path, Roots};
+use asset_core::rules::RulePacks;
+use asset_core::types::{PackId, ReleaseVersion};
+
+use super::{cat_err, guarded, launch_job, need_open, JOB_CHUNK};
+use crate::dto::*;
+use crate::jobs::{JobCtx, JobRunner, PACK_JOB};
+use crate::{AppCore, AppError};
+
+/// Wall-time cap of the preflight walk.
+pub const PREFLIGHT_TIME_CAP: Duration = Duration::from_millis(1500);
+/// Entry cap of the preflight walk.
+pub const PREFLIGHT_MAX_ENTRIES: u64 = 500_000;
+/// Listed top folders and nested repositories.
+const MAX_LISTED: usize = 64;
+/// The Kenney all-in-one bundle's top folders whose sub-pack names the `kenney` rule pack matches
+/// (QA-5: add each as its own pack).
+const KENNEY_TOP: [&str; 4] = ["3d assets", "2d assets", "ui assets", "audio"];
+
+fn invalid(msg: impl Into<String>) -> AppError {
+    AppError::new("invalid", msg)
+}
+
+fn clip(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+/// An absolute, existing folder from the UI, canonicalised.
+fn existing_dir(dir: &str, what: &str) -> Result<PathBuf, AppError> {
+    let dir = dir.trim();
+    if dir.is_empty() {
+        return Err(invalid(format!("choose the {what}")));
+    }
+    let p = PathBuf::from(dir);
+    if !p.is_absolute() {
+        return Err(invalid(format!(
+            "the {what} must be an absolute path: {}",
+            clip(dir, 200)
+        )));
+    }
+    if !p.is_dir() {
+        return Err(AppError::new(
+            "not_found",
+            format!("{} is not a folder", clip(dir, 200)),
+        ));
+    }
+    p.canonicalize()
+        .map_err(|e| AppError::new("io", format!("{}: {e}", clip(dir, 200))))
+}
+
+fn canonical_or(p: &Path) -> PathBuf {
+    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// Embedded rule-pack names, sorted (`default`, `kaykit`, `kenney`, `limezu`).
+pub fn rule_pack_names() -> Vec<String> {
+    let rp = RulePacks::embedded();
+    let mut v: Vec<String> = ["default", "kaykit", "kenney", "limezu"]
+        .into_iter()
+        .filter(|n| *n == "default" || rp.get(n).is_some())
+        .map(str::to_owned)
+        .collect();
+    v.sort();
+    v
+}
+
+// ------------------------------------------------------------------------------- suggestions
+
+/// The publisher a folder name points at: (rule pack, display name).
+fn publisher_of(name: &str) -> Option<(&'static str, &'static str)> {
+    let n = name.to_ascii_lowercase().replace([' ', '_', '-'], "");
+    if n.contains("kaykit") {
+        Some(("kaykit", "KayKit"))
+    } else if n.contains("kenney") {
+        Some(("kenney", "Kenney"))
+    } else if n.contains("limezu") || n.contains("modernexteriors") || n.contains("moderninteriors")
+    {
+        Some(("limezu", "LimeZu"))
+    } else {
+        None
+    }
+}
+
+fn tokens(name: &str) -> impl Iterator<Item = &str> {
+    name.split(|c: char| c.is_whitespace() || matches!(c, '-' | '_' | '(' | ')' | '[' | ']'))
+        .filter(|t| !t.is_empty())
+}
+
+/// `v6.1` / `6.1` / `3.5.0` / `41.4` -> the version; plain integers only as a fallback.
+fn version_token(t: &str) -> Option<(String, bool)> {
+    let (v, prefixed) = match t.strip_prefix(['v', 'V']) {
+        Some(r) => (r, true),
+        None => (t, false),
+    };
+    let ok = !v.is_empty()
+        && v.split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    ok.then(|| (v.to_owned(), prefixed || v.contains('.')))
+}
+
+/// A version in `name`: the last strong token (dotted or `v`-prefixed), else none.
+fn version_in(name: &str) -> Option<String> {
+    tokens(name)
+        .filter_map(version_token)
+        .filter(|(_, strong)| *strong)
+        .map(|(v, _)| v)
+        .last()
+        .filter(|v| v.parse::<ReleaseVersion>().is_ok())
+}
+
+/// Lower-case `[a-z0-9-]` slug without version tokens and filler words.
+fn slugify(name: &str) -> String {
+    let mut words: Vec<String> = Vec::new();
+    for t in tokens(name) {
+        if version_token(t).is_some_and(|(_, strong)| strong) {
+            continue;
+        }
+        let w: String = t
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        for part in w.split('-').filter(|p| !p.is_empty()) {
+            if matches!(part, "the" | "win" | "of" | "and") {
+                continue;
+            }
+            words.push(part.to_owned());
+        }
+    }
+    let mut s = words.join("-");
+    if s.len() > 48 {
+        s.truncate(48);
+        while s.ends_with('-') {
+            s.pop();
+        }
+    }
+    s
+}
+
+struct Suggestion {
+    pack: String,
+    title: String,
+    version: Option<String>,
+    rules: String,
+}
+
+/// Suggestions from the folder name and up to three parents (nearest first).
+fn suggest(folder: &Path, taken: &[String]) -> Suggestion {
+    let names: Vec<String> = folder
+        .ancestors()
+        .take(4)
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect();
+    let name = names.first().cloned().unwrap_or_default();
+    let publisher = names.iter().find_map(|n| publisher_of(n));
+    let version = names.iter().find_map(|n| version_in(n));
+    let mut slug = slugify(&name);
+    let mut title = name.trim().to_owned();
+    if let Some((rules, display)) = publisher {
+        let key = rules.to_owned();
+        if !slug.replace('-', "").contains(&key) {
+            slug = format!("{key}-{slug}");
+            if !title.to_ascii_lowercase().contains(&key) {
+                title = format!("{display} {title}");
+            }
+        }
+    }
+    if slug.len() > 48 {
+        slug.truncate(48);
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.parse::<PackId>().is_err() {
+        slug = "pack".to_owned();
+    }
+    let mut pack = slug.clone();
+    let mut n = 2;
+    while taken.contains(&pack) {
+        let suffix = format!("-{n}");
+        let mut base = slug.clone();
+        base.truncate(48 - suffix.len());
+        pack = format!("{}{suffix}", base.trim_end_matches('-'));
+        n += 1;
+    }
+    Suggestion {
+        pack,
+        title,
+        version,
+        rules: publisher.map_or("default", |p| p.0).to_owned(),
+    }
+}
+
+// ------------------------------------------------------------------------------- preflight
+
+struct Walk {
+    files: u64,
+    bytes: u64,
+    complete: bool,
+    top: Vec<String>,
+    nested: Vec<String>,
+}
+
+/// Bounded, read-only walk: no links followed, `.git` folders not entered, folders holding their
+/// own `.git` recorded and not entered (as the scanner does).
+fn walk(root: &Path, cap: Duration) -> Walk {
+    let start = Instant::now();
+    let mut w = Walk {
+        files: 0,
+        bytes: 0,
+        complete: true,
+        top: Vec::new(),
+        nested: Vec::new(),
+    };
+    let mut stack: Vec<(PathBuf, String)> = vec![(root.to_path_buf(), String::new())];
+    let mut entries = 0u64;
+    while let Some((dir, rel)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            entries += 1;
+            if entries.is_multiple_of(256)
+                && (start.elapsed() >= cap || entries >= PREFLIGHT_MAX_ENTRIES)
+            {
+                w.complete = false;
+                return w;
+            }
+            let Ok(ft) = e.file_type() else { continue };
+            let name = e.file_name().to_string_lossy().into_owned();
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
+                if name == ".git" {
+                    continue;
+                }
+                let child_rel = if rel.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{rel}/{name}")
+                };
+                if rel.is_empty() && w.top.len() < MAX_LISTED * 4 {
+                    w.top.push(name.clone());
+                }
+                if std::fs::symlink_metadata(e.path().join(".git")).is_ok() {
+                    if w.nested.len() < MAX_LISTED {
+                        w.nested.push(child_rel);
+                    }
+                    continue;
+                }
+                stack.push((e.path(), child_rel));
+            } else if ft.is_file() {
+                w.files += 1;
+                w.bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+        if start.elapsed() >= cap {
+            w.complete = stack.is_empty();
+            if !w.complete {
+                return w;
+            }
+        }
+    }
+    w
+}
+
+fn note(code: &str, blocking: bool, message: impl Into<String>) -> PreflightNote {
+    PreflightNote {
+        code: code.to_owned(),
+        blocking,
+        message: message.into(),
+        ignore: None,
+        folders: Vec::new(),
+    }
+}
+
+/// Where `folder` stands against the catalog and the recorded pack roots. Blocking: inside the
+/// catalog, holding the catalog, already a pack's root, inside a pack's root. Warning: holding
+/// another pack's root.
+fn location_notes(core: &AppCore, folder: &Path) -> Vec<PreflightNote> {
+    let mut notes = Vec::new();
+    let Some(s) = core.inner.session() else {
+        return notes;
+    };
+    let catalog = canonical_or(s.reader.catalog_dir());
+    if folder.starts_with(&catalog) {
+        notes.push(note(
+            "inside_catalog",
+            true,
+            "This folder is inside the catalog. Pack folders live outside the catalog.",
+        ));
+    } else if catalog.starts_with(folder) {
+        notes.push(note(
+            "contains_catalog",
+            true,
+            "The catalog is inside this folder. A catalog never lives in an asset folder.",
+        ));
+    }
+    let roots = Roots::load(&s.cfg.roots).unwrap_or_else(|_| Roots::from_map([]));
+    let mut contains = Vec::new();
+    for p in roots.packs() {
+        let Some(r) = roots.configured(p) else {
+            continue;
+        };
+        let r = canonical_or(r);
+        if r == folder {
+            notes.push(note(
+                "already_registered",
+                true,
+                format!("This folder is already the folder of pack {p}. For a new release of it use Update pack."),
+            ));
+        } else if folder.starts_with(&r) {
+            notes.push(note(
+                "inside_pack_root",
+                true,
+                format!("This folder is inside the folder of pack {p}; its files are already in the catalog."),
+            ));
+        } else if r.starts_with(folder) {
+            contains.push(p.to_string());
+        }
+    }
+    if !contains.is_empty() {
+        let mut n = note(
+            "contains_pack_root",
+            false,
+            format!(
+                "This folder holds the folder of {} {}; those files would be cataloged twice.",
+                if contains.len() == 1 { "pack" } else { "packs" },
+                contains.join(", ")
+            ),
+        );
+        n.folders = contains;
+        notes.push(n);
+    }
+    notes
+}
+
+/// `preflight_pack`: a bounded, read-only look at `dir` before adding it as a pack.
+pub fn preflight_pack(core: &AppCore, dir: &str) -> Result<PackPreflight, AppError> {
+    let s = need_open(core)?;
+    let folder = existing_dir(dir, "pack folder")?;
+    let mut notes = location_notes(core, &folder);
+    if !notes.iter().any(|n| n.blocking) {
+        if let Err(e) = guarded("preflight", || {
+            ingest::check_add_folder(&s.cfg, &folder).map_err(cat_err)
+        }) {
+            notes.push(note("refused", true, e.message));
+        }
+    }
+    let cap = core.inner.hooks.preflight_cap.unwrap_or(PREFLIGHT_TIME_CAP);
+    let started = Instant::now();
+    let w = walk(&folder, cap);
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    let name = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| display_path(&folder));
+
+    // Kenney all-in-one bundle root: suggest each top folder as its own pack (QA-5, §19.18).
+    let mut kenney: Vec<String> = w
+        .top
+        .iter()
+        .filter(|t| KENNEY_TOP.contains(&t.to_ascii_lowercase().as_str()))
+        .cloned()
+        .collect();
+    kenney.sort();
+    if kenney.len() >= 2 && publisher_of(&name).is_some_and(|p| p.0 == "kenney") {
+        let mut n = note(
+            "kenney_bundle_root",
+            false,
+            format!(
+                "This looks like the Kenney all-in-one bundle. The kenney rule pack matches sub-pack names, so add each top folder ({}) as its own pack instead.",
+                kenney.join(", ")
+            ),
+        );
+        n.folders = kenney;
+        notes.push(n);
+    }
+    for r in &w.nested {
+        let mut n = note(
+            "nested_repo",
+            false,
+            format!("{r}/ holds its own git repository. The scanner skips it either way (the add lists it as a warning); ignoring it records that in pack.yaml."),
+        );
+        n.ignore = Some(format!("{r}/**"));
+        n.folders = vec![r.clone()];
+        notes.push(n);
+    }
+    if !w.complete {
+        notes.push(note(
+            "walk_truncated",
+            false,
+            format!(
+                "Counted for {:.1} s and stopped: the folder holds at least {} files. Adding it takes a while; it runs in the background.",
+                cap.as_secs_f64(),
+                w.files
+            ),
+        ));
+    } else if w.files == 0 {
+        notes.push(note("empty", true, "This folder holds no files to add."));
+    }
+
+    let taken: Vec<String> = s
+        .reader
+        .packs()
+        .map(|v| v.into_iter().map(|p| p.pack).collect())
+        .unwrap_or_default();
+    let sug = suggest(&folder, &taken);
+    let mut top = w.top;
+    top.sort();
+    top.truncate(MAX_LISTED);
+    let mut nested = w.nested;
+    nested.sort();
+    let blocked = notes.iter().any(|n| n.blocking);
+    Ok(PackPreflight {
+        folder: display_path(&folder),
+        name,
+        suggested_pack: sug.pack,
+        suggested_title: sug.title,
+        suggested_version: sug.version,
+        suggested_rules: sug.rules,
+        rule_packs: rule_pack_names(),
+        files: w.files,
+        bytes: w.bytes,
+        complete: w.complete,
+        elapsed_ms,
+        top_folders: top,
+        nested_repos: nested,
+        notes,
+        blocked,
+    })
+}
+
+// ------------------------------------------------------------------------------- add
+
+/// The validated request the job runs.
+struct AddPlan {
+    req: PackAddRequest,
+    chain: bool,
+}
+
+fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
+    let s = need_open(core)?;
+    let pack: PackId = r.pack.trim().parse().map_err(|_| {
+        invalid(format!(
+            "pack ID {:?}: use 2-48 characters a-z, 0-9 and -, starting with a letter or digit",
+            clip(r.pack.trim(), 64)
+        ))
+    })?;
+    let version: ReleaseVersion = r.version.trim().parse().map_err(|_| {
+        invalid(format!(
+            "version {:?}: use up to 32 characters a-z, 0-9 and . + _ -, starting with a letter or digit",
+            clip(r.version.trim(), 64)
+        ))
+    })?;
+    let rules = r
+        .rules
+        .as_deref()
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .map(str::to_owned);
+    if let Some(x) = &rules {
+        if !rule_pack_names().contains(x) {
+            return Err(invalid(format!(
+                "unknown rule pack {:?} (built in: {})",
+                clip(x, 32),
+                rule_pack_names().join(", ")
+            )));
+        }
+    }
+    let opt = |v: &Option<String>, n: usize| {
+        v.as_deref()
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(|x| clip(x, n))
+    };
+    let license = opt(&r.license, 64);
+    if let Some(l) = &license {
+        if !l
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '+' | ' ' | '(' | ')'))
+        {
+            return Err(invalid(format!(
+                "license {l:?}: use an SPDX expression such as CC0-1.0"
+            )));
+        }
+    }
+    let mut ignore = Vec::new();
+    for g in &r.ignore {
+        let g = g.trim();
+        if g.is_empty() {
+            continue;
+        }
+        if g.len() > 256 || g.contains('\\') {
+            return Err(invalid(format!(
+                "ignore pattern {:?}: use / between folders, at most 256 characters",
+                clip(g, 64)
+            )));
+        }
+        ignore.push(g.to_owned());
+    }
+    let ledger = asset_core::index::build::packs_dir(s.reader.catalog_dir())
+        .join(pack.as_str())
+        .join(asset_core::index::build::LEDGER_NAME);
+    if ledger.exists() {
+        return Err(AppError::new(
+            "denied",
+            format!("pack {pack} is already in this catalog; choose another pack ID (or use Update pack for a new release)"),
+        ));
+    }
+    let folder = existing_dir(&r.dir, "pack folder")?;
+    if let Some(n) = location_notes(core, &folder)
+        .into_iter()
+        .find(|n| n.blocking)
+    {
+        return Err(AppError::new("denied", n.message));
+    }
+    let folder = guarded("pack add", || {
+        ingest::check_add_folder(&s.cfg, &folder).map_err(cat_err)
+    })?;
+    Ok(AddPlan {
+        req: PackAddRequest {
+            pack,
+            from: folder,
+            version,
+            title: opt(&r.title, 200),
+            publisher: None,
+            license,
+            rules,
+            sha256: r.sha256,
+            ignore,
+        },
+        chain: r.chain,
+    })
+}
+
+/// `add_pack`: validate, then run `pack add` as the `pack` job (progress events; cancel between
+/// chunks; a later add of the same pack and version resumes the hashing).
+pub fn add_pack(core: &AppCore, r: &AddPackRequest) -> Result<JobStatus, AppError> {
+    if core.inner.jobs.get(PACK_JOB)?.state == "running" {
+        return Err(AppError::new(
+            "unavailable",
+            "a pack is being added; wait for it or cancel it first",
+        ));
+    }
+    let plan = plan(core, r)?;
+    let w = core.inner.me.clone();
+    let chunk = core.inner.hooks.pack_chunk.unwrap_or(JOB_CHUNK);
+    let plan = std::sync::Arc::new(plan);
+    let runner: JobRunner = std::sync::Arc::new(move |_job: &str, ctx: &JobCtx| {
+        let core = w
+            .upgrade()
+            .ok_or_else(|| AppError::new("unavailable", "shutting down"))?;
+        run_add(&core, &plan, chunk, ctx)
+    });
+    launch_job(core, PACK_JOB, runner)
+}
+
+fn progress(ctx: &JobCtx, pack: &str, stage: &str, done: u64, total: u64) {
+    ctx.progress(&Progress {
+        job: PACK_JOB.to_owned(),
+        stage: stage.to_owned(),
+        pack: Some(pack.to_owned()),
+        done,
+        total,
+    });
+}
+
+/// Sync the reader (twice when `roots.toml` changed, so availability follows) and tell the UI.
+fn refresh_reader(core: &AppCore) {
+    let Some(s) = core.inner.session() else {
+        return;
+    };
+    match s.reader.refresh_now() {
+        Ok(rep) if rep.roots_reloaded => {
+            let _ = s.reader.refresh_now();
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!("refresh after pack change failed: {e}"),
+    }
+    core.inner.check_generation(&s);
+}
+
+fn run_add(
+    core: &AppCore,
+    plan: &AddPlan,
+    chunk: Duration,
+    ctx: &JobCtx,
+) -> Result<Option<String>, AppError> {
+    let s = need_open(core)?;
+    let pack = plan.req.pack.to_string();
+    let clock = ingest::clock_from_env();
+    let mut minter = guarded("pack add", || ingest::minter_from_env().map_err(cat_err))?;
+    progress(ctx, &pack, "walk", 0, 0);
+    let added = loop {
+        if ctx.canceled() {
+            return Ok(Some(format!(
+                "canceled; adding {pack} {} again resumes where it stopped",
+                plan.req.version
+            )));
+        }
+        let resume = AddResume {
+            budget: Some(chunk),
+            rescan: false,
+        };
+        let out = guarded("pack add", || {
+            ingest::pack_add_resumable(&s.cfg, &plan.req, resume, clock.as_ref(), &mut minter)
+                .map_err(cat_err)
+        })?;
+        match out {
+            PackAddOutcome::Added(r) => break *r,
+            PackAddOutcome::Incomplete(p) => {
+                progress(ctx, &pack, &p.stage, p.done as u64, p.total as u64);
+            }
+        }
+    };
+    for w in &added.warnings {
+        tracing::warn!("pack add {pack}: {w}");
+    }
+    let mut msg = format!(
+        "added {pack} {}: {} files, {} assets",
+        added.release, added.files, added.assets
+    );
+    if !added.warnings.is_empty() {
+        msg.push_str(&format!(
+            " ({} warning{}: {})",
+            added.warnings.len(),
+            if added.warnings.len() == 1 { "" } else { "s" },
+            clip(&added.warnings[0], 160)
+        ));
+    }
+    // The pack appears in the gallery now (one refresh), before the slower steps.
+    refresh_reader(core);
+    if !plan.chain {
+        return Ok(Some(msg));
+    }
+    let threads = crate::thumbs::default_workers();
+    let packs = vec![pack.clone()];
+
+    // Analyze (chunked, cancellable).
+    let analyzed = loop {
+        if ctx.canceled() {
+            return Ok(Some(format!("{msg}; analysis canceled")));
+        }
+        let rep = guarded("analysis", || {
+            asset_catalog::analysis::analyze(
+                &s.cfg,
+                &asset_catalog::analysis::AnalyzeRequest {
+                    packs: packs.clone(),
+                    budget: Some(chunk),
+                    threads,
+                    force: false,
+                    limits: Default::default(),
+                },
+                &|p: &Progress| progress(ctx, &pack, "analyze", p.done, p.total),
+            )
+            .map_err(cat_err)
+        });
+        match rep {
+            Ok(r) if r.complete => break Ok(r.packs.iter().map(|p| p.analyzed).sum::<u64>()),
+            Ok(_) => {}
+            Err(e) => break Err(e),
+        }
+    };
+    match analyzed {
+        Ok(n) => msg.push_str(&format!("; {n} analyzed")),
+        Err(e) => {
+            msg.push_str(&format!("; analysis failed: {}", clip(&e.message, 160)));
+        }
+    }
+    // No refresh here: the job's end refreshes once (WP-65: few generation moves while a job runs).
+
+    // Thumbnails (chunked, cancellable).
+    let thumbs = loop {
+        if ctx.canceled() {
+            return Ok(Some(format!("{msg}; thumbnails canceled")));
+        }
+        let rep = guarded("thumbnails", || {
+            s.thumbs
+                .warm(
+                    &s.reader,
+                    &asset_catalog::preview::ThumbsRequest {
+                        packs: packs.clone(),
+                        sizes: Vec::new(),
+                        budget: Some(chunk),
+                        threads,
+                        force: false,
+                    },
+                    &|p: &Progress| progress(ctx, &pack, "thumbs", p.done, p.total),
+                )
+                .map_err(cat_err)
+        });
+        match rep {
+            Ok(r) if r.complete => break Ok(r.rendered + r.cached),
+            Ok(_) => {}
+            Err(e) => break Err(e),
+        }
+    };
+    match thumbs {
+        Ok(n) => msg.push_str(&format!("; {n} thumbnails")),
+        Err(e) => msg.push_str(&format!("; thumbnails failed: {}", clip(&e.message, 160))),
+    }
+
+    // Rule classification (one call; holds the catalog lock briefly).
+    if ctx.canceled() {
+        return Ok(Some(format!("{msg}; classification canceled")));
+    }
+    progress(ctx, &pack, "classify", 0, 0);
+    let classified = guarded("classification", || {
+        asset_catalog::classify::rules_run::run_rules(
+            &s.cfg,
+            &asset_catalog::classify::rules_run::RulesRunRequest {
+                packs: packs.clone(),
+                rules_dir: None,
+                dry_run: false,
+            },
+        )
+        .map_err(cat_err)
+    });
+    match classified {
+        Ok(r) => {
+            let n: u64 = r.packs.iter().map(|p| p.final_labels + p.classified).sum();
+            msg.push_str(&format!("; {n} classified"));
+        }
+        Err(e) => msg.push_str(&format!(
+            "; classification failed: {}",
+            clip(&e.message, 160)
+        )),
+    }
+    Ok(Some(msg))
+}
+
+// ------------------------------------------------------------------------------- packs, locate
+
+/// `list_packs`: every pack with its release, asset count and the root on this machine.
+pub fn list_packs(core: &AppCore) -> Result<Vec<PackInfo>, AppError> {
+    let s = need_open(core)?;
+    let packs = s.reader.packs().map_err(cat_err)?;
+    let roots = Roots::load(&s.cfg.roots).map_err(|e| AppError::new("error", e.to_string()))?;
+    Ok(packs
+        .into_iter()
+        .map(|p| {
+            let id: Option<PackId> = p.pack.parse().ok();
+            let configured = id.as_ref().and_then(|id| roots.configured(id));
+            let root_status = match configured {
+                None => "unset",
+                Some(r) if r.is_dir() => "available",
+                Some(_) => "missing",
+            };
+            PackInfo {
+                root: configured.map(display_path),
+                root_status: root_status.to_owned(),
+                pack: p.pack,
+                title: p.title,
+                release: p.release,
+                assets: p.assets as u64,
+                license: p.license,
+            }
+        })
+        .collect())
+}
+
+/// `locate_pack`: `pack locate <pack> DIR` (sample check by size and hash, then `roots.toml`).
+pub fn locate_pack(
+    core: &AppCore,
+    pack: &str,
+    dir: &str,
+) -> Result<asset_catalog::dto::PackLocateResult, AppError> {
+    let s = need_open(core)?;
+    let id: PackId = pack
+        .trim()
+        .parse()
+        .map_err(|_| invalid(format!("unknown pack {:?}", clip(pack, 64))))?;
+    let folder = existing_dir(dir, "pack folder")?;
+    let r = guarded("pack locate", || {
+        ingest::pack_locate(&s.cfg, &id, &folder).map_err(cat_err)
+    })?;
+    refresh_reader(core);
+    Ok(r)
+}
+
+// ------------------------------------------------------------------------------- new catalog
+
+/// `git` on PATH (`PATH` read through the core's environment seam).
+pub fn detect_git(core: &AppCore) -> GitInfo {
+    let path = (core.inner.env)("PATH").unwrap_or_default();
+    let names: &[&str] = if cfg!(windows) {
+        &["git.exe"]
+    } else {
+        &["git"]
+    };
+    for dir in std::env::split_paths(&path) {
+        if !dir.is_absolute() {
+            continue; // never the working directory
+        }
+        for n in names {
+            let p = dir.join(n);
+            if p.is_file() {
+                return GitInfo {
+                    found: true,
+                    path: Some(display_path(&p)),
+                };
+            }
+        }
+    }
+    GitInfo {
+        found: false,
+        path: None,
+    }
+}
+
+fn git_init(git: &Path, dir: &Path) -> Result<(), String> {
+    let mut cmd = std::process::Command::new(git);
+    cmd.arg("init")
+        .arg("--quiet")
+        .arg(dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(clip(String::from_utf8_lossy(&out.stderr).trim(), 300))
+    }
+}
+
+/// `init_catalog`: make `dir` (an empty or new folder; its parent must exist) a catalog the way
+/// the first `pack add` does, optionally `git init` it (no commit), then open it.
+pub fn init_catalog(core: &AppCore, dir: &str, git: bool) -> Result<InitCatalogResult, AppError> {
+    let raw = dir.trim();
+    if raw.is_empty() {
+        return Err(invalid("choose a folder for the new catalog"));
+    }
+    let path = PathBuf::from(raw);
+    if !path.is_absolute() {
+        return Err(invalid(format!(
+            "the catalog folder must be an absolute path: {}",
+            clip(raw, 200)
+        )));
+    }
+    let mut created = Vec::new();
+    let target = if path.exists() {
+        if !path.is_dir() {
+            return Err(invalid(format!("{} is not a folder", clip(raw, 200))));
+        }
+        let canon = path
+            .canonicalize()
+            .map_err(|e| AppError::new("io", format!("{}: {e}", clip(raw, 200))))?;
+        if canon.join("packs").is_dir() {
+            return Err(invalid(format!(
+                "{} is already a catalog: open it instead",
+                display_path(&canon)
+            )));
+        }
+        let empty = std::fs::read_dir(&canon)
+            .map_err(|e| AppError::new("io", format!("{}: {e}", clip(raw, 200))))?
+            .next()
+            .is_none();
+        if !empty {
+            return Err(invalid(format!(
+                "{} is not empty: choose an empty folder or a new one",
+                display_path(&canon)
+            )));
+        }
+        canon
+    } else {
+        let (Some(parent), Some(leaf)) = (path.parent(), path.file_name()) else {
+            return Err(invalid("choose a folder for the new catalog"));
+        };
+        if !parent.is_dir() {
+            return Err(AppError::new(
+                "not_found",
+                format!("{} does not exist", parent.display()),
+            ));
+        }
+        let parent = parent
+            .canonicalize()
+            .map_err(|e| AppError::new("io", format!("{}: {e}", parent.display())))?;
+        parent.join(leaf)
+    };
+    let cfg = core.inner.config()?;
+    guarded("new catalog", || {
+        ingest::check_new_catalog(&cfg, &target).map_err(cat_err)
+    })?;
+    if !target.exists() {
+        std::fs::create_dir(&target)
+            .map_err(|e| AppError::new("io", format!("{}: {e}", target.display())))?;
+    }
+    created.extend(guarded("new catalog", || {
+        ingest::init_catalog_layout(&target).map_err(cat_err)
+    })?);
+    let mut warnings = Vec::new();
+    let mut git_done = false;
+    if git {
+        match detect_git(core).path {
+            Some(g) => match git_init(Path::new(&g), &target) {
+                Ok(()) => {
+                    git_done = true;
+                    created.push(".git/".to_owned());
+                }
+                Err(e) => warnings.push(format!("git init failed: {e}")),
+            },
+            None => warnings.push(
+                "git was not found on PATH; the catalog is not a git repository yet".to_owned(),
+            ),
+        }
+    }
+    let state = super::set_catalog(core, &display_path(&target))?;
+    Ok(InitCatalogResult {
+        created,
+        git: git_done,
+        warnings,
+        state,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_from_names() {
+        assert_eq!(
+            version_in("The Complete KayKit Collection v6.1").as_deref(),
+            Some("6.1")
+        );
+        assert_eq!(
+            version_in("moderninteriors-win-41.4").as_deref(),
+            Some("41.4")
+        );
+        assert_eq!(
+            version_in("Kenney Game Assets All-in-1 3.5.0").as_deref(),
+            Some("3.5.0")
+        );
+        assert_eq!(version_in("modernexteriors-win"), None);
+        assert_eq!(version_in("3D assets"), None);
+    }
+
+    #[test]
+    fn slugs_and_publishers() {
+        let s = suggest(
+            Path::new("/ga/Kenney Game Assets All-in-1 3.5.0/3D assets"),
+            &[],
+        );
+        assert_eq!(s.pack, "kenney-3d-assets");
+        assert_eq!(s.title, "Kenney 3D assets");
+        assert_eq!(s.rules, "kenney");
+        assert_eq!(s.version.as_deref(), Some("3.5.0"));
+        let s = suggest(Path::new("/ga/The Complete KayKit Collection v6.1"), &[]);
+        assert_eq!(s.pack, "complete-kaykit-collection");
+        assert_eq!(s.rules, "kaykit");
+        let s = suggest(
+            Path::new("/ga/modernexteriors-win"),
+            &["limezu-modernexteriors".into()],
+        );
+        assert_eq!(s.pack, "limezu-modernexteriors-2");
+        assert_eq!(s.rules, "limezu");
+        assert_eq!(s.version, None);
+        let s = suggest(Path::new("/ga/__"), &[]);
+        assert_eq!(s.pack, "pack");
+        assert!(suggest(Path::new(&format!("/ga/{}", "x".repeat(80))), &[])
+            .pack
+            .parse::<PackId>()
+            .is_ok());
+    }
+}

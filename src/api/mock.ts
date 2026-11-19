@@ -10,8 +10,10 @@ import { decodeRows, type Backend, type Unlisten } from "./backend";
 import { BackendFault } from "./errors";
 import { generateCatalog, KIND_PARENTS, type MockAsset, type MockCatalog } from "./mocklib/generate";
 import { buildIndex, countFacets, matchAsset, parseQuery, searchMock, type SearchIndex } from "./mocklib/search";
+import { mockPreflight } from "./mocklib/packs";
 import { thumbDataUri, thumbVersionFor } from "./mocklib/thumbs";
 import type {
+  AddPackRequest,
   AppEvent,
   AppState,
   AssetAnalysis,
@@ -23,7 +25,9 @@ import type {
   FacetCounts,
   FolderListing,
   JobStatus,
+  PackDto,
   PackFile,
+  PackInfo,
   ProjectDto,
   RelatedAsset,
   RelatedResponse,
@@ -79,11 +83,38 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
   const timers = new Map<string, ReturnType<typeof setInterval>>();
   const packFiles = new Map<string, string>(); // packPath -> thumbVersion
 
+  // Catalog management (WP-68): packs added in this session, roots, and one moved pack folder
+  // (root missing until "located") so the Packs view shows both states.
+  let catalogPath = "C:\\mock\\catalog";
+  let added: PackDto[] = [];
+  const roots = new Map<string, string>();
+  const missing = new Set<string>();
   const load = () => {
     cat = generateCatalog(count);
     ix = buildIndex(cat.assets, cat.packs);
     cache = null;
+    roots.clear();
+    missing.clear();
+    added = [];
+    for (const p of cat.packs) roots.set(p.pack, `${MOCK_ROOT}\\${p.pack}`);
+    const last = cat.packs[cat.packs.length - 1];
+    if (cat.packs.length > 1 && last) {
+      roots.set(last.pack, `D:\\old-drive\\packs\\${last.pack}`);
+      missing.add(last.pack);
+    }
   };
+  const loadEmpty = () => {
+    cat = { assets: [], packs: [], rowOf: () => undefined };
+    ix = buildIndex([], []);
+    cache = null;
+    roots.clear();
+    missing.clear();
+    added = [];
+  };
+  const packList = (): PackDto[] => [
+    ...(cat?.packs ?? []).map(({ kinds: _k, subpacks: _s, theme: _t, ...p }) => ({ ...p, available: !missing.has(p.pack) })),
+    ...added,
+  ];
   if (options.mode !== "empty") load();
 
   const pause = async () => {
@@ -107,7 +138,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     version: "0.1.0-mock",
     platform: "mock",
     catalog: cat
-      ? { path: "C:\\mock\\catalog", generation, packs: cat.packs.map(({ kinds: _k, subpacks: _s, theme: _t, ...p }) => p), assets: cat.assets.length, warnings: [] }
+      ? { path: catalogPath, generation, packs: packList(), assets: cat.assets.length + added.reduce((n, p) => n + p.assets, 0), warnings: [] }
       : null,
     setupNeeded: !cat,
     setupProblem: cat ? null : "No catalog is configured yet.",
@@ -267,7 +298,8 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
   };
 
   const setJob = (job: JobStatus["job"], patch: Partial<JobStatus>): JobStatus => {
-    const j = jobs.find((x) => x.job === job)!;
+    let j = jobs.find((x) => x.job === job);
+    if (!j) jobs.push((j = { job, state: "idle", done: 0, total: 0, pack: null, message: null }));
     Object.assign(j, patch);
     emit({ type: "job-progress", ...j });
     return { ...j };
@@ -429,7 +461,106 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       const t = timers.get(job);
       if (t) clearInterval(t);
       timers.delete(job);
+      const j = jobs.find((x) => x.job === job);
+      if (job === "pack" && j?.state === "running") return setJob(job, { state: "canceled", message: `canceled; adding ${j.pack} again resumes where it stopped` });
       return setJob(job, { state: "canceled" });
+    },
+
+    async pickFolder() {
+      throw new BackendFault("unsupported", "The folder picker is only available in the desktop app. Type the folder path instead.");
+    },
+    async preflightPack(dir) {
+      await pause();
+      if (!cat) throw new BackendFault("no_catalog", "No catalog is open yet.");
+      if (!/^([A-Za-z]:[\\/]|\\\\|\/)/.test(dir.trim())) throw new BackendFault("invalid", "The pack folder must be an absolute path.");
+      return mockPreflight(dir, { catalog: catalogPath, roots, taken: packList().map((p) => p.pack) });
+    },
+    async addPack(req: AddPackRequest) {
+      await pause();
+      if (!cat) throw new BackendFault("no_catalog", "No catalog is open yet.");
+      if (jobs.find((j) => j.job === "pack")?.state === "running") throw new BackendFault("unavailable", "a pack is being added; wait for it or cancel it first");
+      const pf = mockPreflight(req.dir, { catalog: catalogPath, roots, taken: [] });
+      const blocking = pf.notes.find((n) => n.blocking);
+      if (blocking) throw new BackendFault("denied", blocking.message);
+      if (packList().some((p) => p.pack === req.pack)) throw new BackendFault("denied", `pack ${req.pack} is already in this catalog; choose another pack ID (or use Update pack for a new release)`);
+      const files = Math.min(pf.files, 4000);
+      const steps: { stage: string; ticks: number; total: number }[] = [
+        { stage: "walk", ticks: 3, total: 0 },
+        { stage: "hash", ticks: 10, total: files },
+        ...(req.chain ? [{ stage: "analyze", ticks: 5, total: Math.round(files * 0.6) }, { stage: "thumbs", ticks: 5, total: Math.round(files * 0.6) }, { stage: "classify", ticks: 2, total: 0 }] : []),
+      ];
+      const assets = Math.round(files * 0.6);
+      let step = 0;
+      let tick = 0;
+      timers.get("pack") && clearInterval(timers.get("pack"));
+      const first = setJob("pack", { state: "running", done: 0, total: 0, pack: req.pack, message: "walk" });
+      timers.set(
+        "pack",
+        setInterval(() => {
+          const st = steps[step];
+          tick++;
+          const done = st.total ? Math.min(st.total, Math.round((st.total * tick) / st.ticks)) : st.stage === "walk" ? Math.round((files * tick) / st.ticks) : 0;
+          setJob("pack", { message: st.stage, done, total: st.total });
+          if (tick < st.ticks) return;
+          if (st.stage === "hash") {
+            // Committed: the pack is in the catalog now (one refresh), before the slower steps.
+            const wasEmpty = (cat?.assets.length ?? 0) === 0 && added.length === 0;
+            if (wasEmpty) load();
+            added.push({ pack: req.pack, title: req.title || req.pack, license: req.license || undefined, commitToRepo: false, release: req.version, assets, available: true });
+            roots.set(req.pack, req.dir);
+            backend.__bump();
+          }
+          step++;
+          tick = 0;
+          if (step >= steps.length) {
+            clearInterval(timers.get("pack"));
+            timers.delete("pack");
+            const tail = req.chain ? `; ${assets} analyzed; ${assets} thumbnails; ${Math.round(assets * 0.8)} classified` : "";
+            setJob("pack", { state: "done", done: 0, total: 0, message: `added ${req.pack} ${req.version}: ${files} files, ${assets} assets${tail}` });
+            backend.__bump();
+          }
+        }, 250),
+      );
+      return first;
+    },
+    async listPacks(): Promise<PackInfo[]> {
+      await pause();
+      need();
+      return packList().map((p) => ({
+        pack: p.pack,
+        title: p.title,
+        release: p.release,
+        assets: p.assets,
+        license: p.license ?? null,
+        root: roots.get(p.pack) ?? null,
+        rootStatus: !roots.has(p.pack) ? "unset" : missing.has(p.pack) ? "missing" : "available",
+      }));
+    },
+    async locatePack(pack, dir) {
+      await pause();
+      need();
+      if (!packList().some((p) => p.pack === pack)) throw new BackendFault("not_found", `pack ${pack} has no committed release in the catalog`);
+      if (!dir.trim()) throw new BackendFault("invalid", "choose the pack folder");
+      if (/wrong|other/i.test(dir)) throw new BackendFault("denied", `9 of 64 sampled file(s) do not match pack ${pack} release 1.0.0: Models/crate.glb: missing; ...`);
+      roots.set(pack, dir.trim());
+      missing.delete(pack);
+      backend.__bump();
+      return { pack, root: dir.trim(), verified: 64 };
+    },
+    async detectGit() {
+      await pause();
+      return { found: true, path: "C:\\Program Files\\Git\\cmd\\git.exe" };
+    },
+    async initCatalog(dir, git) {
+      await pause();
+      const d = dir.trim();
+      if (!/^([A-Za-z]:[\\/]|\\\\|\/)/.test(d)) throw new BackendFault("invalid", "the catalog folder must be an absolute path");
+      if (/game-assets/i.test(d)) throw new BackendFault("denied", "the catalog is inside the pack folder; a catalog never lives in an asset folder");
+      loadEmpty();
+      catalogPath = d;
+      generation++;
+      const created = ["packs/", ".gitignore", ".gitattributes", ...(git ? [".git/"] : [])];
+      return { created, git, warnings: [], state: appState() };
     },
 
     async onEvent(cb): Promise<Unlisten> {

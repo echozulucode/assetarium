@@ -22,6 +22,13 @@ use crate::AppError;
 /// Job names, in the order `status` lists them.
 pub const JOB_NAMES: [&str; 2] = ["analyze", "thumbs"];
 
+/// The catalog-management job (WP-68: add a pack, then analyze, thumbnails and classify it). It is
+/// started by `add_pack`, never by `start_job`, and `status` lists it only once it has run.
+pub const PACK_JOB: &str = "pack";
+
+/// Every job slot.
+const ALL_JOBS: [&str; 3] = ["analyze", "thumbs", PACK_JOB];
+
 /// At most 4 progress events a second (the terminal event is always sent).
 pub const MIN_EVENT_GAP: Duration = Duration::from_millis(250);
 
@@ -68,19 +75,15 @@ fn idle(job: &str) -> JobStatus {
 }
 
 fn job_name(job: &str) -> Result<&'static str, AppError> {
-    JOB_NAMES
-        .iter()
-        .copied()
-        .find(|j| *j == job)
-        .ok_or_else(|| {
-            AppError::new(
-                "invalid",
-                format!(
-                    "unknown job `{}`; use analyze or thumbs",
-                    job.chars().take(32).collect::<String>()
-                ),
-            )
-        })
+    ALL_JOBS.iter().copied().find(|j| *j == job).ok_or_else(|| {
+        AppError::new(
+            "invalid",
+            format!(
+                "unknown job `{}`; use analyze, thumbs or pack",
+                job.chars().take(32).collect::<String>()
+            ),
+        )
+    })
 }
 
 impl Default for Jobs {
@@ -92,7 +95,7 @@ impl Default for Jobs {
 impl Jobs {
     pub fn new() -> Jobs {
         let mut m = BTreeMap::new();
-        for j in JOB_NAMES {
+        for j in ALL_JOBS {
             m.insert(
                 j,
                 Slot {
@@ -107,9 +110,14 @@ impl Jobs {
         }
     }
 
+    /// `analyze` and `thumbs` always; `pack` once it has run (WP-68).
     pub fn status(&self) -> Vec<JobStatus> {
         let s = self.slots.lock();
-        JOB_NAMES.iter().map(|j| s[j].status.clone()).collect()
+        ALL_JOBS
+            .iter()
+            .filter(|j| JOB_NAMES.contains(j) || s[*j].status.state != "idle")
+            .map(|j| s[j].status.clone())
+            .collect()
     }
 
     /// A job is running (the background refresher slows down then, WP-65 H1).

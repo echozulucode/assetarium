@@ -1,6 +1,7 @@
 //! `#[tauri::command]` wrappers: one per `assetarium_app::commands` function, same name and
-//! camelCase argument keys, run with `spawn_blocking`; plus the three window-bound commands
-//! (`pick_catalog`, `start_drag`, `reveal`) and the two protocol handlers. Owner: WP-61.
+//! camelCase argument keys, run with `spawn_blocking`; plus the window-bound commands
+//! (`pick_catalog`, `pick_folder` (WP-68), `start_drag`, `reveal`) and the two protocol handlers.
+//! Owner: WP-61; catalog-management wrappers WP-68.
 //! Signatures below are the frozen IPC surface (§19.5.4); bodies are WP-61's.
 //!
 //! Also here, to keep the shell's module list as frozen: the log setup (Iconarium
@@ -60,6 +61,31 @@ pub async fn pick_catalog(app: tauri::AppHandle, core: Core<'_>) -> R<Option<App
             .into_path()
             .map_err(|e| AppError::new("invalid", e.to_string()))?;
         cmd::set_catalog(c, &path.to_string_lossy()).map(Some)
+    })
+    .await
+}
+/// Native folder picker (WP-68): the chosen folder's path, or `None` when cancelled. Nothing is
+/// opened or written; the commands that take the path canonicalise and check it themselves.
+#[tauri::command]
+pub async fn pick_folder(
+    app: tauri::AppHandle,
+    core: Core<'_>,
+    title: Option<String>,
+) -> R<Option<String>> {
+    blocking(&core, move |_c| {
+        let title: String = title
+            .as_deref()
+            .unwrap_or("Choose a folder")
+            .chars()
+            .take(120)
+            .collect();
+        let Some(picked) = app.dialog().file().set_title(title).blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let path = picked
+            .into_path()
+            .map_err(|e| AppError::new("invalid", e.to_string()))?;
+        Ok(Some(path.to_string_lossy().into_owned()))
     })
     .await
 }
@@ -203,6 +229,40 @@ pub async fn start_job(core: Core<'_>, job: String) -> R<JobStatus> {
 #[tauri::command]
 pub async fn cancel_job(core: Core<'_>, job: String) -> R<JobStatus> {
     blocking(&core, move |c| cmd::cancel_job(c, &job)).await
+}
+
+// ------------------------------------------------------------------------------- catalog (WP-68)
+
+#[tauri::command]
+pub async fn preflight_pack(core: Core<'_>, dir: String) -> R<PackPreflight> {
+    blocking(&core, move |c| cmd::preflight_pack(c, &dir)).await
+}
+#[tauri::command]
+pub async fn add_pack(core: Core<'_>, req: AddPackRequest) -> R<JobStatus> {
+    blocking(&core, move |c| cmd::add_pack(c, &req)).await
+}
+#[tauri::command]
+pub async fn list_packs(core: Core<'_>) -> R<Vec<PackInfo>> {
+    blocking(&core, cmd::list_packs).await
+}
+#[tauri::command]
+pub async fn locate_pack(
+    core: Core<'_>,
+    pack: String,
+    dir: String,
+) -> R<asset_catalog::dto::PackLocateResult> {
+    blocking(&core, move |c| cmd::locate_pack(c, &pack, &dir)).await
+}
+#[tauri::command]
+pub async fn detect_git(core: Core<'_>) -> R<GitInfo> {
+    blocking(&core, |c| Ok(cmd::detect_git(c))).await
+}
+#[tauri::command]
+pub async fn init_catalog(core: Core<'_>, dir: String, git: Option<bool>) -> R<InitCatalogResult> {
+    blocking(&core, move |c| {
+        cmd::init_catalog(c, &dir, git.unwrap_or(false))
+    })
+    .await
 }
 
 // ------------------------------------------------------------------------------- protocols

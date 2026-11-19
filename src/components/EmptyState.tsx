@@ -1,7 +1,8 @@
-import { Check, Copy, FolderOpen, LoaderCircle, PackagePlus, SearchX, Terminal } from "lucide-react";
+import { Check, Copy, FolderOpen, FolderPlus, Layers, LoaderCircle, PackagePlus, SearchX, Terminal } from "lucide-react";
 import { useState } from "react";
 import { backend } from "../app/backendRef";
 import { copyText } from "../app/commands";
+import { useDialogs } from "../app/dialogs";
 import { GRAMMAR } from "../lib/grammar";
 import { hasFilters } from "../lib/filters";
 import { useApp } from "../stores/appStore";
@@ -91,36 +92,66 @@ export function SetupScreen() {
           </p>
         )}
 
-        <div className="mt-9 flex items-center gap-2 text-[13px] font-semibold text-fg">
-          <PackagePlus size={15} className="text-fg-muted" /> Adding packs
+        <div className="mt-6 flex items-center gap-3 rounded-[10px] border border-line bg-surface px-4 py-3">
+          <FolderPlus size={18} className="shrink-0 text-fg-muted" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-semibold text-fg">No catalog yet?</div>
+            <div className="text-[12.5px] text-fg-muted">Create one in an empty folder, then add packs from the app.</div>
+          </div>
+          <button type="button" onClick={() => useDialogs.getState().openNewCatalog()} className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-line px-3 text-[12.5px] font-medium text-fg transition-colors hover:bg-surface-2">
+            <FolderPlus size={14} /> New catalog…
+          </button>
         </div>
-        <p className="mt-1 text-[12.5px] text-fg-muted">Packs are added from a terminal. Assetarium never copies or changes your asset files.</p>
-        <div className="mt-3 space-y-3">
-          {cliLines(dir).map((c) => (
-            <Cmd key={c.label} {...c} />
-          ))}
-        </div>
-        <div className="mt-4 flex items-center gap-1.5 text-[12px] text-fg-subtle">
-          <Terminal size={12} /> Run these where <code className="font-mono">assetarium-cli</code> is on your PATH.
-        </div>
+
+        <details className="mt-7 group">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-[13px] font-semibold text-fg">
+            <Terminal size={14} className="text-fg-muted" /> From a terminal instead
+          </summary>
+          <p className="mt-1 text-[12.5px] text-fg-muted">Assetarium never copies or changes your asset files.</p>
+          <div className="mt-3 space-y-3">
+            {cliLines(dir).map((c) => (
+              <Cmd key={c.label} {...c} />
+            ))}
+          </div>
+          <div className="mt-4 flex items-center gap-1.5 text-[12px] text-fg-subtle">
+            <Terminal size={12} /> Run these where <code className="font-mono">assetarium-cli</code> is on your PATH.
+          </div>
+        </details>
       </div>
     </div>
   );
 }
 
-/** Catalog open but it holds no assets. */
+/** Catalog open but it holds no assets: add the first pack (WP-68), or see how from a terminal. */
 export function EmptyCatalog({ path }: { path: string }) {
+  const adding = useApp((s) => s.jobs.find((j) => j.job === "pack" && j.state === "running"));
   return (
-    <div className="fade-in flex h-full items-center justify-center p-8">
+    <div className="fade-in flex h-full items-center justify-center p-8" data-testid="empty-catalog">
       <div className="w-full max-w-[520px]">
         <PackagePlus size={28} strokeWidth={1.6} className="text-fg-subtle" />
-        <h2 className="mt-3 text-[16px] font-semibold text-fg">This catalog has no packs yet</h2>
-        <p className="mt-1 mb-4 truncate text-[12.5px] text-fg-muted">{path}</p>
-        <div className="space-y-3">
-          {cliLines(path).map((c) => (
-            <Cmd key={c.label} {...c} />
-          ))}
+        <h2 className="mt-3 text-[16px] font-semibold text-fg">{adding ? `Adding ${adding.pack ?? "a pack"}…` : "This catalog has no packs yet"}</h2>
+        <p className="mt-1 truncate text-[12.5px] text-fg-muted">{path}</p>
+        <p className="mt-3 text-[13px] text-fg-muted">
+          {adding ? "The first assets appear here as soon as the pack is recorded. Progress is in the status bar." : "Add a pack folder: Assetarium reads it, records its files and gives every asset a permanent ID. Nothing is written into the folder."}
+        </p>
+        <div className="mt-4 flex gap-2">
+          <button type="button" disabled={!!adding} onClick={() => useDialogs.getState().openAddPack()} className="focus-ring inline-flex h-9 items-center gap-2 rounded-[8px] bg-accent px-4 text-[13px] font-semibold text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-50">
+            {adding ? <LoaderCircle size={15} className="spin" /> : <PackagePlus size={15} />} Add pack…
+          </button>
+          <button type="button" onClick={() => useDialogs.getState().openPacks()} className="focus-ring inline-flex h-9 items-center gap-2 rounded-[8px] border border-line px-3 text-[13px] font-medium text-fg transition-colors hover:bg-surface-2">
+            <Layers size={15} /> Packs
+          </button>
         </div>
+        <details className="mt-7">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-[12.5px] font-medium text-fg-muted">
+            <Terminal size={13} /> From a terminal instead
+          </summary>
+          <div className="mt-3 space-y-3">
+            {cliLines(path).map((c) => (
+              <Cmd key={c.label} {...c} />
+            ))}
+          </div>
+        </details>
       </div>
     </div>
   );

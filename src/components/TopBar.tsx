@@ -1,7 +1,8 @@
-import { Check, ChevronDown, FolderOpen, PanelLeft, PanelRight, Settings2 } from "lucide-react";
+import { Check, ChevronDown, FolderOpen, FolderPlus, Layers, PackagePlus, PanelLeft, PanelRight, Settings2 } from "lucide-react";
 import { useState } from "react";
 import type { Settings } from "../api/types";
 import { backend } from "../app/backendRef";
+import { useDialogs } from "../app/dialogs";
 import { clampCell, MAX_CELL, MIN_CELL } from "../lib/gridMath";
 import { useApp } from "../stores/appStore";
 import { useUi } from "../stores/uiStore";
@@ -45,6 +46,10 @@ function Brand() {
     { type: "heading", id: "h", label: "Catalog" },
     { id: "path", label: name ?? "No catalog", secondary: path ?? "", icon: <Check size={14} className="text-accent" />, onSelect: () => {} },
     { type: "separator", id: "s" },
+    { id: "add-pack", label: "Add pack…", icon: <PackagePlus size={14} />, onSelect: () => useDialogs.getState().openAddPack() },
+    { id: "packs", label: "Packs…", icon: <Layers size={14} />, secondary: "releases, folders, locate", onSelect: () => useDialogs.getState().openPacks() },
+    { type: "separator", id: "s2" },
+    { id: "new", label: "New catalog…", icon: <FolderPlus size={14} />, onSelect: () => useDialogs.getState().openNewCatalog() },
     {
       id: "pick",
       label: "Open another catalog…",
@@ -144,7 +149,11 @@ function SettingsMenu() {
         { id: "auto", label: "Analyze new packs automatically", role: "menuitemcheckbox", checked: settings.autoAnalyze, keepOpen: true, onSelect: () => void useApp.getState().updateSettings({ autoAnalyze: !settings.autoAnalyze }) },
         { id: "grid", label: "Show grid in 3D viewer", role: "menuitemcheckbox", checked: settings.viewerGrid, keepOpen: true, onSelect: () => void useApp.getState().updateSettings({ viewerGrid: !settings.viewerGrid }) },
         { type: "separator", id: "s3" },
-        ...jobItems(jobs, undefined).filter((e) => e.type !== "heading"),
+        { type: "heading", id: "h3", label: "Catalog" },
+        { id: "add-pack", label: "Add pack…", icon: <PackagePlus size={14} />, onSelect: () => useDialogs.getState().openAddPack() },
+        { id: "packs", label: "Packs…", icon: <Layers size={14} />, onSelect: () => useDialogs.getState().openPacks() },
+        { type: "separator", id: "s4" },
+        ...jobItems(jobs, undefined).filter((e) => e.type !== "heading" && e.id !== "add-pack"),
       ]
     : [];
   return (

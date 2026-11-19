@@ -1,0 +1,189 @@
+// Packs (WP-68): every pack with release, asset count and its folder on this machine; a missing
+// folder can be located again (`pack locate`: a sample of files is checked by size and hash first).
+import { CircleCheck, FolderOpen, FolderSearch, Layers, LoaderCircle, PackagePlus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { errorMessage } from "../api/errors";
+import type { PackInfo } from "../api/types";
+import { backend } from "../app/backendRef";
+import { useDialogs } from "../app/dialogs";
+import { clipText, formatCount } from "../lib/format";
+import { useApp } from "../stores/appStore";
+import { toast } from "../stores/uiStore";
+import { Alert } from "./AddPackDialog";
+import { btnGhost, btnOutline, btnPrimary, inputCls, Modal } from "./Modal";
+
+export function PacksDialog() {
+  const open = useDialogs((s) => s.packsOpen);
+  if (!open) return null;
+  return <Dialog />;
+}
+
+const STATUS: Record<PackInfo["rootStatus"], { label: string; cls: string }> = {
+  available: { label: "available", cls: "text-success" },
+  missing: { label: "missing", cls: "text-danger" },
+  unset: { label: "not on this machine", cls: "text-warning" },
+};
+
+function Dialog() {
+  const close = useDialogs((s) => s.closePacks);
+  const generation = useApp((s) => s.state?.catalog?.generation ?? 0);
+  const [packs, setPacks] = useState<PackInfo[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [locating, setLocating] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    backend()
+      .listPacks()
+      .then((p) => live && (setPacks(p), setError(null)))
+      .catch((e) => live && setError(errorMessage(e)));
+    return () => {
+      live = false;
+    };
+  }, [generation]);
+
+  const missing = packs?.filter((p) => p.rootStatus !== "available").length ?? 0;
+  return (
+    <Modal
+      label="Packs"
+      testId="packs-dialog"
+      icon={<Layers size={15} className="shrink-0 text-fg-muted" />}
+      title={packs ? `Packs (${packs.length})` : "Packs"}
+      onClose={close}
+      width={760}
+      footer={
+        <>
+          <span className="mr-auto text-[12px] text-fg-subtle">{missing > 0 ? `${missing} ${missing === 1 ? "pack folder is" : "pack folders are"} not available on this machine` : packs ? "All pack folders are available" : ""}</span>
+          <button type="button" onClick={() => useDialogs.getState().openAddPack()} className={btnOutline}>
+            <PackagePlus size={13} /> Add pack…
+          </button>
+          <button type="button" onClick={close} className={btnGhost}>
+            Close
+          </button>
+        </>
+      }
+    >
+      {error && <Alert tone="danger">{error}</Alert>}
+      {!packs && !error && <div className="skeleton h-24 rounded-[8px] bg-tile" />}
+      {packs && packs.length === 0 && (
+        <div className="rounded-[8px] border border-dashed border-line px-3 py-6 text-center text-[12.5px] text-fg-muted">
+          No packs yet.{" "}
+          <button type="button" onClick={() => useDialogs.getState().openAddPack()} className="text-accent hover:underline">
+            Add the first pack
+          </button>
+        </div>
+      )}
+      {packs && packs.length > 0 && (
+        <table className="w-full table-fixed border-collapse text-[12.5px]">
+          <thead>
+            <tr className="text-left text-[11px] font-semibold tracking-wide text-fg-subtle uppercase">
+              <th className="w-[34%] pb-1.5 font-semibold">Pack</th>
+              <th className="w-[11%] pb-1.5 font-semibold">Release</th>
+              <th className="w-[10%] pb-1.5 text-right font-semibold">Assets</th>
+              <th className="pb-1.5 pl-4 font-semibold">Folder on this machine</th>
+            </tr>
+          </thead>
+          <tbody>
+            {packs.map((p) => (
+              <Row key={p.pack} p={p} open={locating === p.pack} onLocate={() => setLocating(locating === p.pack ? null : p.pack)} onDone={() => setLocating(null)} />
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Modal>
+  );
+}
+
+function Row({ p, open, onLocate, onDone }: { p: PackInfo; open: boolean; onLocate: () => void; onDone: () => void }) {
+  const st = STATUS[p.rootStatus];
+  return (
+    <>
+      <tr className="border-t border-line align-top" data-pack={p.pack} data-root={p.rootStatus}>
+        <td className="py-2 pr-2">
+          <div className="truncate font-medium text-fg" title={p.title}>
+            {clipText(p.title, 120)}
+          </div>
+          <div className="truncate font-mono text-[11px] text-fg-subtle">
+            {p.pack}
+            {p.license ? ` · ${p.license}` : ""}
+          </div>
+        </td>
+        <td className="py-2 font-mono text-[12px] text-fg-muted">{clipText(p.release, 32)}</td>
+        <td className="py-2 text-right text-fg tnum">{formatCount(p.assets)}</td>
+        <td className="py-2 pl-4">
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <div className={`text-[11.5px] font-medium ${st.cls}`}>{st.label}</div>
+              {p.root && (
+                <div className="truncate font-mono text-[11px] text-fg-subtle" title={p.root}>
+                  {p.root}
+                </div>
+              )}
+            </div>
+            {p.rootStatus !== "available" && (
+              <button type="button" onClick={onLocate} aria-expanded={open} className={btnOutline}>
+                <FolderSearch size={13} /> Locate…
+              </button>
+            )}
+          </div>
+        </td>
+      </tr>
+      {open && (
+        <tr>
+          <td colSpan={4} className="pb-3">
+            <Locate p={p} onDone={onDone} />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function Locate({ p, onDone }: { p: PackInfo; onDone: () => void }) {
+  const [dir, setDir] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const desktop = backend().kind === "tauri";
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await backend().locatePack(p.pack, dir.trim());
+      toast.success(`${p.pack} located`, `${r.verified} sampled files matched; folder set to ${r.root}`);
+      void useApp.getState().refresh();
+      onDone();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-[8px] border border-line bg-surface-2 p-3" data-testid="locate">
+      <div className="text-[12px] text-fg-muted">
+        Where is <span className="font-medium text-fg">{p.title}</span> {p.release} now? A sample of its files is checked by size and hash before the folder is used.
+      </div>
+      <div className="mt-2 flex gap-2">
+        <input aria-label="New folder" value={dir} onChange={(e) => setDir(e.target.value)} onKeyDown={(e) => e.key === "Enter" && dir.trim() && void run()} placeholder="D:\game-assets\<pack folder>" spellCheck={false} className={`${inputCls} bg-surface font-mono`} />
+        {desktop && (
+          <button
+            type="button"
+            className={btnOutline}
+            onClick={() =>
+              void backend()
+                .pickFolder(`Locate the folder of ${p.pack}`)
+                .then((d) => d && setDir(d))
+                .catch((e) => setError(errorMessage(e)))
+            }
+          >
+            <FolderOpen size={13} /> Browse…
+          </button>
+        )}
+        <button type="button" disabled={!dir.trim() || busy} onClick={() => void run()} className={btnPrimary}>
+          {busy ? <LoaderCircle size={13} className="spin" /> : <CircleCheck size={13} />} Verify and use
+        </button>
+      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
+    </div>
+  );
+}

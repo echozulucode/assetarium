@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { decodeRows, type Backend, type Unlisten } from "./backend";
 import { normalizeError } from "./errors";
+import type { AddPackRequest, GitInfo, InitCatalogResult, PackInfo, PackLocateResult, PackPreflight } from "./types";
 import type { AppEvent, AppState, AssetCard, AssetView, CardsResponse, ClipSource, FacetCounts, FolderListing, JobStatus, KitsResponse, PackFile, ProjectDto, RelatedResponse, SearchQuery, SearchRows, Settings, SyncResult, TagResult, TaxonomyResponse } from "./types";
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -71,6 +72,14 @@ export function createTauriBackend(): Backend {
     tagAssets: (req) => call<TagResult>("tag_assets", { req }),
     startJob: (job) => call<JobStatus>("start_job", { job }),
     cancelJob: (job) => call<JobStatus>("cancel_job", { job }),
+
+    pickFolder: (title) => call<string | null>("pick_folder", { title: title ?? null }),
+    preflightPack: (dir) => call<PackPreflight>("preflight_pack", { dir }),
+    addPack: (req: AddPackRequest) => call<JobStatus>("add_pack", { req }),
+    listPacks: () => call<PackInfo[]>("list_packs"),
+    locatePack: (pack, dir) => call<PackLocateResult>("locate_pack", { pack, dir }),
+    detectGit: () => call<GitInfo>("detect_git"),
+    initCatalog: (dir, git) => call<InitCatalogResult>("init_catalog", { dir, git }),
 
     async onEvent(cb: (e: AppEvent) => void): Promise<Unlisten> {
       const a = await listen<AppEvent>("catalog-changed", (e) => cb(e.payload));

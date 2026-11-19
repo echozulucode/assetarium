@@ -29,10 +29,16 @@ use crate::jobs::{JobCtx, JobEmit, JobRunner, Jobs};
 use crate::thumbs::{default_workers, PreviewThumbs, RenderFn, ThumbPool, ThumbSource};
 use crate::{AppCore, AppEvent, EventSink, StartOptions};
 
+mod catalog_admin;
+pub use catalog_admin::{
+    add_pack, detect_git, init_catalog, list_packs, locate_pack, preflight_pack, rule_pack_names,
+    PREFLIGHT_MAX_ENTRIES, PREFLIGHT_TIME_CAP,
+};
+
 // ------------------------------------------------------------------------------- names
 
 /// Every command [`dispatch`] serves (the Tauri names, §19.5.4).
-pub const COMMANDS: [&str; 19] = [
+pub const COMMANDS: [&str; 25] = [
     "get_app_state",
     "set_catalog",
     "update_settings",
@@ -52,20 +58,35 @@ pub const COMMANDS: [&str; 19] = [
     "tag_assets",
     "start_job",
     "cancel_job",
+    // Catalog management (WP-68).
+    "preflight_pack",
+    "add_pack",
+    "list_packs",
+    "locate_pack",
+    "detect_git",
+    "init_catalog",
 ];
 
 /// Commands that need a window; [`dispatch`] answers `unsupported`.
-pub const WINDOW_ONLY: [&str; 3] = ["pick_catalog", "start_drag", "reveal"];
+pub const WINDOW_ONLY: [&str; 4] = ["pick_catalog", "pick_folder", "start_drag", "reveal"];
 
 /// Commands that write files (config, settings, a project, the catalog's tag files, and through
 /// the `analyze` / `thumbs` jobs the analysis cache, the thumbnail cache and the index). The bridge
 /// serves them only with `--allow-writes`; the app is not affected (WP-65 L5).
-pub const WRITE_COMMANDS: [&str; 5] = [
+///
+/// Catalog management (WP-68) is gated the same way: `add_pack`, `locate_pack` and `init_catalog`
+/// write the catalog, `roots.toml` and the index; `preflight_pack` writes nothing but walks any
+/// folder the caller names, so it is only served where adding is.
+pub const WRITE_COMMANDS: [&str; 9] = [
     "set_catalog",
     "import_into_project",
     "tag_assets",
     "update_settings",
     "start_job",
+    "preflight_pack",
+    "add_pack",
+    "locate_pack",
+    "init_catalog",
 ];
 
 /// Gallery card windows are 200 rows; anything far beyond that is a client bug.
@@ -113,6 +134,11 @@ pub struct Hooks {
     pub refresh_interval: Option<Duration>,
     /// Thumbnail workers (default `max(1, cores - 1)`).
     pub thumb_workers: Option<usize>,
+    /// Wall time of one chunk of the `pack` job (default 2 s, as `analyze`); `Some(ZERO)` makes
+    /// every chunk the minimum the resumable hasher does (tests of cancel and resume, WP-68).
+    pub pack_chunk: Option<Duration>,
+    /// Time cap of the `preflight_pack` walk (default [`PREFLIGHT_TIME_CAP`]).
+    pub preflight_cap: Option<Duration>,
 }
 
 /// The open catalog.
@@ -1596,9 +1622,15 @@ pub fn tag_assets(
     Ok(r)
 }
 
-/// `analyze` | `thumbs`
+/// `analyze` | `thumbs` (the `pack` job is started by `add_pack`).
 pub fn start_job(core: &AppCore, job: &str) -> Result<JobStatus, AppError> {
     let inner = &core.inner;
+    if job == crate::jobs::PACK_JOB {
+        return Err(AppError::new(
+            "invalid",
+            "the pack job is started by add_pack",
+        ));
+    }
     let runner: JobRunner = match &inner.hooks.job_runner {
         Some(r) => r.clone(),
         None => {
@@ -1612,6 +1644,17 @@ pub fn start_job(core: &AppCore, job: &str) -> Result<JobStatus, AppError> {
             })
         }
     };
+    launch_job(core, job, runner)
+}
+
+/// Start `runner` as `job`: progress becomes `JobProgress` events, and the index is refreshed once
+/// when it ends (which emits `CatalogChanged` if the generation moved).
+pub(crate) fn launch_job(
+    core: &AppCore,
+    job: &str,
+    runner: JobRunner,
+) -> Result<JobStatus, AppError> {
+    let inner = &core.inner;
     let w = inner.me.clone();
     let emit: JobEmit = Arc::new(move |st: &JobStatus| {
         if let Some(c) = w.upgrade() {
@@ -1627,6 +1670,11 @@ pub fn start_job(core: &AppCore, job: &str) -> Result<JobStatus, AppError> {
         }
     });
     inner.jobs.start(job, runner, emit, after)
+}
+
+/// The open catalog, or `no_catalog`.
+pub(crate) fn need_open(core: &AppCore) -> Result<Arc<Session>, AppError> {
+    core.inner.need_session()
 }
 
 pub fn cancel_job(core: &AppCore, job: &str) -> Result<JobStatus, AppError> {
@@ -1790,6 +1838,20 @@ pub fn dispatch(core: &AppCore, name: &str, args: &serde_json::Value) -> Result<
         )?),
         "start_job" => json(start_job(core, &arg::<String>(a, "job")?)?),
         "cancel_job" => json(cancel_job(core, &arg::<String>(a, "job")?)?),
+        "preflight_pack" => json(preflight_pack(core, &arg::<String>(a, "dir")?)?),
+        "add_pack" => json(add_pack(core, &arg::<AddPackRequest>(a, "req")?)?),
+        "list_packs" => json(list_packs(core)?),
+        "locate_pack" => json(locate_pack(
+            core,
+            &arg::<String>(a, "pack")?,
+            &arg::<String>(a, "dir")?,
+        )?),
+        "detect_git" => json(detect_git(core)),
+        "init_catalog" => json(init_catalog(
+            core,
+            &arg::<String>(a, "dir")?,
+            opt::<bool>(a, "git")?.unwrap_or(false),
+        )?),
         n if WINDOW_ONLY.contains(&n) => Err(AppError::new(
             "unsupported",
             format!("{n} needs the desktop app window"),

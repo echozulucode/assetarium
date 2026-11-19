@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { AddPackDialog } from "../components/AddPackDialog";
 import { AssetContextMenu } from "../components/AssetContextMenu";
 import { AssetGrid } from "../components/AssetGrid";
 import { DetailPanel } from "../components/DetailPanel";
@@ -7,6 +8,8 @@ import { FacetsPanel } from "../components/FacetsPanel";
 import { FilterChips } from "../components/FilterChips";
 import { ImportDialog } from "../components/ImportDialog";
 import { MultiSelectionToolbar } from "../components/MultiSelectionToolbar";
+import { NewCatalogDialog } from "../components/NewCatalogDialog";
+import { PacksDialog } from "../components/PacksDialog";
 import { StatusBar } from "../components/StatusBar";
 import { Toasts } from "../components/Toasts";
 import { TopBar } from "../components/TopBar";
@@ -70,6 +73,9 @@ export function App() {
       <StatusBar />
       <AssetContextMenu />
       <ImportDialog />
+      <AddPackDialog />
+      <PacksDialog />
+      <NewCatalogDialog />
       <Toasts />
     </div>
   );

@@ -46,7 +46,8 @@ export interface CatalogInfo {
 }
 
 export interface JobStatus {
-  job: "analyze" | "thumbs";
+  /** `pack` (WP-68): adding a pack, then analyze, thumbnails and classify it; listed once run. */
+  job: "analyze" | "thumbs" | "pack";
   state: "idle" | "running" | "done" | "failed" | "canceled";
   done: number;
   total: number;
@@ -307,3 +308,86 @@ export type FolderListing = Record<string, unknown>;
 export type AppEvent =
   | { type: "catalog-changed"; generation: number }
   | ({ type: "job-progress" } & JobStatus);
+
+// ---------------------------------------------------------------- catalog management (WP-68)
+// Mirrors the WP-68 additions to crates/assetarium-app/src/dto.rs.
+
+export interface PreflightNote {
+  code:
+    | "inside_catalog"
+    | "contains_catalog"
+    | "already_registered"
+    | "inside_pack_root"
+    | "contains_pack_root"
+    | "kenney_bundle_root"
+    | "nested_repo"
+    | "walk_truncated"
+    | "empty"
+    | "refused";
+  blocking: boolean;
+  message: string;
+  /** Pack-relative ignore glob the UI offers to add (`nested_repo`). */
+  ignore: string | null;
+  folders: string[];
+}
+
+export interface PackPreflight {
+  folder: string;
+  name: string;
+  suggestedPack: string;
+  suggestedTitle: string;
+  suggestedVersion: string | null;
+  suggestedRules: string;
+  rulePacks: string[];
+  files: number;
+  bytes: number;
+  /** The bounded walk finished (otherwise `files` is a lower bound). */
+  complete: boolean;
+  elapsedMs: number;
+  topFolders: string[];
+  nestedRepos: string[];
+  notes: PreflightNote[];
+  blocked: boolean;
+}
+
+export interface AddPackRequest {
+  dir: string;
+  pack: string;
+  version: string;
+  title?: string | null;
+  license?: string | null;
+  rules?: string | null;
+  sha256?: boolean;
+  ignore?: string[];
+  /** Then analyze, render thumbnails and classify the new pack. */
+  chain?: boolean;
+}
+
+export interface PackInfo {
+  pack: string;
+  title: string;
+  release: string;
+  assets: number;
+  license: string | null;
+  root: string | null;
+  rootStatus: "available" | "missing" | "unset";
+}
+
+/** asset-catalog `PackLocateResult`. */
+export interface PackLocateResult {
+  pack: string;
+  root: string;
+  verified: number;
+}
+
+export interface GitInfo {
+  found: boolean;
+  path: string | null;
+}
+
+export interface InitCatalogResult {
+  created: string[];
+  git: boolean;
+  warnings: string[];
+  state: AppState;
+}
