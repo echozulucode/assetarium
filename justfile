@@ -31,8 +31,11 @@ ci-ui: deps
     npx tsc -b
     npm test
 
-# Run the desktop app in dev mode on this machine's catalog (Vite hot reload + Rust backend)
+# Run the desktop app in dev mode on this machine's catalog (Vite hot reload + Rust backend).
+# Builds the debug CLI first, so target/debug/assetarium-cli(.exe) sits beside the debug app
+# (Settings > Command line & MCP shows it; WP-69)
 dev: deps
+    cargo build -p assetarium-cli
     npm run tauri dev
 
 # UI only, in a browser, against the built-in mock backend (no Rust needed)

@@ -1,7 +1,8 @@
 //! `#[tauri::command]` wrappers: one per `assetarium_app::commands` function, same name and
 //! camelCase argument keys, run with `spawn_blocking`; plus the window-bound commands
-//! (`pick_catalog`, `pick_folder` (WP-68), `start_drag`, `reveal`) and the two protocol handlers.
-//! Owner: WP-61; catalog-management wrappers WP-68.
+//! (`pick_catalog`, `pick_folder` (WP-68), `pick_file` (WP-69), `start_drag`, `reveal`) and the
+//! two protocol handlers. Owner: WP-61; catalog-management wrappers WP-68; pack update, listing
+//! and CLI wrappers WP-69.
 //! Signatures below are the frozen IPC surface (§19.5.4); bodies are WP-61's.
 //!
 //! Also here, to keep the shell's module list as frozen: the log setup (Iconarium
@@ -80,6 +81,39 @@ pub async fn pick_folder(
             .take(120)
             .collect();
         let Some(picked) = app.dialog().file().set_title(title).blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let path = picked
+            .into_path()
+            .map_err(|e| AppError::new("invalid", e.to_string()))?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+}
+/// Native file picker for a hash listing (WP-69): the chosen file's path, or `None` when
+/// cancelled. Nothing is opened here; `preflight_listing` / `add_pack_listing` canonicalise and
+/// check the path themselves.
+#[tauri::command]
+pub async fn pick_file(
+    app: tauri::AppHandle,
+    core: Core<'_>,
+    title: Option<String>,
+) -> R<Option<String>> {
+    blocking(&core, move |_c| {
+        let title: String = title
+            .as_deref()
+            .unwrap_or("Choose a file")
+            .chars()
+            .take(120)
+            .collect();
+        let Some(picked) = app
+            .dialog()
+            .file()
+            .set_title(title)
+            .add_filter("Listings", &["ndjson", "jsonl", "json", "txt"])
+            .add_filter("All files", &["*"])
+            .blocking_pick_file()
+        else {
             return Ok(None);
         };
         let path = picked
@@ -263,6 +297,44 @@ pub async fn init_catalog(core: Core<'_>, dir: String, git: Option<bool>) -> R<I
         cmd::init_catalog(c, &dir, git.unwrap_or(false))
     })
     .await
+}
+
+// ------------------------------------------------------------------------------- pack update (WP-69)
+
+#[tauri::command]
+pub async fn preflight_update(core: Core<'_>, pack: String, dir: String) -> R<UpdatePreflight> {
+    blocking(&core, move |c| cmd::preflight_update(c, &pack, &dir)).await
+}
+#[tauri::command]
+pub async fn stage_update(core: Core<'_>, req: StageUpdateRequest) -> R<JobStatus> {
+    blocking(&core, move |c| cmd::stage_update(c, &req)).await
+}
+#[tauri::command]
+pub async fn get_staged_update(core: Core<'_>, pack: String) -> R<Option<StagedUpdate>> {
+    blocking(&core, move |c| cmd::get_staged_update(c, &pack)).await
+}
+#[tauri::command]
+pub async fn apply_update(core: Core<'_>, req: ApplyUpdateRequest) -> R<JobStatus> {
+    blocking(&core, move |c| cmd::apply_update(c, &req)).await
+}
+#[tauri::command]
+pub async fn discard_update(core: Core<'_>, pack: String, version: String) -> R<bool> {
+    blocking(&core, move |c| cmd::discard_update(c, &pack, &version)).await
+}
+#[tauri::command]
+pub async fn preflight_listing(
+    core: Core<'_>,
+    req: ListingPreflightRequest,
+) -> R<ListingPreflight> {
+    blocking(&core, move |c| cmd::preflight_listing(c, &req)).await
+}
+#[tauri::command]
+pub async fn add_pack_listing(core: Core<'_>, req: AddListingRequest) -> R<JobStatus> {
+    blocking(&core, move |c| cmd::add_pack_listing(c, &req)).await
+}
+#[tauri::command]
+pub async fn cli_info(core: Core<'_>) -> R<CliInfo> {
+    blocking(&core, cmd::cli_info).await
 }
 
 // ------------------------------------------------------------------------------- protocols

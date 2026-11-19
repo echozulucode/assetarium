@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { AppEvent, AppState, JobStatus, Settings } from "../api/types";
 import { errorMessage } from "../api/errors";
 import { backend } from "../app/backendRef";
+import { useDialogs } from "../app/dialogs";
 import { toast } from "./uiStore";
 
 interface AppStore {
@@ -120,12 +121,25 @@ export const useApp = create<AppStore>((set, get) => ({
         else if (status.state === "failed") toast.error("Adding the pack failed", status.message ?? undefined);
         else if (status.state === "canceled") toast.info("Adding the pack was canceled", status.message ?? undefined);
       }
+      // The update job ended (WP-69): staged (review it), applied, failed or canceled.
+      if (status.job === "update" && status.state !== "running" && prev?.state === "running") {
+        void get().refresh();
+        const msg = status.message ?? "";
+        // The Update pack dialog, when open, shows the outcome itself.
+        const dialogOpen = !!useDialogs.getState().update;
+        if (dialogOpen && status.state === "done") {
+          /* the report or the result is on screen */
+        } else if (status.state === "done" && msg.startsWith("staged ")) toast.success("Update staged", "Review the report and apply or discard it (Packs → Review).");
+        else if (status.state === "done") toast.success("Pack updated", msg || undefined);
+        else if (status.state === "failed") toast.error("The pack update failed", msg || undefined);
+        else if (status.state === "canceled") toast.info("The pack update was canceled", msg || undefined);
+      }
     } else {
       const s0 = get().state;
       set((s) => (s.state?.catalog ? { state: { ...s.state, catalog: { ...s.state.catalog, generation: e.generation } } } : s));
       // A pack just landed in an empty catalog, or one is being added: refresh totals and packs
       // (one cheap `get_app_state`; the grid's own refresh is the search store's, WP-65).
-      const adding = get().jobs.some((j) => j.job === "pack" && j.state === "running");
+      const adding = get().jobs.some((j) => (j.job === "pack" || j.job === "update") && j.state === "running");
       if (s0?.catalog && (s0.catalog.assets === 0 || adding)) void get().refresh();
     }
   },

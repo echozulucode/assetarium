@@ -355,6 +355,9 @@ pub struct PackInfo {
     pub root: Option<String>,
     /// `available` | `missing` (recorded but not there) | `unset` (no root on this machine)
     pub root_status: String,
+    /// Version of a staged update waiting for review (WP-69), newest first.
+    #[serde(default)]
+    pub staged: Option<String>,
 }
 
 /// `detect_git` (WP-68): whether `git` is on PATH, for the new-catalog dialog.
@@ -375,4 +378,278 @@ pub struct InitCatalogResult {
     pub git: bool,
     pub warnings: Vec<String>,
     pub state: AppState,
+}
+
+// ------------------------------------------------------------------ pack update, listings, CLI (WP-69)
+
+/// `preflight_update`: a bounded, read-only look at a new release folder of `pack` (WP-69).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatePreflight {
+    pub pack: String,
+    pub title: String,
+    /// The committed release and its sequence number.
+    pub current_release: String,
+    pub current_seq: u64,
+    /// The pack's folder on this machine (display path), if `roots.toml` has one.
+    pub current_root: Option<String>,
+    /// Canonical display path of the new release folder.
+    pub folder: String,
+    pub name: String,
+    /// A version found in the folder name or its parents (`v6.1` -> `6.1`).
+    pub suggested_version: Option<String>,
+    /// The suggested version sorts after the current release (else an explicit sequence is needed).
+    pub suggested_after_current: bool,
+    pub files: u64,
+    pub bytes: u64,
+    pub complete: bool,
+    pub elapsed_ms: u64,
+    pub top_folders: Vec<String>,
+    pub nested_repos: Vec<String>,
+    /// `PreflightNote` codes of WP-68 plus `same_root` (the folder the pack already uses).
+    pub notes: Vec<PreflightNote>,
+    pub blocked: bool,
+}
+
+/// `stage_update` arguments: `pack update <pack> --from DIR --version V [--seq N] [--rescan]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StageUpdateRequest {
+    pub pack: String,
+    pub dir: String,
+    pub version: String,
+    /// Explicit sequence number (needed for a version that sorts before the current release).
+    pub seq: Option<u64>,
+    /// Forget the saved walk of the folder and walk it again.
+    pub rescan: bool,
+}
+
+/// `report.files` of a staged update (camelCase of `asset_catalog::update::report::FileTally`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateFiles {
+    pub unchanged: u64,
+    pub moved_same_key: u64,
+    pub moved_blob_only: u64,
+    pub changed: u64,
+    pub new: u64,
+    pub removed: u64,
+    pub ignored: u64,
+    pub unindexable: u64,
+    pub unreadable: u64,
+    pub key_collision: u64,
+    pub refs_missing: u64,
+}
+
+/// `report.assets` of a staged update.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateAssets {
+    pub unchanged: u64,
+    pub moved: u64,
+    pub changed: u64,
+    pub new: u64,
+    pub tombstoned: u64,
+    pub revived: u64,
+}
+
+/// One line of `report.subpacks` (one per previous slug and per new folder, slug order).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSubpack {
+    pub folder: Option<String>,
+    pub slug: String,
+    /// `blob:0.975` | `keys:0.950` | `new` | `root` | `gone`
+    pub signal: String,
+    pub tombstoned: u64,
+    pub active_before: u64,
+    /// The tombstone gate fires for this sub-pack (blocking until accepted).
+    pub gate: bool,
+}
+
+/// One `report.attention` item.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateAttention {
+    pub blocking: bool,
+    /// `tombstone_gate` | `representation_lost` | `handle_changed` | `subpack_gone` |
+    /// `subpack_new` | `refs_missing` | `project_unreadable`
+    pub code: String,
+    pub subpack: Option<String>,
+    pub asset: Option<String>,
+    pub reason: String,
+    pub detail: Option<String>,
+}
+
+/// One `report.impact` line: a registered project's locked asset this release affects.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateImpact {
+    pub project: String,
+    pub asset: String,
+    /// `moved` | `changed` | `revived` | `tombstoned`
+    pub status: String,
+    pub format: String,
+}
+
+/// A staged update waiting for Apply or Discard (`get_staged_update`, WP-69). The staged files live
+/// in the machine-local data folder (`staging/<pack>/<version>/`); the catalog is unchanged.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedUpdate {
+    pub pack: String,
+    /// `from` -> `to` (the staged version).
+    pub from: String,
+    pub to: String,
+    pub seq: u64,
+    /// `folder` | `listing`
+    pub source_kind: String,
+    /// The folder or listing the release was staged from (machine-local display path).
+    pub source_path: String,
+    /// The staging folder (machine-local display path).
+    pub staging_dir: String,
+    /// The first input that changed since staging (`prev_ledger`, `pack_yaml`, ...): Apply would
+    /// be refused; stage again.
+    pub stale: Option<String>,
+    pub files: UpdateFiles,
+    pub assets: UpdateAssets,
+    pub subpacks: Vec<UpdateSubpack>,
+    /// Blocking items first; at most 200 (see `attention_total`).
+    pub attention: Vec<UpdateAttention>,
+    pub attention_total: u64,
+    /// Slugs whose tombstone gate fires: each must be accepted for Apply.
+    pub blocking_subpacks: Vec<String>,
+    /// At most 200 (see `impact_total`).
+    pub impact: Vec<UpdateImpact>,
+    pub impact_total: u64,
+    /// Registered projects with at least one impact line.
+    pub impact_projects: u64,
+    /// Assets queued for classification (new + changed + revived).
+    pub reclassify: u64,
+    /// The pack's folder on this machine now (display path), to compare with `source_path`.
+    pub current_root: Option<String>,
+}
+
+/// `apply_update` arguments: `pack update <pack> --apply <staged report> [--accept-tombstones ...]
+/// [--relink]`, then optionally analyze, thumbnails and classify the pack.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ApplyUpdateRequest {
+    pub pack: String,
+    /// The staged version (`StagedUpdate.to`).
+    pub version: String,
+    pub accept_tombstones: Vec<String>,
+    /// Point the pack's folder at the folder the release was staged from.
+    pub relink: bool,
+    /// Then analyze, render thumbnails and classify the pack (only new and changed work is done).
+    pub chain: bool,
+}
+
+/// `preflight_listing` arguments (WP-69): an older release from a hash listing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ListingPreflightRequest {
+    /// The listing file (absolute).
+    pub file: String,
+    /// `okf` | `assetarium` | `hashlist`
+    pub format: String,
+    /// Folder holding the same bytes (for example a later release), read for references.
+    pub refs_from: Option<String>,
+    /// Ignore globs that the add will use (they change what is listed and what needs references).
+    pub ignore: Vec<String>,
+}
+
+/// `preflight_listing` (WP-69): the listing read and checked before the add starts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListingPreflight {
+    /// Canonical display path of the listing.
+    pub file: String,
+    pub format: String,
+    pub bytes: u64,
+    /// Non-blank lines (including an `assetarium` header).
+    pub lines: u64,
+    /// Files the listing names (0 when it could not be read).
+    pub listed: u64,
+    /// Files kept after ignores, nested repositories and path checks.
+    pub kept: u64,
+    pub ignored: u64,
+    pub unindexable: u64,
+    pub key_collisions: u64,
+    /// Hash algorithms every kept file carries (`blake3`, `sha256`).
+    pub hashes: Vec<String>,
+    /// The first format error, with its line number (the listing is not used while one exists).
+    pub error: Option<ListingProblem>,
+    /// Kept files that hold references (`.gltf`, `.glb`, `.obj`, `.mtl`).
+    pub ref_bearing: u64,
+    /// ... whose references are already in `cache.sqlite3`.
+    pub refs_cached: u64,
+    /// ... that need the references folder.
+    pub refs_needed: u64,
+    /// Canonical display path of the references folder, when given.
+    pub refs_from: Option<String>,
+    /// Of `refs_needed`: a file of the same size at the same path in the references folder (a
+    /// quick look; the add matches by content, so moved files still count there).
+    pub refs_same_path: Option<u64>,
+    /// The same-path look finished inside its time cap.
+    pub refs_checked_all: bool,
+    pub suggested_pack: String,
+    pub suggested_title: String,
+    pub suggested_version: Option<String>,
+    pub suggested_rules: String,
+    pub rule_packs: Vec<String>,
+    /// `listing_error` | `refs_needed` | `refs_unmatched` | `refs_folder` | `url_files` |
+    /// `nested_repo` | `unindexable` | `too_large`
+    pub notes: Vec<PreflightNote>,
+    pub blocked: bool,
+}
+
+/// A listing format error.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListingProblem {
+    pub line: Option<u64>,
+    pub message: String,
+}
+
+/// `add_pack_listing` arguments (WP-69): `pack add <pack> --from-manifest FILE --format F
+/// --version V [--refs-from DIR] [--allow-missing-refs] ...`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AddListingRequest {
+    pub listing: String,
+    pub format: String,
+    pub refs_from: Option<String>,
+    pub allow_missing_refs: bool,
+    pub pack: String,
+    pub version: String,
+    pub title: Option<String>,
+    pub license: Option<String>,
+    pub rules: Option<String>,
+    pub sha256: bool,
+    pub ignore: Vec<String>,
+}
+
+/// `cli_info` (WP-69): where `assetarium-cli` is, and the MCP registration commands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliInfo {
+    pub found: bool,
+    /// Display path of the CLI executable, when found.
+    pub path: Option<String>,
+    /// Where it was looked for (display paths, in order).
+    pub searched: Vec<String>,
+    /// How to build it when it is missing (from the repository folder).
+    pub build_command: String,
+    /// `claude mcp add assetarium -- "<path>" mcp`, when found.
+    pub mcp_command: Option<String>,
+    /// The same with `--allow-import "<project>"`, one per registered project (existing ones).
+    pub mcp_import_commands: Vec<CliProjectCommand>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliProjectCommand {
+    pub project: String,
+    pub command: String,
 }

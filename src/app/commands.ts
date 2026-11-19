@@ -7,7 +7,7 @@ import { backend } from "./backendRef";
 
 const preferred = () => useApp.getState().settings?.preferredFormat;
 
-async function writeClipboard(text: string): Promise<void> {
+export async function writeClipboard(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(text);
     return;

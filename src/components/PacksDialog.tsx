@@ -1,6 +1,6 @@
 // Packs (WP-68): every pack with release, asset count and its folder on this machine; a missing
 // folder can be located again (`pack locate`: a sample of files is checked by size and hash first).
-import { CircleCheck, FolderOpen, FolderSearch, Layers, LoaderCircle, PackagePlus } from "lucide-react";
+import { CircleCheck, ClipboardList, FolderOpen, FolderSearch, Layers, LoaderCircle, PackagePlus, RefreshCcwDot } from "lucide-react";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api/errors";
 import type { PackInfo } from "../api/types";
@@ -108,7 +108,14 @@ function Row({ p, open, onLocate, onDone }: { p: PackInfo; open: boolean; onLoca
             {p.license ? ` · ${p.license}` : ""}
           </div>
         </td>
-        <td className="py-2 font-mono text-[12px] text-fg-muted">{clipText(p.release, 32)}</td>
+        <td className="py-2 font-mono text-[12px] text-fg-muted">
+          {clipText(p.release, 32)}
+          {p.staged && (
+            <div className="mt-0.5 font-sans text-[11px] text-accent" title={`A staged update to ${p.staged} is waiting for review`}>
+              → {clipText(p.staged, 32)} staged
+            </div>
+          )}
+        </td>
         <td className="py-2 text-right text-fg tnum">{formatCount(p.assets)}</td>
         <td className="py-2 pl-4">
           <div className="flex items-start gap-2">
@@ -123,6 +130,15 @@ function Row({ p, open, onLocate, onDone }: { p: PackInfo; open: boolean; onLoca
             {p.rootStatus !== "available" && (
               <button type="button" onClick={onLocate} aria-expanded={open} className={btnOutline}>
                 <FolderSearch size={13} /> Locate…
+              </button>
+            )}
+            {p.staged ? (
+              <button type="button" onClick={() => useDialogs.getState().openUpdate(p.pack)} className={btnPrimary} data-testid={`review-${p.pack}`}>
+                <ClipboardList size={13} /> Review
+              </button>
+            ) : (
+              <button type="button" onClick={() => useDialogs.getState().openUpdate(p.pack)} className={btnOutline} title={`Stage a new release of ${p.pack}`} data-testid={`update-${p.pack}`}>
+                <RefreshCcwDot size={13} /> Update…
               </button>
             )}
           </div>

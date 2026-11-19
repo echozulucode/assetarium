@@ -4,6 +4,7 @@ import { decodeRows, type Backend, type Unlisten } from "./backend";
 import { BackendFault, normalizeError } from "./errors";
 import { thumbPath } from "./tauri";
 import type { AddPackRequest, GitInfo, InitCatalogResult, PackInfo, PackLocateResult, PackPreflight } from "./types";
+import type { AddListingRequest, ApplyUpdateRequest, CliInfo, ListingPreflight, ListingPreflightRequest, StagedUpdate, StageUpdateRequest, UpdatePreflight } from "./types";
 import type { AppEvent, AppState, AssetView, CardsResponse, ClipSource, FacetCounts, FolderListing, JobStatus, KitsResponse, ProjectDto, SearchRows, Settings, SyncResult, TagResult, TaxonomyResponse } from "./types";
 
 /** The bridge URL on the page's own loopback name. `localhost` and `127.0.0.1` are different
@@ -94,6 +95,18 @@ export function createBridgeBackend(): Backend {
     locatePack: (pack, dir) => call<PackLocateResult>("locate_pack", { pack, dir }),
     detectGit: () => call<GitInfo>("detect_git"),
     initCatalog: (dir, git) => call<InitCatalogResult>("init_catalog", { dir, git }),
+
+    pickFile: async () => {
+      throw new BackendFault("unsupported", "The file picker is only available in the desktop app. Type the file path instead.");
+    },
+    preflightUpdate: (pack, dir) => call<UpdatePreflight>("preflight_update", { pack, dir }),
+    stageUpdate: (req: StageUpdateRequest) => call<JobStatus>("stage_update", { req }),
+    getStagedUpdate: (pack) => call<StagedUpdate | null>("get_staged_update", { pack }),
+    applyUpdate: (req: ApplyUpdateRequest) => call<JobStatus>("apply_update", { req }),
+    discardUpdate: (pack, version) => call<boolean>("discard_update", { pack, version }),
+    preflightListing: (req: ListingPreflightRequest) => call<ListingPreflight>("preflight_listing", { req }),
+    addPackListing: (req: AddListingRequest) => call<JobStatus>("add_pack_listing", { req }),
+    cliInfo: () => call<CliInfo>("cli_info"),
 
     async onEvent(cb: (e: AppEvent) => void): Promise<Unlisten> {
       let stop = false;

@@ -1698,6 +1698,13 @@ pub(crate) fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     (a.len() - i).cmp(&(b.len() - j))
 }
 
+/// The release order of the `OlderRelease` check (digit runs as numbers, ASCII case folded), for
+/// callers that warn before staging (the desktop app's Update pack dialog, WP-69). `Less` means
+/// `a` sorts before `b`, so staging `a` on top of `b` needs an explicit `--seq`.
+pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
+    natural_cmp(a, b)
+}
+
 fn trim_zeros(s: &[u8]) -> &[u8] {
     let n = s.iter().take_while(|c| **c == b'0').count();
     &s[n..]

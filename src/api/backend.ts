@@ -3,7 +3,15 @@
 // assetarium-bridge on 127.0.0.1:1430), mock.ts (in-browser fixtures for screenshots).
 // Frozen by WP-40.
 import type {
+  AddListingRequest,
   AddPackRequest,
+  ApplyUpdateRequest,
+  CliInfo,
+  ListingPreflight,
+  ListingPreflightRequest,
+  StagedUpdate,
+  StageUpdateRequest,
+  UpdatePreflight,
   AppEvent,
   AppState,
   AssetCard,
@@ -88,6 +96,26 @@ export interface Backend {
   detectGit(): Promise<GitInfo>;
   /** Make an empty or new folder a catalog (optionally `git init`), then open it. */
   initCatalog(dir: string, git: boolean): Promise<InitCatalogResult>;
+
+  // Pack update, listings, CLI (WP-69). Write commands except getStagedUpdate and cliInfo.
+  /** Native file picker (Tauri only; others reject with kind "unsupported"): the path or null. */
+  pickFile(title?: string): Promise<string | null>;
+  /** Bounded, read-only look at the folder of a new release of `pack`. */
+  preflightUpdate(pack: string, dir: string): Promise<UpdatePreflight>;
+  /** Starts the `update` job: staging (the catalog does not change). */
+  stageUpdate(req: StageUpdateRequest): Promise<JobStatus>;
+  /** The newest staged update of `pack` with its report, or null. */
+  getStagedUpdate(pack: string): Promise<StagedUpdate | null>;
+  /** Starts the `update` job: apply the staged update (then analyze, thumbnails, classify). */
+  applyUpdate(req: ApplyUpdateRequest): Promise<JobStatus>;
+  /** Delete the staged files of `pack` `version`; false when there were none. */
+  discardUpdate(pack: string, version: string): Promise<boolean>;
+  /** Read and check a hash listing before adding an older release from it. */
+  preflightListing(req: ListingPreflightRequest): Promise<ListingPreflight>;
+  /** Starts the `pack` job: add a pack from a listing (no folder recorded). */
+  addPackListing(req: AddListingRequest): Promise<JobStatus>;
+  /** Where `assetarium-cli` is and the MCP registration commands. */
+  cliInfo(): Promise<CliInfo>;
 }
 
 /** Decode the binary `search` reply ("ASR1"). Shared by tauri.ts and bridge.ts. */

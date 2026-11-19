@@ -5,14 +5,21 @@
 //   ?mock=empty   start without a catalog (setup screen); `set_catalog` with any folder then loads it
 //   ?mock=250k    250,000 assets (scroll and search performance)
 //   ?mock=1k      1,000 assets;   ?mock=<N>   N assets   (default 3,000)
+//   ?cli=missing  Settings > Command line & MCP shows "not built" (WP-69)
 // A dev hook `window.__assetariumMock.bump()` moves the catalog generation like a real re-index.
 import { decodeRows, type Backend, type Unlisten } from "./backend";
 import { BackendFault } from "./errors";
 import { generateCatalog, KIND_PARENTS, type MockAsset, type MockCatalog } from "./mocklib/generate";
 import { buildIndex, countFacets, matchAsset, parseQuery, searchMock, type SearchIndex } from "./mocklib/search";
 import { mockPreflight } from "./mocklib/packs";
+import { compareVersions, mockListingPreflight, mockStaged, mockUpdatePreflight } from "./mocklib/update";
 import { thumbDataUri, thumbVersionFor } from "./mocklib/thumbs";
 import type {
+  AddListingRequest,
+  ApplyUpdateRequest,
+  CliInfo,
+  StagedUpdate,
+  StageUpdateRequest,
   AddPackRequest,
   AppEvent,
   AppState,
@@ -49,13 +56,20 @@ export interface MockOptions {
   count?: number;
   /** Artificial latency per call (ms), for loading-state screenshots. */
   latencyMs?: number;
+  /** `cli_info` reports the CLI as not built (WP-69). */
+  cliMissing?: boolean;
 }
 
 function optionsFromUrl(): MockOptions {
   if (typeof location === "undefined") return {};
   const p = new URLSearchParams(location.search);
-  const m = p.get("mock");
   const latencyMs = p.get("latency") ? Number(p.get("latency")) : 0;
+  if (p.get("cli") === "missing") return { ...optionsFromUrlBase(p, latencyMs), cliMissing: true };
+  return optionsFromUrlBase(p, latencyMs);
+}
+
+function optionsFromUrlBase(p: URLSearchParams, latencyMs: number): MockOptions {
+  const m = p.get("mock");
   if (m === "empty") return { mode: "empty", latencyMs };
   if (m === "250k") return { count: 250_000, latencyMs };
   if (m === "1k") return { count: 1000, latencyMs };
@@ -89,12 +103,17 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
   let added: PackDto[] = [];
   const roots = new Map<string, string>();
   const missing = new Set<string>();
+  // Pack update (WP-69): committed releases after an update, staged updates waiting for review.
+  const releases = new Map<string, string>();
+  const staged = new Map<string, StagedUpdate>();
   const load = () => {
     cat = generateCatalog(count);
     ix = buildIndex(cat.assets, cat.packs);
     cache = null;
     roots.clear();
     missing.clear();
+    releases.clear();
+    staged.clear();
     added = [];
     for (const p of cat.packs) roots.set(p.pack, `${MOCK_ROOT}\\${p.pack}`);
     const last = cat.packs[cat.packs.length - 1];
@@ -111,10 +130,8 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     missing.clear();
     added = [];
   };
-  const packList = (): PackDto[] => [
-    ...(cat?.packs ?? []).map(({ kinds: _k, subpacks: _s, theme: _t, ...p }) => ({ ...p, available: !missing.has(p.pack) })),
-    ...added,
-  ];
+  const packList = (): PackDto[] =>
+    [...(cat?.packs ?? []).map(({ kinds: _k, subpacks: _s, theme: _t, ...p }) => ({ ...p, available: !missing.has(p.pack) && roots.has(p.pack) })), ...added].map((p) => ({ ...p, release: releases.get(p.pack) ?? p.release, available: roots.has(p.pack) && !missing.has(p.pack) }));
   if (options.mode !== "empty") load();
 
   const pause = async () => {
@@ -305,6 +322,50 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     return { ...j };
   };
 
+  /** Run `steps` as job `job` on a 250 ms timer (WP-69): each step's progress, `onStep` after
+   *  a step (return a string to fail the job with it), then `finish()` for the done message. */
+  const runSteps = (job: "pack" | "update", pack: string, steps: { stage: string; ticks: number; total: number }[], onStep: (stage: string) => string | void, finish: () => string): JobStatus => {
+    let step = 0;
+    let tick = 0;
+    timers.get(job) && clearInterval(timers.get(job));
+    const first = setJob(job, { state: "running", done: 0, total: 0, pack, message: steps[0]?.stage ?? null });
+    timers.set(
+      job,
+      setInterval(() => {
+        const st = steps[step];
+        tick++;
+        const done = st.total ? Math.min(st.total, Math.round((st.total * tick) / st.ticks)) : 0;
+        setJob(job, { message: st.stage, done, total: st.total });
+        if (tick < st.ticks) return;
+        const failed = onStep(st.stage);
+        if (failed) {
+          clearInterval(timers.get(job));
+          timers.delete(job);
+          setJob(job, { state: "failed", done: 0, total: 0, message: failed });
+          return;
+        }
+        step++;
+        tick = 0;
+        if (step >= steps.length) {
+          clearInterval(timers.get(job));
+          timers.delete(job);
+          setJob(job, { state: "done", done: 0, total: 0, message: finish() });
+        }
+      }, 250),
+    );
+    return first;
+  };
+  const catalogJobIdle = () => {
+    if (jobs.find((j) => j.job === "pack")?.state === "running") throw new BackendFault("unavailable", "a pack is being added; wait for it or cancel it first");
+    if (jobs.find((j) => j.job === "update")?.state === "running") throw new BackendFault("unavailable", "a pack update is running; wait for it or cancel it first");
+  };
+  const packOf = (pack: string): PackDto => {
+    const p = packList().find((x) => x.pack === pack);
+    if (!p) throw new BackendFault("not_found", `pack ${pack} has no committed release in this catalog`);
+    return p;
+  };
+  const isAbs = (d: string) => /^([A-Za-z]:[\\/]|\\\\|\/)/.test(d.trim());
+
   const backend: Backend & { __bump(): void } = {
     kind: "mock",
     __bump() {
@@ -463,6 +524,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       timers.delete(job);
       const j = jobs.find((x) => x.job === job);
       if (job === "pack" && j?.state === "running") return setJob(job, { state: "canceled", message: `canceled; adding ${j.pack} again resumes where it stopped` });
+      if (job === "update" && j?.state === "running") return setJob(job, { state: "canceled", message: `canceled; staging ${j.pack} again resumes where it stopped` });
       return setJob(job, { state: "canceled" });
     },
 
@@ -478,7 +540,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     async addPack(req: AddPackRequest) {
       await pause();
       if (!cat) throw new BackendFault("no_catalog", "No catalog is open yet.");
-      if (jobs.find((j) => j.job === "pack")?.state === "running") throw new BackendFault("unavailable", "a pack is being added; wait for it or cancel it first");
+      catalogJobIdle();
       const pf = mockPreflight(req.dir, { catalog: catalogPath, roots, taken: [] });
       const blocking = pf.notes.find((n) => n.blocking);
       if (blocking) throw new BackendFault("denied", blocking.message);
@@ -534,6 +596,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
         license: p.license ?? null,
         root: roots.get(p.pack) ?? null,
         rootStatus: !roots.has(p.pack) ? "unset" : missing.has(p.pack) ? "missing" : "available",
+        staged: staged.get(p.pack)?.to ?? null,
       }));
     },
     async locatePack(pack, dir) {
@@ -561,6 +624,139 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       generation++;
       const created = ["packs/", ".gitignore", ".gitattributes", ...(git ? [".git/"] : [])];
       return { created, git, warnings: [], state: appState() };
+    },
+
+    // ---- pack update, listings, CLI (WP-69)
+    async pickFile() {
+      throw new BackendFault("unsupported", "The file picker is only available in the desktop app. Type the file path instead.");
+    },
+    async preflightUpdate(pack, dir) {
+      await pause();
+      need();
+      const p = packOf(pack);
+      if (!isAbs(dir)) throw new BackendFault("invalid", "the release folder must be an absolute path");
+      return mockUpdatePreflight(p, dir, { catalog: catalogPath, roots });
+    },
+    async stageUpdate(req: StageUpdateRequest) {
+      await pause();
+      need();
+      catalogJobIdle();
+      const p = packOf(req.pack);
+      if (!isAbs(req.dir)) throw new BackendFault("invalid", "the release folder must be an absolute path");
+      if (req.seq != null) {
+        if (req.seq <= 1) throw new BackendFault("invalid", `sequence ${req.seq} is not above the committed sequence 1 of pack ${p.pack}`);
+      } else if (compareVersions(req.version, p.release) <= 0) {
+        throw new BackendFault("invalid", `version ${req.version} does not sort after the current release ${p.release}; give a sequence number above 1 to stage it anyway`);
+      }
+      const pf = mockUpdatePreflight(p, req.dir, { catalog: catalogPath, roots });
+      const blocking = pf.notes.find((n) => n.blocking);
+      if (blocking) throw new BackendFault("denied", blocking.message);
+      const files = Math.min(pf.files, 6000);
+      return runSteps(
+        "update",
+        p.pack,
+        [
+          { stage: "walk", ticks: 2, total: 0 },
+          { stage: "hash", ticks: 10, total: files },
+        ],
+        () => undefined,
+        () => {
+          const r = mockStaged(p, p.release, req.version.trim(), pf.folder, req.seq ?? 2, roots.get(p.pack) ?? null);
+          staged.set(p.pack, r);
+          const g = r.blockingSubpacks.length;
+          return `staged ${p.pack} ${r.to}: ${r.assets.new} new, ${r.assets.changed} changed, ${r.assets.moved} moved, ${r.assets.tombstoned} tombstoned${g ? ` (${g} sub-pack${g === 1 ? " needs" : "s need"} accepting)` : ""}; review the report, then apply or discard`;
+        },
+      );
+    },
+    async getStagedUpdate(pack) {
+      await pause();
+      need();
+      const r = staged.get(pack);
+      return r ? { ...r, currentRoot: roots.get(pack) ?? null } : null;
+    },
+    async applyUpdate(req: ApplyUpdateRequest) {
+      await pause();
+      need();
+      catalogJobIdle();
+      const r = staged.get(req.pack);
+      if (!r || r.to !== req.version) throw new BackendFault("not_found", `no staged update ${req.version} of pack ${req.pack}; stage it first`);
+      const n = r.assets.new + r.assets.changed;
+      return runSteps(
+        "update",
+        req.pack,
+        [
+          { stage: "apply", ticks: 2, total: 0 },
+          ...(req.chain ? [{ stage: "analyze", ticks: 4, total: n }, { stage: "thumbs", ticks: 4, total: n }, { stage: "classify", ticks: 2, total: 0 }] : []),
+        ],
+        (stage) => {
+          if (stage !== "apply") return;
+          const missingAccept = r.blockingSubpacks.filter((s) => !req.acceptTombstones.includes(s));
+          if (missingAccept.length) return `refused: the tombstone gate fires for ${missingAccept.join(", ")}; accept it with --accept-tombstones (more than 20% of the sub-pack's active assets would be tombstoned)`;
+          releases.set(req.pack, r.to);
+          if (req.relink && r.sourceKind === "folder") {
+            roots.set(req.pack, r.sourcePath);
+            missing.delete(req.pack);
+          }
+          staged.delete(req.pack);
+          backend.__bump();
+        },
+        () => `applied ${req.pack} ${r.to} (seq ${r.seq})${req.relink ? `; folder set to ${r.sourcePath}` : ""}${req.chain ? `; ${n} analyzed; ${n} thumbnails; ${Math.round(n * 0.8)} classified` : ""}`,
+      );
+    },
+    async discardUpdate(pack, version) {
+      await pause();
+      need();
+      if (jobs.find((j) => j.job === "update")?.state === "running") throw new BackendFault("unavailable", "a pack update is running; cancel it first");
+      const r = staged.get(pack);
+      if (!r || r.to !== version) return false;
+      staged.delete(pack);
+      return true;
+    },
+    async preflightListing(req) {
+      await pause();
+      need();
+      if (!isAbs(req.file)) throw new BackendFault("invalid", "the listing must be an absolute path");
+      if (req.refsFrom && req.refsFrom.trim() && !isAbs(req.refsFrom)) throw new BackendFault("invalid", "the references folder must be an absolute path");
+      return mockListingPreflight(req, packList().map((p) => p.pack));
+    },
+    async addPackListing(req: AddListingRequest) {
+      await pause();
+      need();
+      catalogJobIdle();
+      if (packList().some((p) => p.pack === req.pack)) throw new BackendFault("denied", `pack ${req.pack} is already in this catalog; choose another pack ID (or use Update pack for a new release)`);
+      const pf = mockListingPreflight({ file: req.listing, format: req.format, refsFrom: req.refsFrom, ignore: req.ignore }, []);
+      if (pf.error) throw new BackendFault("invalid", `line ${pf.error.line}: ${pf.error.message}`);
+      const assets = 5512;
+      return runSteps(
+        "pack",
+        req.pack,
+        [...(req.refsFrom ? [{ stage: "refs", ticks: 8, total: pf.refBearing }] : []), { stage: "listing", ticks: 2, total: 0 }],
+        (stage) => {
+          if (stage !== "listing") return;
+          if (!req.refsFrom && !req.allowMissingRefs) return `${pf.refBearing} reference-bearing file(s) have no references (a listing has no bytes), so the grouping would differ from the one the files give; pass --refs-from DIR with a folder that holds the same bytes, or --allow-missing-refs to continue anyway`;
+          const wasEmpty = (cat?.assets.length ?? 0) === 0 && added.length === 0;
+          if (wasEmpty) load();
+          added.push({ pack: req.pack, title: req.title || req.pack, license: req.license || undefined, commitToRepo: false, release: req.version, assets, available: false });
+          backend.__bump();
+        },
+        () => `added ${req.pack} ${req.version} from a listing: ${pf.kept} files, ${assets} assets; no folder is recorded (use Update pack with a newer release folder)`,
+      );
+    },
+    async cliInfo(): Promise<CliInfo> {
+      await pause();
+      const dir = "C:\\Users\\me\\AppData\\Local\\Assetarium";
+      const searched = [`${dir}\\assetarium-cli.exe`];
+      if (options.cliMissing) return { found: false, path: null, searched: ["C:\\Projects\\assetarium\\target\\debug\\assetarium-cli.exe", "C:\\Projects\\assetarium\\target\\release\\assetarium-cli.exe"], buildCommand: "cargo build -p assetarium-cli", mcpCommand: null, mcpImportCommands: [] };
+      const path = searched[0];
+      const projects = ["C:\\Projects\\sample-godot-game", "C:\\Projects\\prototype-two"];
+      return {
+        found: true,
+        path,
+        searched,
+        buildCommand: "cargo build -p assetarium-cli",
+        mcpCommand: `claude mcp add assetarium -- "${path}" mcp`,
+        mcpImportCommands: projects.map((p) => ({ project: p, command: `claude mcp add assetarium -- "${path}" mcp --allow-import "${p}"` })),
+      };
     },
 
     async onEvent(cb): Promise<Unlisten> {
