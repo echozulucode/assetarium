@@ -378,3 +378,25 @@ issues:
         outcome: "merged with tests; ci-core green"
     resolution: "WP-67: per-generation caches for list_folders and list_taxonomy (warm p50 0.15 ms and 0.20 ms at 250k assets), warmed in the background after each reader open and refresh"
     lesson: "A per-call SQL scan that is fine at 5k assets needs a per-generation cache at 250k; warm it off the request path."
+
+  - id: 28
+    date: 2026-11-18
+    title: "Thumbnails stayed placeholders after an add-pack job in one bridge run"
+    status: open
+    description: |
+      WP-68: in the first bridge run, 4 thumbnails stayed as placeholders and four 409 "stale" replies
+      appeared while the generation moved three times during the job. After removing the refresh after the
+      analyze step, two clean runs had no failures; the cause was not pinned down.
+    attempts: []
+    resolution: "Watch for it on Windows; if it recurs, retry thumbnail requests answered 409 with the new generation's token"
+    lesson: ""
+  - id: 29
+    date: 2026-11-18
+    title: "Update pack from the GUI"
+    status: open
+    description: |
+      WP-68 stretch item not built: stage a new release from a folder, show the report and blocking items,
+      apply with tombstone acceptance. The CLI covers it (`pack update`).
+    attempts: []
+    resolution: "Follow-up WP if Eric wants it in the app"
+    lesson: ""

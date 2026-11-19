@@ -1579,3 +1579,12 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 10 | `mcp --allow-import DIR` also refuses a DIR that contains a pack root or the catalog (exit 2) |
 | 19.4 | `taxonomy --json` treats `colorN` as in the taxonomy; `audit report` omits dimensions with no verdicts and lists verdict IDs outside the sample (`unknownVerdicts`); `audit accept` with no verdicts says so (exit 5); `tag --remove` of a tag the overlay added cancels the add. Rule packs `default@2`, `kenney@2`, `limezu@2` (changes in `docs/evidence/phase5/wp-56/rules.md`) |
 | 7, 19.5 | `list_folders` and `list_taxonomy` are served from a process-wide cache keyed by (index path, epoch, generation), stored only if the generation is unchanged after computing; the reader warms it on a background thread after open and after each applied refresh. Warm calls at 250k assets: p50 0.15 ms (folders), 0.20 ms (taxonomy); a call that arrives before the warm-up finishes pays the build (about 0.8 s and 0.2 s at 250k). Direct SQL edits to the index that do not bump `meta.generation` are unsupported |
+
+### 19.22 WP-68: catalog management from the GUI (lead, 2026-11-18)
+
+| § | Change |
+|---|---|
+| 19.5 | New app commands: `preflight_pack {dir}` → `PackPreflight`; `add_pack {req: AddPackRequest}` → `JobStatus` (job `pack`); `list_packs` → `PackInfo[]`; `locate_pack {pack, dir}` → `PackLocateResult`; `detect_git` → `GitInfo`; `init_catalog {dir, git?}` → `InitCatalogResult`; `pick_folder {title?}` → path or null (window only). `preflight_pack`, `add_pack`, `locate_pack` and `init_catalog` are write commands for the bridge |
+| 19.5 | The `pack` job runs `pack add` in 2 s chunks, cancels between chunks, resumes through the §18.6 hash cache, refreshes once after the commit and once at the end, and optionally chains analyze, thumbnails and classify for that pack; it cannot be started through `start_job`, and a second add while one runs is refused |
+| 19.5 | Preflight is a read-only walk capped at 1.5 s / 500k entries; it refuses a folder inside or holding the catalog, equal to or inside a registered pack root, or empty; it warns about a folder holding another pack's root, a Kenney bundle root (offers each top folder), nested git repositories (offers an ignore glob) and a cut-off walk. The GUI's refusal of a folder inside a registered pack root is stricter than the CLI |
+| 19.5 | A new catalog gets the layout of the first `pack add` (`packs/`, `.gitignore`, `.gitattributes`) and `git init` only when git is on PATH, with no commit |
