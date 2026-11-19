@@ -1588,3 +1588,12 @@ Lead rulings at the v5 freeze (2026-11-17): the `assetarium-app` crate and the d
 | 19.5 | The `pack` job runs `pack add` in 2 s chunks, cancels between chunks, resumes through the §18.6 hash cache, refreshes once after the commit and once at the end, and optionally chains analyze, thumbnails and classify for that pack; it cannot be started through `start_job`, and a second add while one runs is refused |
 | 19.5 | Preflight is a read-only walk capped at 1.5 s / 500k entries; it refuses a folder inside or holding the catalog, equal to or inside a registered pack root, or empty; it warns about a folder holding another pack's root, a Kenney bundle root (offers each top folder), nested git repositories (offers an ignore glob) and a cut-off walk. The GUI's refusal of a folder inside a registered pack root is stricter than the CLI |
 | 19.5 | A new catalog gets the layout of the first `pack add` (`packs/`, `.gitignore`, `.gitattributes`) and `git init` only when git is on PATH, with no commit |
+
+### 19.23 WP-69: pack updates and listings from the GUI (lead, 2026-11-19)
+
+| § | Change |
+|---|---|
+| 19.5 | New app commands: `preflight_update {pack, dir}` → `UpdatePreflight`; `stage_update {req}` → `JobStatus` (job `update`); `get_staged_update {pack}` → `StagedUpdate` or null; `apply_update {req}` → `JobStatus` (job `update`); `discard_update {pack, version}` → bool; `preflight_listing {req}` → `ListingPreflight`; `add_pack_listing {req}` → `JobStatus` (job `pack`); `cli_info` → `CliInfo`; `pick_file {title?}` (window only). All are write commands except `get_staged_update` and `cli_info`. `PackInfo.staged` added |
+| 19.5 | One catalog job (`pack` or `update`) at a time; neither can be started through `start_job`. Staging never changes the catalog; staging folders are addressed only by (pack, version) and removed after a commit; the GUI refuses a version that does not sort after the current release unless a sequence number is given; after an update the analyze/thumbnail/classify chain runs for the whole pack and skips finished work by content |
+| 19.5 | Listing add (advanced): preflight reports line count, the first format error with its line, kept/ignored counts and reference coverage; without a references folder, missing references block unless allowed; no chain after a listing add (no root). The app never runs git |
+| 19.7 | `just dev` builds `assetarium-cli` first; `cli_info` looks beside the running executable, then in the other cargo profile folder |

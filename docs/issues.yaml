@@ -393,10 +393,13 @@ issues:
   - id: 29
     date: 2026-11-18
     title: "Update pack from the GUI"
-    status: open
+    status: resolved
     description: |
       WP-68 stretch item not built: stage a new release from a folder, show the report and blocking items,
       apply with tombstone acceptance. The CLI covers it (`pack update`).
-    attempts: []
-    resolution: "Follow-up WP if Eric wants it in the app"
-    lesson: ""
+    attempts:
+      - date: 2026-11-19
+        action: "WP-69: Update pack in the GUI (stage job, report, accept gates, apply with relink, discard) and listing add"
+        outcome: "8 Rust and 10 UI tests; ci-core and ci-ui green"
+    resolution: "WP-69 (contract §19.23)"
+    lesson: "When the user says the GUI is their only tool, every catalog operation the runbook needs must have a GUI path."
