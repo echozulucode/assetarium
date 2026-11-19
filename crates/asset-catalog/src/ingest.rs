@@ -1049,6 +1049,63 @@ pub fn pack_add_listed(
     pack_add_listed_with(cfg, req, clock.as_ref(), &mut minter)
 }
 
+// ------------------------------------------------------------------ app entry points (WP-68)
+
+/// The refusals [`pack_add_resumable`] makes before it hashes anything, as one call for the
+/// desktop app's preflight (WP-68): `from` must be a folder; the catalog must not be inside it or
+/// inside any root in `roots.toml` (I5); machine-local data must not be inside the catalog; the
+/// folder must not be inside the catalog. Returns the canonical folder. Writes nothing.
+pub fn check_add_folder(cfg: &Config, from: &Path) -> Result<PathBuf, CatalogError> {
+    let catalog = cfg.catalog()?.to_path_buf();
+    let from = canonical_dir(from, "--from")?;
+    refuse_catalog_in_roots(&catalog, Some(&from), &cfg.roots)?;
+    refuse_local_in_catalog(&catalog, &crate::update::stage::local_paths(cfg))?;
+    if from.starts_with(canonical_lenient(&catalog)?) {
+        return Err(CatalogError::Denied(format!(
+            "the pack folder {} is inside the catalog",
+            from.display()
+        )));
+    }
+    Ok(from)
+}
+
+/// The refusals a new catalog folder gets before anything is written into it (WP-68): it must not
+/// be inside any root in `roots.toml` (I5), and machine-local data (index, cache, roots file,
+/// staging, hash cache, projects registry) must not be inside it. `catalog` need not exist yet.
+pub fn check_new_catalog(cfg: &Config, catalog: &Path) -> Result<(), CatalogError> {
+    refuse_catalog_in_roots(catalog, None, &cfg.roots)?;
+    let mut local = crate::update::stage::local_paths(cfg);
+    local.push(("index", cfg.index.clone()));
+    local.push(("roots file", cfg.roots.clone()));
+    refuse_local_in_catalog(catalog, &local)
+}
+
+/// Lay out a new catalog the way the first `pack add` does (WP-68): create the folder and
+/// `packs/`, and write `.gitignore` and `.gitattributes` when absent. Existing files are kept.
+/// Returns the names created. Callers check the location first ([`check_new_catalog`]).
+pub fn init_catalog_layout(catalog: &Path) -> Result<Vec<String>, CatalogError> {
+    let mut made = Vec::new();
+    if !catalog.is_dir() {
+        fs::create_dir_all(catalog)?;
+    }
+    let packs = build::packs_dir(catalog);
+    if !packs.is_dir() {
+        fs::create_dir_all(&packs)?;
+        made.push("packs/".to_owned());
+    }
+    for (name, body) in [
+        (".gitignore", CATALOG_GITIGNORE),
+        (".gitattributes", CATALOG_GITATTRIBUTES),
+    ] {
+        let f = catalog.join(name);
+        if !f.exists() {
+            atomic_write(&f, body.as_bytes()).map_err(map_core)?;
+            made.push(name.to_owned());
+        }
+    }
+    Ok(made)
+}
+
 /// Which manifest entries `pack locate` checks: the first [`LOCATE_SAMPLE`] by BLAKE3 of the path
 /// (§8). Deterministic, and not chosen by whoever supplied the folder.
 pub fn locate_sample(manifest: &Manifest) -> Vec<usize> {

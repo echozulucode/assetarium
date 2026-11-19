@@ -3,6 +3,7 @@
 // assetarium-bridge on 127.0.0.1:1430), mock.ts (in-browser fixtures for screenshots).
 // Frozen by WP-40.
 import type {
+  AddPackRequest,
   AppEvent,
   AppState,
   AssetCard,
@@ -12,10 +13,15 @@ import type {
   ClipSource,
   FacetCounts,
   FolderListing,
+  GitInfo,
   ImportItem,
+  InitCatalogResult,
   JobStatus,
   KitsResponse,
   PackFile,
+  PackInfo,
+  PackLocateResult,
+  PackPreflight,
   ProjectDto,
   RelatedResponse,
   SearchQuery,
@@ -68,6 +74,20 @@ export interface Backend {
   cancelJob(job: JobStatus["job"]): Promise<JobStatus>;
 
   onEvent(cb: (e: AppEvent) => void): Promise<Unlisten>;
+
+  // Catalog management (WP-68). Write commands: the bridge serves them with --allow-writes.
+  /** Native folder picker (Tauri only; others reject with kind "unsupported"): the path or null. */
+  pickFolder(title?: string): Promise<string | null>;
+  /** Bounded, read-only look at a folder before adding it as a pack. */
+  preflightPack(dir: string): Promise<PackPreflight>;
+  /** Starts the `pack` job (progress through `job-progress`). */
+  addPack(req: AddPackRequest): Promise<JobStatus>;
+  listPacks(): Promise<PackInfo[]>;
+  /** `pack locate`: sample check by size and hash, then the new root. */
+  locatePack(pack: string, dir: string): Promise<PackLocateResult>;
+  detectGit(): Promise<GitInfo>;
+  /** Make an empty or new folder a catalog (optionally `git init`), then open it. */
+  initCatalog(dir: string, git: boolean): Promise<InitCatalogResult>;
 }
 
 /** Decode the binary `search` reply ("ASR1"). Shared by tauri.ts and bridge.ts. */

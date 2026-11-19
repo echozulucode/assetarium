@@ -70,6 +70,14 @@ pub fn run() {
             commands::tag_assets,
             commands::start_job,
             commands::cancel_job,
+            // Catalog management (WP-68).
+            commands::pick_folder,
+            commands::preflight_pack,
+            commands::add_pack,
+            commands::list_packs,
+            commands::locate_pack,
+            commands::detect_git,
+            commands::init_catalog,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Assetarium");

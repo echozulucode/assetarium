@@ -3,7 +3,9 @@
 import { ListTodo } from "lucide-react";
 import { useState } from "react";
 import type { JobStatus } from "../api/types";
+import { useDialogs } from "../app/dialogs";
 import { formatCount } from "../lib/format";
+import { packStage } from "../lib/packForm";
 import { useApp } from "../stores/appStore";
 import { Menu, type MenuEntry } from "./Menu";
 
@@ -15,6 +17,7 @@ const JOBS: { job: JobStatus["job"]; label: string }[] = [
 /** One line about a job's last state for the menu's secondary text. */
 export function jobSummary(j: JobStatus | undefined): string {
   if (!j || j.state === "idle") return "not run yet";
+  if (j.state === "running" && j.job === "pack") return `${j.pack ?? "pack"} · ${packStage(j.message)}${j.total > 0 ? ` ${formatCount(j.done)} / ${formatCount(j.total)}` : ""}`;
   if (j.state === "running") return `running ${formatCount(j.done)} / ${formatCount(j.total)}${j.pack ? ` · ${j.pack}` : ""}`;
   if (j.state === "done") return j.message ?? "done";
   if (j.state === "canceled") return "canceled";
@@ -34,6 +37,13 @@ export function jobItems(jobs: JobStatus[], autoAnalyze: boolean | undefined): M
         : { id: job, label, secondary: jobSummary(j), danger: j?.state === "failed", onSelect: () => void app.startJob(job) },
     );
   }
+  // The pack job (WP-68): its state once it has run, and the way to start one.
+  const pack = by.get("pack");
+  items.push(
+    pack?.state === "running"
+      ? { id: "cancel-pack", label: "Cancel: adding a pack", secondary: jobSummary(pack), onSelect: () => void app.cancelJob("pack") }
+      : { id: "add-pack", label: "Add pack…", secondary: pack ? jobSummary(pack) : "add a pack folder to the catalog", danger: pack?.state === "failed", onSelect: () => useDialogs.getState().openAddPack() },
+  );
   if (autoAnalyze !== undefined) {
     items.push({ type: "separator", id: "s" });
     items.push({ id: "auto", label: "Analyze new packs on start", role: "menuitemcheckbox", checked: autoAnalyze, keepOpen: true, onSelect: () => void app.updateSettings({ autoAnalyze: !autoAnalyze }) });

@@ -3,6 +3,7 @@
 import { decodeRows, type Backend, type Unlisten } from "./backend";
 import { BackendFault, normalizeError } from "./errors";
 import { thumbPath } from "./tauri";
+import type { AddPackRequest, GitInfo, InitCatalogResult, PackInfo, PackLocateResult, PackPreflight } from "./types";
 import type { AppEvent, AppState, AssetView, CardsResponse, ClipSource, FacetCounts, FolderListing, JobStatus, KitsResponse, ProjectDto, SearchRows, Settings, SyncResult, TagResult, TaxonomyResponse } from "./types";
 
 /** The bridge URL on the page's own loopback name. `localhost` and `127.0.0.1` are different
@@ -83,6 +84,16 @@ export function createBridgeBackend(): Backend {
     tagAssets: (req) => call<TagResult>("tag_assets", { req }),
     startJob: (job) => call<JobStatus>("start_job", { job }),
     cancelJob: (job) => call<JobStatus>("cancel_job", { job }),
+
+    pickFolder: async () => {
+      throw new BackendFault("unsupported", "The folder picker is only available in the desktop app. Type the folder path instead.");
+    },
+    preflightPack: (dir) => call<PackPreflight>("preflight_pack", { dir }),
+    addPack: (req: AddPackRequest) => call<JobStatus>("add_pack", { req }),
+    listPacks: () => call<PackInfo[]>("list_packs"),
+    locatePack: (pack, dir) => call<PackLocateResult>("locate_pack", { pack, dir }),
+    detectGit: () => call<GitInfo>("detect_git"),
+    initCatalog: (dir, git) => call<InitCatalogResult>("init_catalog", { dir, git }),
 
     async onEvent(cb: (e: AppEvent) => void): Promise<Unlisten> {
       let stop = false;

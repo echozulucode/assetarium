@@ -1,12 +1,13 @@
 import { Check, LoaderCircle, X } from "lucide-react";
 import type { JobStatus } from "../api/types";
 import { formatCount, plural } from "../lib/format";
+import { packStage } from "../lib/packForm";
 import { useApp } from "../stores/appStore";
 import { useSearch } from "../stores/searchStore";
 import { useSelection } from "../stores/selectionStore";
 import { JobsMenu } from "./JobsMenu";
 
-const JOB_LABEL: Record<JobStatus["job"], string> = { analyze: "Analyzing", thumbs: "Rendering thumbnails" };
+const JOB_LABEL: Record<JobStatus["job"], string> = { analyze: "Analyzing", thumbs: "Rendering thumbnails", pack: "Adding" };
 
 export function StatusBar() {
   const catalog = useApp((s) => s.state?.catalog);
@@ -45,6 +46,7 @@ export function StatusBar() {
               <LoaderCircle size={12} className="spin text-accent" />
               {JOB_LABEL[j.job]}
               {j.pack ? <span className="text-fg-subtle">{j.pack}</span> : null}
+              {j.job === "pack" && <span className="text-fg-subtle">· {packStage(j.message)}</span>}
               {j.total > 0 ? (
                 <>
                   <span>{formatCount(j.done)} / {formatCount(j.total)}</span>
@@ -52,6 +54,8 @@ export function StatusBar() {
                     <span className="block h-full rounded-full bg-accent transition-[width] duration-200" style={{ width: `${Math.round((j.done / j.total) * 100)}%` }} />
                   </span>
                 </>
+              ) : j.job === "pack" && j.done > 0 ? (
+                <span>{formatCount(j.done)} found</span>
               ) : (
                 <span className="text-fg-subtle">starting…</span>
               )}

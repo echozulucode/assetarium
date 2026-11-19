@@ -275,3 +275,104 @@ pub struct ImportItemDto {
     pub format: Option<String>,
     pub dest: Option<String>,
 }
+
+// ------------------------------------------------------------------ catalog management (WP-68)
+
+/// One finding of [`PackPreflight`]. `blocking` findings refuse the add.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightNote {
+    /// `inside_catalog` | `contains_catalog` | `already_registered` | `inside_pack_root` |
+    /// `contains_pack_root` | `kenney_bundle_root` | `nested_repo` | `walk_truncated` | `empty`
+    /// | `refused`
+    pub code: String,
+    pub blocking: bool,
+    pub message: String,
+    /// Pack-relative ignore glob the UI offers to add (`nested_repo`).
+    pub ignore: Option<String>,
+    /// Folders the note names (Kenney top folders to add one by one, nested repositories).
+    pub folders: Vec<String>,
+}
+
+/// `preflight_pack`: a bounded, read-only look at a folder before `add_pack` (WP-68).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackPreflight {
+    /// Canonical display path of the folder (machine-local).
+    pub folder: String,
+    /// The folder's own name.
+    pub name: String,
+    /// Suggested pack ID (a valid `PackId`, not yet in the catalog when possible).
+    pub suggested_pack: String,
+    pub suggested_title: String,
+    /// A version found in the folder name or its parents (`v6.1` -> `6.1`).
+    pub suggested_version: Option<String>,
+    /// `default` | `kaykit` | `kenney` | `limezu`
+    pub suggested_rules: String,
+    /// Embedded rule packs, sorted.
+    pub rule_packs: Vec<String>,
+    /// Files seen by the bounded walk (`.git` folders and nested repositories excluded).
+    pub files: u64,
+    pub bytes: u64,
+    /// The walk finished inside its time and entry caps (otherwise `files` is a lower bound).
+    pub complete: bool,
+    pub elapsed_ms: u64,
+    /// First-level folders (at most 64, sorted).
+    pub top_folders: Vec<String>,
+    /// Pack-relative folders that hold their own `.git` (the scanner skips them).
+    pub nested_repos: Vec<String>,
+    pub notes: Vec<PreflightNote>,
+    /// Some note is blocking.
+    pub blocked: bool,
+}
+
+/// `add_pack` arguments (WP-68): the flags of `pack add <pack> --from DIR`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AddPackRequest {
+    pub dir: String,
+    pub pack: String,
+    pub version: String,
+    pub title: Option<String>,
+    pub license: Option<String>,
+    pub rules: Option<String>,
+    pub sha256: bool,
+    pub ignore: Vec<String>,
+    /// Then analyze, render thumbnails and classify (rules) the new pack.
+    pub chain: bool,
+}
+
+/// `list_packs` row (WP-68).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackInfo {
+    pub pack: String,
+    pub title: String,
+    pub release: String,
+    pub assets: u64,
+    pub license: Option<String>,
+    /// Root folder on this machine as recorded in `roots.toml` (display path), if any.
+    pub root: Option<String>,
+    /// `available` | `missing` (recorded but not there) | `unset` (no root on this machine)
+    pub root_status: String,
+}
+
+/// `detect_git` (WP-68): whether `git` is on PATH, for the new-catalog dialog.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitInfo {
+    pub found: bool,
+    pub path: Option<String>,
+}
+
+/// `init_catalog` result (WP-68).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitCatalogResult {
+    /// Names created in the folder (`packs/`, `.gitignore`, `.gitattributes`, `.git/`).
+    pub created: Vec<String>,
+    /// `git init` ran and succeeded.
+    pub git: bool,
+    pub warnings: Vec<String>,
+    pub state: AppState,
+}
