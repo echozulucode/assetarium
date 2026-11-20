@@ -4,6 +4,7 @@
 pub mod cache;
 pub mod source;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -402,9 +403,25 @@ impl FormatView {
     /// `RasterViewDto.version` (contract v5 §19.25.5): 12 hex digits of BLAKE3 over the render key
     /// and the renderer version, so it changes whenever the pixels may.
     pub fn version(&self) -> String {
-        let h = blake3::hash(format!("{}\nr{RENDERER_VERSION}", self.key).as_bytes());
-        h.to_hex()[..12].to_owned()
+        key_version(&self.key)
     }
+}
+
+/// 12 hex digits of BLAKE3 over a render key and the renderer version: `RasterViewDto.version`,
+/// a card's `thumbVersion` and the app's `thumb` URL token (contract v5 §19.25.5, §19.25.8
+/// item 4). It changes whenever the pixels may: the key covers the source, its companions and
+/// dependencies; the renderer version covers the code.
+pub fn key_version(key: &str) -> String {
+    let h = blake3::hash(format!("{key}\nr{RENDERER_VERSION}").as_bytes());
+    h.to_hex()[..12].to_owned()
+}
+
+/// [`key_version`] of an asset's thumbnail render key, from the catalog and the cache only (never
+/// reads the pack folder; contract v5 §19.25.8 item 4). `None` when the key cannot be known
+/// without reading: a dependency format (3DS, TMX, TSX, MAT) without a current analysis row, or
+/// `unity-guid:` references not resolved yet in this process.
+pub fn thumb_version(reader: &CatalogReader, asset: &str) -> Result<Option<String>, CatalogError> {
+    Ok(prepare_mode(reader, asset, false, &render_limits())?.map(|p| key_version(&p.key)))
 }
 
 /// Dependencies of a prepared format source and how its key was made.
@@ -948,6 +965,23 @@ fn par_map<T: Sync, R: Send, G>(
         .collect()
 }
 
+/// Suffix of the cache key of a DXF view size (1024, 2048) since lines are drawn wider there
+/// (contract v5 §19.25.8 item 2): old 1-px views are never served again and are rendered anew.
+/// Thumbnails (≤ 512, still 1 px) keep their keys and files.
+pub const DXF_VIEW_SUFFIX: &str = "-w2";
+
+/// The key a thumbnail or view of `p` is cached under (file name and `thumbs` row): the render
+/// key, plus [`DXF_VIEW_SUFFIX`] for a DXF view size. The render key itself (`Thumb.key`, the
+/// failure memory and every version derived from it) is unchanged.
+fn view_cache_key(p: &Prepared, size: u32) -> Cow<'_, str> {
+    let dxf = matches!(&p.source, source::PreviewSource::Format { ext, .. } if ext == "dxf");
+    if dxf && VIEW_SIZES.contains(&size) {
+        Cow::Owned(format!("{}{DXF_VIEW_SUFFIX}", p.key))
+    } else {
+        Cow::Borrowed(p.key.as_str())
+    }
+}
+
 impl PreviewService {
     pub fn new(cfg: &Config) -> Result<PreviewService, CatalogError> {
         Ok(PreviewService {
@@ -1053,7 +1087,8 @@ impl PreviewService {
                 format!("no_preview:{}", b.to_ascii_lowercase())
             }
         });
-        let path = self.file_of(&p.key, size);
+        let ckey = view_cache_key(p, size);
+        let path = self.file_of(&ckey, size);
         let hit = if how.bytes {
             match std::fs::read(&path) {
                 Ok(b) if encode::thumb_intact(&b) => Some(b),
@@ -1061,7 +1096,7 @@ impl PreviewService {
                     // A truncated or damaged cache file would be served forever: drop it and
                     // draw again (FE-4 L3).
                     let _ = std::fs::remove_file(&path);
-                    let _ = cache::thumb_delete(&self.cache, &p.key, RENDERER_VERSION, size);
+                    let _ = cache::thumb_delete(&self.cache, &ckey, RENDERER_VERSION, size);
                     None
                 }
                 Err(_) => None,
@@ -1085,7 +1120,7 @@ impl PreviewService {
         if let Some(badge) = &ph_badge {
             let r = placeholder::placeholder(&p.media, badge, size);
             let bytes = Self::encode_for(size, &r).0;
-            self.store(&p.key, size, &bytes);
+            self.store(&ckey, size, &bytes);
             return Ok(Some((
                 self.make_thumb(p, bytes, true, ph_problem),
                 Served::Placeholder,
@@ -1143,7 +1178,7 @@ impl PreviewService {
                         Served::Placeholder,
                     )));
                 }
-                self.store(&p.key, size, &bytes);
+                self.store(&ckey, size, &bytes);
                 let ms = started.elapsed().as_secs_f64() * 1000.0;
                 return Ok(Some((
                     self.make_thumb(p, bytes, false, None),

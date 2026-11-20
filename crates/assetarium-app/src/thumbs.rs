@@ -56,6 +56,13 @@ pub trait ThumbSource: Send + Sync {
     ) -> Result<Option<Thumb>, CatalogError> {
         Err(CatalogError::NotFound("no view sizes here".into()))
     }
+    /// The `thumbVersion` a card carries (contract v5 §19.25.8 item 4): the render key's
+    /// 12-hex version, from the catalog and the cache only (runs for every card of a
+    /// `get_cards` call; never reads asset files). `None`: not known without reading; the card
+    /// falls back to the token of the last thumbnail served.
+    fn version(&self, _reader: &CatalogReader, _asset: &str) -> Option<String> {
+        None
+    }
     /// A view size rendered on demand (never by `thumbs` jobs, §19.25.3).
     fn view(
         &self,
@@ -128,6 +135,15 @@ impl ThumbSource for PreviewThumbs {
     }
     fn view(&self, reader: &CatalogReader, asset: &str, size: u32) -> Result<Thumb, CatalogError> {
         self.svc()?.view(reader, asset, size)
+    }
+    fn version(&self, reader: &CatalogReader, asset: &str) -> Option<String> {
+        match asset_catalog::preview::thumb_version(reader, asset) {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::debug!("no thumbnail version for {asset}: {e}");
+                None
+            }
+        }
     }
 }
 

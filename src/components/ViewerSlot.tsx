@@ -10,6 +10,18 @@ import { cardCache } from "../stores/cardCache";
 import { AssetViewer, hasViewer } from "../viewers/AssetViewer";
 import { KindIcon } from "./KindIcon";
 
+/** The badge's format (contract v5 §19.25.8 item 5): the viewer's representation, or, when the
+ *  viewer names none (raster views, TSX sheets, no viewer), the format of the asset's main file:
+ *  its first representation (preference order), else the extension of the viewer's main file. */
+export function badgeFormat(view: AssetView): string | null {
+  if (view.viewer.format) return view.viewer.format;
+  const rep = view.detail.reps[0]?.format;
+  if (rep) return rep;
+  const name = view.viewer.main?.rel.split("/").pop() ?? "";
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toLowerCase() : null;
+}
+
 export function ViewerSlot({ view }: { view: AssetView }) {
   const bg = useApp((s) => s.settings?.background ?? "checker");
   const card = cardCache.byId(view.detail.id);
@@ -24,7 +36,7 @@ export function ViewerSlot({ view }: { view: AssetView }) {
       <span className="absolute top-2 left-2 flex h-6 items-center gap-1.5 rounded-[6px] bg-bg/75 px-2 text-[11px] font-medium text-fg-muted backdrop-blur-sm">
         <KindIcon kind={view.detail.kind} media={view.detail.media} size={12} />
         {view.viewer.kind === "none" ? view.detail.kind : view.viewer.kind}
-        {view.viewer.format ? ` · ${view.viewer.format.toUpperCase()}` : ""}
+        {badgeFormat(view) ? ` · ${badgeFormat(view)!.toUpperCase()}` : ""}
       </span>
       {!live && view.viewer.problem && <span className="absolute right-2 bottom-2 left-2 rounded-[6px] bg-bg/85 px-2 py-1 text-[11.5px] text-warning">{view.viewer.problem}</span>}
     </div>

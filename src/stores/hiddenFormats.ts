@@ -1,5 +1,5 @@
 // Hidden formats (WP-72U, contract v5 §19.25.6): the machine-local list of formats whose assets
-// search leaves out (default url, xml), the dialog that edits it, and the alphabetical order every
+// search leaves out (default meta, url, xml; §19.25.8 item 3), the dialog that edits it, and the alphabetical order every
 // format list in the UI uses.
 import { create } from "zustand";
 import { errorMessage } from "../api/errors";
@@ -8,7 +8,8 @@ import { useApp } from "./appStore";
 import { useSearch } from "./searchStore";
 import { toast } from "./uiStore";
 
-export const DEFAULT_HIDDEN_FORMATS = ["url", "xml"];
+/** Hidden when `config.toml` has no `[search] hidden_formats` key (§19.25.8 item 3: Unity `.meta`). */
+export const DEFAULT_HIDDEN_FORMATS = ["meta", "url", "xml"];
 /** §19.25.6: lowercased, `^[a-z0-9][a-z0-9_-]{0,15}$`, at most 64 entries. */
 export const FORMAT_ID = /^[a-z0-9][a-z0-9_-]{0,15}$/;
 export const MAX_HIDDEN_FORMATS = 64;
@@ -46,7 +47,7 @@ export function normalizeFormats(input: readonly string[]): { formats: string[];
   return { formats: sortFormats([...seen], (s) => s).slice(0, MAX_HIDDEN_FORMATS), invalid };
 }
 
-/** "url, xml" for notes and menus. */
+/** "meta, url, xml" for notes and menus. */
 export function formatListText(formats: readonly string[]): string {
   return sortFormats(formats, (s) => s).join(", ");
 }

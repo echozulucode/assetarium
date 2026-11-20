@@ -131,7 +131,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
   let settings: Settings = { ...DEFAULT_SETTINGS };
   /** Machine-local hidden formats (contract v5 §19.25.6): search, facet counts and cards leave out
    *  assets whose every format is hidden, unless the filters name the format. */
-  let hiddenFormats: string[] = ["url", "xml"];
+  let hiddenFormats: string[] = ["meta", "url", "xml"]; // the backend's default (§19.25.8 item 3)
   const jobs: JobStatus[] = [
     { job: "analyze", state: "idle", done: 0, total: 0, pack: null, message: null },
     { job: "thumbs", state: "idle", done: 0, total: 0, pack: null, message: null },

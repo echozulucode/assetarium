@@ -19,7 +19,7 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use asset_analyze::{analyzer_for, Limits};
@@ -288,6 +288,8 @@ pub(crate) struct PackView<'a> {
     /// `unity-guid:` lookups per MAT folder (contract v5 §19.25.4), shared by every fetcher of
     /// this view (and, for the preview service, by every view of one manifest).
     guids: Arc<GuidMemo>,
+    /// File keys per folder key, built on the first DOS 8.3 lookup (contract v5 §19.25.8 item 1).
+    folders: OnceLock<HashMap<String, Vec<String>>>,
 }
 
 /// URI prefix of a Unity texture reference in a `.mat` (contract v5 §19.25.2).
@@ -327,6 +329,56 @@ fn meta_guid(bytes: &[u8]) -> Option<String> {
     None
 }
 
+/// A DOS 8.3 alias as the final segment of a reference (contract v5 §19.25.8 item 1):
+/// `^([^~./\\]{1,6})~([1-9][0-9]?)(\.[^.]{0,3})?$`, case-insensitive. Prefix and extension are
+/// kept uppercased, the extension without its dot.
+#[derive(Debug, PartialEq, Eq)]
+struct ShortName {
+    prefix: String,
+    n: usize,
+    ext: String,
+}
+
+impl ShortName {
+    fn parse(seg: &str) -> Option<ShortName> {
+        let (prefix, rest) = seg.split_once('~')?;
+        let plen = prefix.chars().count();
+        if !(1..=6).contains(&plen) || prefix.contains(['.', '/', '\\']) {
+            return None;
+        }
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let (num, tail) = rest.split_at(digits);
+        if !(1..=2).contains(&digits) || num.starts_with('0') {
+            return None;
+        }
+        let ext = match tail.strip_prefix('.') {
+            None if tail.is_empty() => "",
+            Some(e) if e.chars().count() <= 3 && !e.contains('.') => e,
+            _ => return None,
+        };
+        Some(ShortName {
+            prefix: prefix.to_uppercase(),
+            n: num.parse().ok()?,
+            ext: ext.to_uppercase(),
+        })
+    }
+
+    /// The file name qualifies: its stem, uppercased without spaces and `.+,;=[]`, starts with
+    /// the prefix, and its extension, uppercased, starts with the given one.
+    fn matches(&self, name: &str) -> bool {
+        let (stem, ext) = match name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() => (s, e),
+            _ => (name, ""),
+        };
+        let clean: String = stem
+            .to_uppercase()
+            .chars()
+            .filter(|c| !matches!(c, ' ' | '.' | '+' | ',' | ';' | '=' | '[' | ']'))
+            .collect();
+        clean.starts_with(&self.prefix) && ext.to_uppercase().starts_with(&self.ext)
+    }
+}
+
 /// Entries by `RelPath::key()`, as a [`PackView`] looks them up.
 fn by_key(entries: impl IntoIterator<Item = FileEntry>) -> HashMap<String, FileEntry> {
     entries.into_iter().map(|e| (e.rel.key(), e)).collect()
@@ -343,6 +395,7 @@ impl<'a> PackView<'a> {
             pack,
             by_key: Cow::Owned(by_key(entries)),
             guids: Arc::default(),
+            folders: OnceLock::new(),
         }
     }
 
@@ -353,6 +406,7 @@ impl<'a> PackView<'a> {
             pack,
             by_key: Cow::Borrowed(map),
             guids: Arc::default(),
+            folders: OnceLock::new(),
         }
     }
 
@@ -369,6 +423,7 @@ impl<'a> PackView<'a> {
             pack,
             by_key: Cow::Borrowed(map),
             guids,
+            folders: OnceLock::new(),
         }
     }
 
@@ -389,13 +444,58 @@ impl<'a> PackView<'a> {
             return self.resolve_guid(source, guid, transient);
         }
         let text = normalize_uri(uri, mode)?;
-        let find = |k: &str| self.by_key.get(k).map(|e| e.rel.clone());
-        let rel = refs::resolve_target(source, &text, &find)
-            .map_err(|u| format!("unresolved:{}", u.as_str()))?;
+        // The key the reference joins to, kept for the 8.3 fallback (§19.25.8 item 1).
+        let joined: RefCell<Option<String>> = RefCell::new(None);
+        let find = |k: &str| {
+            *joined.borrow_mut() = Some(k.to_owned());
+            self.by_key.get(k).map(|e| e.rel.clone())
+        };
+        let rel = match refs::resolve_target(source, &text, &find) {
+            Ok(rel) => rel,
+            Err(refs::Unresolved::NotFound) => {
+                let joined = joined.into_inner().unwrap_or_default();
+                return self
+                    .resolve_short_name(source, &joined, &text)
+                    .ok_or_else(|| format!("unresolved:{}", refs::Unresolved::NotFound.as_str()));
+            }
+            Err(u) => return Err(format!("unresolved:{}", u.as_str())),
+        };
         self.by_key
             .get(&rel.key())
             .cloned()
             .ok_or_else(|| "not in the manifest".to_owned())
+    }
+
+    /// A DOS 8.3 short name (`BARREL~1.PNG`) that did not resolve by `key()` (contract v5
+    /// §19.25.8 item 1): the `~N`-th file, in byte order of the original names, of the source's
+    /// own folder whose cleaned, uppercased stem starts with the prefix and whose uppercased
+    /// extension starts with the given one. Only that folder is considered: a reference that
+    /// joins to any other folder (`sub/X~1.PNG`, `../o/X~1.PNG`) stays unresolved. `joined` is
+    /// the key `refs::resolve_target` looked up (already inside the pack).
+    fn resolve_short_name(&self, source: &RelPath, joined: &str, text: &str) -> Option<FileEntry> {
+        let last = text.rsplit(['/', '\\']).next()?;
+        let short = ShortName::parse(last)?;
+        let dir = folder_of(joined);
+        if dir != folder_of(&source.key()) {
+            return None;
+        }
+        let folders = self.folders.get_or_init(|| {
+            let mut m: HashMap<String, Vec<String>> = HashMap::new();
+            for k in self.by_key.keys() {
+                m.entry(folder_of(k).to_owned())
+                    .or_default()
+                    .push(k.clone());
+            }
+            m
+        });
+        let mut hits: Vec<&FileEntry> = folders
+            .get(dir)?
+            .iter()
+            .filter_map(|k| self.by_key.get(k))
+            .filter(|e| short.matches(e.rel.file_name()))
+            .collect();
+        hits.sort_by(|a, b| a.rel.file_name().cmp(b.rel.file_name()));
+        hits.get(short.n - 1).map(|e| (*e).clone())
     }
 
     /// `unity-guid:` references of `source` resolve without reading (its folder's `.meta`
@@ -1258,6 +1358,9 @@ mod tests {
         let root = dir.path().canonicalize().unwrap();
         let mut entries = Vec::new();
         for (rel, bytes) in files {
+            if let Some(dir) = root.join(rel).parent() {
+                std::fs::create_dir_all(dir).unwrap();
+            }
             std::fs::write(root.join(rel), bytes).unwrap();
             entries.push(FileEntry {
                 rel: RelPath::parse(rel).unwrap(),
@@ -1317,6 +1420,87 @@ mod tests {
         let fetcher = view.fetcher(&src, UriMode::AsIs, 1 << 20);
         assert!(fetcher.call("b.bin").is_err());
         assert!(fetcher.transient(), "changed on disk");
+    }
+
+    /// Contract v5 §19.25.8 item 1: synthetic names only.
+    #[test]
+    fn dos_short_names_resolve_within_the_folder() {
+        let (f, entries) = fixture(&[
+            ("m/barrel.3ds", b"3ds"),
+            ("m/barrel_diffuse.png", b"diffuse"),
+            ("m/Barrel normal.png", b"normal"),
+            ("m/barrel.txt", b"txt"),
+            ("m/crate.png", b"crate"),
+            ("other/stone_wall.png", b"outside"),
+            ("m/sub/stone_floor.png", b"below"),
+        ]);
+        let view = PackView::new(&f.roots, &f.pack, entries);
+        let src = RelPath::parse("m/barrel.3ds").unwrap();
+        let fetcher = view.fetcher(&src, UriMode::AsIs, 1 << 20);
+        // Sorted by byte order of the original names: "Barrel normal.png" < "barrel_diffuse.png".
+        assert_eq!(fetcher.call("BARREL~1.PNG").unwrap(), b"normal");
+        assert_eq!(fetcher.call("barrel~2.png").unwrap(), b"diffuse");
+        // The extension narrows: only one `.TXT`.
+        assert_eq!(fetcher.call("BARREL~1.TXT").unwrap(), b"txt");
+        assert!(fetcher.call("BARREL~2.TXT").is_err());
+        // No third PNG: unresolved, with the plain not-found reason.
+        assert_eq!(
+            fetcher.call("BARREL~3.PNG"),
+            Err("unresolved:not_found".to_owned())
+        );
+        // Never outside the source's folder: not a sibling, the parent or a subfolder, even
+        // where a file there would qualify.
+        for uri in [
+            "STONE~1.PNG",
+            "../other/STONE~1.PNG",
+            "../STONE~1.PNG",
+            "sub/STONE~1.PNG",
+            "sub\\STONE~1.PNG",
+        ] {
+            assert_eq!(
+                fetcher.call(uri),
+                Err("unresolved:not_found".to_owned()),
+                "{uri}"
+            );
+        }
+        // Spellings that join back to the source's folder are the same folder.
+        assert_eq!(fetcher.call("./BARREL~2.PNG").unwrap(), b"diffuse");
+        assert_eq!(fetcher.call("../m/BARREL~2.PNG").unwrap(), b"diffuse");
+        // Escapes stay refused before any 8.3 lookup.
+        assert_eq!(
+            fetcher.call("../../BARREL~1.PNG"),
+            Err("unresolved:escapes_pack".to_owned())
+        );
+        // An exact name still wins over the alias rules.
+        assert_eq!(fetcher.call("CRATE.PNG").unwrap(), b"crate");
+    }
+
+    #[test]
+    fn short_name_pattern() {
+        let p = |s: &str| ShortName::parse(s).map(|n| (n.prefix, n.n, n.ext));
+        assert_eq!(p("BARREL~1.PNG"), Some(("BARREL".into(), 1, "PNG".into())));
+        assert_eq!(p("ab~12"), Some(("AB".into(), 12, String::new())));
+        assert_eq!(p("ab~3."), Some(("AB".into(), 3, String::new())));
+        for bad in [
+            "BARRELS~1.PNG",
+            "~1.PNG",
+            "AB~0.PNG",
+            "AB~01.PNG",
+            "AB~123.PNG",
+            "AB~1.PNGX",
+            "AB~1.P.G",
+            "A.B~1.PNG",
+            "AB~1X.PNG",
+            "AB~.PNG",
+            "barrel_diffuse.png",
+        ] {
+            assert_eq!(p(bad), None, "{bad}");
+        }
+        let n = ShortName::parse("BAR~1.JP").unwrap();
+        assert!(n.matches("bar.jpeg"));
+        assert!(n.matches("B a.r+;=[]x.JPG"));
+        assert!(!n.matches("bar.png"));
+        assert!(!n.matches("ba.jpg"));
     }
 
     #[cfg(unix)]

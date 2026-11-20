@@ -92,7 +92,7 @@ pub struct AppState {
     pub settings: Settings,
     pub jobs: Vec<JobStatus>,
     /// Formats hidden on this machine (`config.toml` `[search] hidden_formats`, default
-    /// `["url", "xml"]`), normalized (contract v5 §19.25.6).
+    /// `["meta", "url", "xml"]`, §19.25.8 item 3), normalized (contract v5 §19.25.6).
     #[serde(default)]
     pub hidden_formats: Vec<String>,
 }

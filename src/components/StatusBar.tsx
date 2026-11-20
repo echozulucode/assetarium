@@ -88,7 +88,7 @@ export function StatusBar() {
   );
 }
 
-/** "N assets hidden (url, xml) — change" (§19.25.6): matching assets left out by the hidden formats. */
+/** "N assets hidden (meta, url, xml) — change" (§19.25.6): matching assets left out by the hidden formats. */
 export function HiddenNote({ count, formats }: { count: number; formats: string[] }) {
   return (
     <span className="flex min-w-0 shrink items-center gap-1 truncate text-fg-subtle" data-testid="hidden-note">

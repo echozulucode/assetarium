@@ -60,8 +60,9 @@ struct ConfigFile {
     catalog: Option<String>,
 }
 
-/// Formats hidden when `config.toml` does not say (contract v5 §19.25.6).
-pub const DEFAULT_HIDDEN_FORMATS: [&str; 2] = ["url", "xml"];
+/// Formats hidden when `config.toml` has no `[search] hidden_formats` key (contract v5 §19.25.6,
+/// §19.25.8 item 3: Unity `.meta` files are hidden too; they stay assets and in manifests).
+pub const DEFAULT_HIDDEN_FORMATS: [&str; 3] = ["meta", "url", "xml"];
 
 /// At most this many hidden formats are kept (§19.25.6).
 pub const MAX_HIDDEN_FORMATS: usize = 64;
@@ -232,7 +233,8 @@ impl Config {
     }
 
     /// Formats hidden on this machine (`config.toml` `[search] hidden_formats`, contract v5
-    /// §19.25.6), normalized; the default `["url", "xml"]` when the key is absent.
+    /// §19.25.6), normalized; the default `["meta", "url", "xml"]` when the key is absent
+    /// (§19.25.8 item 3).
     pub fn hidden_formats(&self) -> &[String] {
         &self.hidden_formats
     }

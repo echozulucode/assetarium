@@ -16,7 +16,8 @@ use serde_json::json;
 fn taxonomy_lists_formats_alphabetically_with_hidden() {
     let e = Env::new();
     pack::add_mixed_pack(&e);
-    if !pack::hidden_formats_are(&e, &["url", "xml"]) {
+    // No `[search] hidden_formats` key: the default (meta, url, xml; §19.25.8 item 3).
+    if !pack::hidden_formats_default(&e) {
         return;
     }
     let o = e.run(&["taxonomy", "--json"]);
@@ -32,7 +33,7 @@ fn taxonomy_lists_formats_alphabetically_with_hidden() {
     assert_eq!(names, sorted);
     for f in &formats {
         let n = f["name"].as_str().unwrap();
-        assert_eq!(f["hidden"], json!(n == "url" || n == "xml"), "{f}");
+        assert_eq!(f["hidden"], json!(pack::DEFAULT_HIDDEN.contains(&n)), "{f}");
         assert!(f["count"].as_u64().unwrap() > 0, "{f}");
     }
 
@@ -55,6 +56,7 @@ fn taxonomy_lists_formats_alphabetically_with_hidden() {
         assert_eq!(*line, want, "{}", o.stdout);
     }
     assert!(lines.contains(&"format url  2  hidden"), "{}", o.stdout);
+    assert!(lines.contains(&"format meta  1  hidden"), "{}", o.stdout);
     assert!(lines.contains(&"format svg  1"), "{}", o.stdout);
 
     // With a facet only that facet is listed.

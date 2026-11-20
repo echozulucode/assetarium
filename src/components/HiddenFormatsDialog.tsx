@@ -85,7 +85,7 @@ function Dialog() {
       footer={
         <>
           <button type="button" className={`${btnGhost} mr-auto`} onClick={() => setDraft([...DEFAULT_HIDDEN_FORMATS])} disabled={saving}>
-            Reset to url, xml
+            Reset to {formatListText(DEFAULT_HIDDEN_FORMATS)}
           </button>
           <button type="button" className={btnGhost} onClick={close}>
             Cancel

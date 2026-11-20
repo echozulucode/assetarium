@@ -262,14 +262,14 @@ describe("mock format samples (§19.25.5)", () => {
     expect(await name(all.rows)).toEqual(["ui_atlas"]); // png + xml stays visible
     const fc = await mock.facetCounts({ query: "atlas", filters: {} });
     expect(fc.hiddenExcluded).toBe(2);
-    expect(fc.hiddenFormats).toEqual(["url", "xml"]);
+    expect(fc.hiddenFormats).toEqual(["meta", "url", "xml"]); // default since §19.25.8 item 3
     expect(fc.total).toBe(1);
     // fully hidden rows still count in the format group
     expect(fc.groups.find((g) => g.name === "format")!.values).toEqual([{ value: "png", count: 1 }, { value: "xml", count: 3 }]);
     const xml = await mock.search({ query: "atlas", filters: { formats: ["xml"] } });
     expect((await name(xml.rows)).sort()).toEqual(["fx_atlas_data", "ui_atlas", "ui_atlas_data"]);
     const fx = await mock.facetCounts({ query: "atlas", filters: { formats: ["xml"] } });
-    expect([fx.hiddenFormats, fx.hiddenExcluded]).toEqual([["url"], 0]);
+    expect([fx.hiddenFormats, fx.hiddenExcluded]).toEqual([["meta", "url"], 0]);
     expect((await mock.setHiddenFormats(["XML", "bad format", "Url", "url"])).sort()).toEqual(["url", "xml"]);
     expect(await mock.setHiddenFormats([])).toEqual([]);
     expect((await mock.facetCounts({ query: "atlas", filters: {} })).hiddenExcluded).toBe(0);
@@ -327,7 +327,7 @@ describe("Format facet (§19.25.6)", () => {
       await useSearch.getState().runNow();
     });
     await until(() => !!$("[data-testid=hidden-note]"), "hidden note");
-    expect($("[data-testid=hidden-note]")!.textContent).toBe("·2 assets hidden (url, xml)—change");
+    expect($("[data-testid=hidden-note]")!.textContent).toBe("·2 assets hidden (meta, url, xml)—change");
     click([...$("[data-testid=hidden-note]")!.querySelectorAll("button")].find((b) => b.textContent === "change"));
     await until(() => !!$("[data-testid=hidden-formats-dialog]"), "dialog");
   });
@@ -347,8 +347,9 @@ describe("Hidden formats dialog", () => {
     // the catalog's formats alphabetically, hidden ones checked
     const names = $$("[data-format]").map((l) => l.dataset.format!);
     expect(names).toEqual([...names].sort(compareFormats));
-    expect($$("[data-format] input:checked").map((i) => i.closest<HTMLElement>("[data-format]")!.dataset.format)).toEqual(["url", "xml"]);
+    expect($$("[data-format] input:checked").map((i) => i.closest<HTMLElement>("[data-format]")!.dataset.format)).toEqual(["meta", "url", "xml"]);
 
+    click($("[aria-label='Hide meta']"));
     click($("[aria-label='Hide xml']"));
     const input = $<HTMLInputElement>("input[aria-label='Format to hide']")!;
     typeInto(input, "not a format!");
@@ -372,7 +373,7 @@ describe("Hidden formats dialog", () => {
     expect($("[data-testid=hidden-note]")).toBeNull();
   });
 
-  it("Reset goes back to url, xml; Cancel sends nothing", async () => {
+  it("Reset goes back to meta, url, xml; Cancel sends nothing", async () => {
     const { setHiddenFormats } = await withMock();
     await act(async () => {
       await useApp.getState().refresh();
@@ -382,8 +383,8 @@ describe("Hidden formats dialog", () => {
     act(() => useHiddenFormats.getState().openDialog());
     await until(() => !!$("[data-testid=hidden-summary]"), "dialog");
     expect($("[data-testid=hidden-summary]")!.textContent).toBe("No format is hidden.");
-    click([...$$("button")].find((b) => b.textContent === "Reset to url, xml"));
-    expect($("[data-testid=hidden-summary]")!.textContent).toBe("Hidden: url, xml");
+    click([...$$("button")].find((b) => b.textContent === "Reset to meta, url, xml"));
+    expect($("[data-testid=hidden-summary]")!.textContent).toBe("Hidden: meta, url, xml");
     click([...$$("button")].find((b) => b.textContent === "Cancel"));
     expect(setHiddenFormats).not.toHaveBeenCalled();
   });

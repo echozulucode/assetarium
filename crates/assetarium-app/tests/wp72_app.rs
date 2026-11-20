@@ -265,10 +265,10 @@ fn tsx_without_image_is_none() {
 fn hidden_formats_in_the_app() {
     let fx = machine();
     let core = fx.start(real_hooks(&fx), Arc::new(Quiet));
-    // Default: url and xml.
+    // Default: meta, url and xml (§19.25.8 item 3).
     assert_eq!(
         commands::get_app_state(&core).unwrap().hidden_formats,
-        ["url", "xml"]
+        ["meta", "url", "xml"]
     );
     let q = |formats: &[&str]| SearchQuery {
         query: String::new(),
@@ -282,7 +282,7 @@ fn hidden_formats_in_the_app() {
     assert_eq!(rows(&q(&[])), 1, "only the PNG");
     let fc = commands::facet_counts(&core, &q(&[])).unwrap();
     assert_eq!((fc.total, fc.hidden_excluded), (1, 2));
-    assert_eq!(fc.hidden_formats, ["url", "xml"]);
+    assert_eq!(fc.hidden_formats, ["meta", "url", "xml"]);
     let fmt = fc.groups.iter().find(|g| g.name == "format").unwrap();
     let listed: Vec<(&str, u64)> = fmt
         .values
@@ -298,7 +298,7 @@ fn hidden_formats_in_the_app() {
     assert_eq!(rows(&q(&["xml"])), 1);
     let fc = commands::facet_counts(&core, &q(&["xml"])).unwrap();
     assert_eq!((fc.total, fc.hidden_excluded), (1, 0));
-    assert_eq!(fc.hidden_formats, ["url"]);
+    assert_eq!(fc.hidden_formats, ["meta", "url"]);
 
     // set_hidden_formats: normalized, written to config.toml with `catalog` kept, applied at once.
     let cfg_file = fx.data.join("config.toml");

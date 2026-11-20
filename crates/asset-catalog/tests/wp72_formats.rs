@@ -464,7 +464,7 @@ fn taxonomy_lists_formats_alphabetically_with_hidden_marks() {
             ("url".to_owned(), 2, true),
             ("xml".to_owned(), 1, true)
         ],
-        "default hidden formats url and xml"
+        "default hidden formats (meta, url, xml; no .meta file here)"
     );
     // A single facet does not list formats.
     assert!(e
@@ -486,15 +486,15 @@ fn hidden_formats_config() {
             .hidden_formats()
             .to_vec()
     };
-    // Absent file, absent key: the default.
-    assert_eq!(resolve(), ["url", "xml"]);
+    // Absent file, absent key: the default (§19.25.8 item 3).
+    assert_eq!(resolve(), ["meta", "url", "xml"]);
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(
         &file,
         "assetarium = 1\n# the catalog\ncatalog = '/somewhere/cat'\n",
     )
     .unwrap();
-    assert_eq!(resolve(), ["url", "xml"]);
+    assert_eq!(resolve(), ["meta", "url", "xml"]);
     // `[]` hides nothing.
     std::fs::write(
         &file,
@@ -514,9 +514,9 @@ fn hidden_formats_config() {
     );
     // A key that is not a list keeps the default; so does an unreadable file.
     std::fs::write(&file, "[search]\nhidden_formats = \"xml\"\n").unwrap();
-    assert_eq!(read_hidden_formats(&file), ["url", "xml"]);
+    assert_eq!(read_hidden_formats(&file), ["meta", "url", "xml"]);
     std::fs::write(&file, "this is = = not toml").unwrap();
-    assert_eq!(read_hidden_formats(&file), ["url", "xml"]);
+    assert_eq!(read_hidden_formats(&file), ["meta", "url", "xml"]);
 
     // Writing keeps `catalog`, comments and other keys; returns the normalized list.
     std::fs::write(
@@ -598,7 +598,13 @@ fn with_72a_previews_render_every_new_format() {
         );
         assert_eq!(v.mime, "image/png", "{name}");
         assert!(v.bytes.starts_with(b"\x89PNG"), "{name}");
-        let h = blake3::hash(v.key.as_bytes()).to_hex().to_string();
+        // A DXF view is cached under the key plus `-w2` (wider lines, §19.25.8 item 2).
+        let ckey = if name == "plan" {
+            format!("{}{}", v.key, asset_catalog::preview::DXF_VIEW_SUFFIX)
+        } else {
+            v.key.clone()
+        };
+        let h = blake3::hash(ckey.as_bytes()).to_hex().to_string();
         let file = e
             .thumbs_dir()
             .join(&h[..2])

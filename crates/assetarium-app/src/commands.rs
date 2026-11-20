@@ -966,16 +966,35 @@ pub fn get_cards(
     }
     let flags = s.flag_sets(&snap);
     let hits = snap.hits_for_rows(rows, query.filter(|q| !q.trim().is_empty()));
+    // `thumbVersion` (contract v5 §19.25.8 item 4): the render key's version, known from the
+    // catalog and the cache; the token of the last thumbnail served only where the key needs a
+    // read (a dependency format before `analyze`). The token is the same version once served
+    // (`protocol::thumb_token`), so the two never disagree.
+    let versions: Vec<Option<String>> = hits
+        .iter()
+        .map(|h| {
+            h.as_ref().and_then(|h| {
+                guarded("thumbnail version", || {
+                    Ok(s.thumbs.version(&s.reader, &h.id))
+                })
+                .ok()
+                .flatten()
+            })
+        })
+        .collect();
     let tokens = core.inner.tokens.lock();
     let cards = rows
         .iter()
         .zip(hits)
-        .filter_map(|(&row, hit)| {
+        .zip(versions)
+        .filter_map(|((&row, hit), version)| {
             let h = hit?;
             let i = row as usize;
             Some(AssetCard {
                 row,
-                thumb_version: tokens.get(&h.id).cloned().unwrap_or_default(),
+                thumb_version: version
+                    .or_else(|| tokens.get(&h.id).cloned())
+                    .unwrap_or_default(),
                 rigged: flags.rigged.get(i).copied().unwrap_or(false),
                 animated: flags.animated.get(i).copied().unwrap_or(false),
                 status: match h.status {
@@ -1320,6 +1339,20 @@ fn format_viewer(
                     if !v.files.iter().any(|f| &f.rel == rel) {
                         v.files.push(packfile(rel, d.size));
                     }
+                    // A DOS 8.3 name (`BARREL~1.PNG`, §19.25.8 item 1) resolved to a file of
+                    // another name: the viewer matches the requested name's basename, so the
+                    // name as written is listed too, beside the file, with that file's
+                    // `packPath` (never a path of its own).
+                    if fv.ext == "3ds" {
+                        if let Some(alias) = alias_rel(rel, &d.uri) {
+                            if !v.files.iter().any(|f| f.rel == alias) {
+                                v.files.push(PackFile {
+                                    rel: alias,
+                                    ..packfile(rel, d.size)
+                                });
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1359,6 +1392,21 @@ fn format_viewer(
         }
     }
     Some(v)
+}
+
+/// The name a 3DS asks for, in the folder of the file it resolved to, when its basename differs
+/// from that file's (case aside): `Mesh/barrel_diffuse.png` asked for as `BARREL~1.PNG` gives
+/// `Mesh/BARREL~1.PNG`. `None` when the names agree or the request has no usable basename.
+fn alias_rel(rel: &str, uri: &str) -> Option<String> {
+    let asked = uri.rsplit(['/', '\\']).next()?.trim();
+    let have = rel.rsplit('/').next().unwrap_or(rel);
+    if asked.is_empty() || asked.len() > 255 || asked.to_lowercase() == have.to_lowercase() {
+        return None;
+    }
+    Some(match rel.rsplit_once('/') {
+        Some((dir, _)) => format!("{dir}/{asked}"),
+        None => asked.to_owned(),
+    })
 }
 
 /// The sheet grid of a TSX (`tiled` facts, contract v5 §19.25.2): tile size, columns, rows from

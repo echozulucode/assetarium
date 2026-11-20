@@ -12,8 +12,12 @@ use asset_catalog::config::{read_hidden_formats, APP_ID, CONFIG_FILE};
 use super::env::Env;
 use super::fx;
 
-/// Assets of pack `mx` whose only format is hidden by default (two `url`, one `xml`).
-pub const HIDDEN_BY_DEFAULT: [&str; 3] = ["atlas", "readme", "site"];
+/// Assets of pack `mx` whose only format is hidden by default (two `url`, one `xml`, and the
+/// Unity `.meta` file, hidden by default since contract v5 §19.25.8 item 3).
+pub const HIDDEN_BY_DEFAULT: [&str; 4] = ["atlas", "readme", "red.png", "site"];
+
+/// The default hidden formats (`["meta", "url", "xml"]`, §19.25.8 item 3).
+pub const DEFAULT_HIDDEN: [&str; 3] = asset_catalog::config::DEFAULT_HIDDEN_FORMATS;
 
 /// Write pack `mx` and add it through `pack add`.
 pub fn add_mixed_pack(e: &Env) {
@@ -97,6 +101,23 @@ pub fn hidden_formats_are(e: &Env, list: &[&str]) -> bool {
     }
     let now = read_hidden_formats(&dir.join(CONFIG_FILE));
     let ok = now == list;
+    if !ok {
+        eprintln!("skipped: this machine hides {now:?} and the test may not change that");
+    }
+    ok
+}
+
+/// The child will hide the default list: when its data folder is the test's own, its
+/// `config.toml` has no `[search] hidden_formats` key (any written before is removed); on a
+/// machine whose real setting is used (Windows), true only when that setting is the default.
+pub fn hidden_formats_default(e: &Env) -> bool {
+    let dir = child_data_dir(e);
+    let file = dir.join(CONFIG_FILE);
+    if dir.starts_with(&e.root) && file.exists() {
+        fs::remove_file(&file).unwrap();
+    }
+    let now = read_hidden_formats(&file);
+    let ok = now == DEFAULT_HIDDEN;
     if !ok {
         eprintln!("skipped: this machine hides {now:?} and the test may not change that");
     }

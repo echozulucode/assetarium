@@ -56,7 +56,7 @@ pub struct SearchParams {
     /// nextCursor from a previous call, for the next page.
     #[serde(default)]
     pub cursor: Option<String>,
-    /// Also return assets whose only formats are hidden on this machine (by default url and xml); default false. list_taxonomy marks the hidden formats.
+    /// Also return assets whose only formats are hidden on this machine (by default meta, url and xml); default false. list_taxonomy marks the hidden formats.
     #[serde(default)]
     pub include_hidden_formats: bool,
 }
@@ -161,11 +161,17 @@ pub(crate) fn exclude_formats(hidden: &[String], formats: &[String], include: bo
     }
 }
 
-/// The `search_assets` note about assets left out by hidden formats (contract v5 §19.25.6).
+/// The `search_assets` note about assets left out by hidden formats (contract v5 §19.25.6):
+/// "1 more asset is ..." for one, "N more assets are ..." otherwise.
 pub(crate) fn hidden_note(excluded: u64, hidden: &[String]) -> Option<String> {
     (excluded > 0).then(|| {
+        let (noun, verb) = if excluded == 1 {
+            ("asset", "is")
+        } else {
+            ("assets", "are")
+        };
         format!(
-            "{excluded} more assets are in formats hidden on this machine ({}); name the format in formats or pass include_hidden_formats: true.",
+            "{excluded} more {noun} {verb} in formats hidden on this machine ({}); name the format in formats or pass include_hidden_formats: true.",
             hidden.join(", ")
         )
     })

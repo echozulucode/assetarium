@@ -65,7 +65,7 @@ export interface AppState {
   setupProblem: string | null;
   settings: Settings;
   jobs: JobStatus[];
-  /** Formats hidden on this machine, normalized (contract v5 §19.25.6; default `["url", "xml"]`). */
+  /** Formats hidden on this machine, normalized (contract v5 §19.25.6; default `["meta", "url", "xml"]`, §19.25.8). */
   hiddenFormats: string[];
 }
 

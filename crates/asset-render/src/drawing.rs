@@ -3,8 +3,11 @@
 //! LINE, LWPOLYLINE (bulges), POLYLINE/VERTEX, CIRCLE, ARC, ELLIPSE, SPLINE (as a polyline),
 //! INSERT and 3DFACE wireframe projected to XY; Y flipped, fit from the drawn geometry.
 //!
-//! Lines are 1 px wide at the output scale (anti-aliased, Wu), with a 1 px margin; at most
-//! 32M pixel steps are drawn per drawing. ACI
+//! Lines are [`line_width`] px wide at the output scale: `max(1, round(max_side / 512))`, so
+//! thumbnails up to 512 keep 1 px (anti-aliased, Wu, unchanged) and the 1024 and 2048 views
+//! draw 2 and 4 px (an anti-aliased band, contract v5 §19.25.8 item 2). The margin is
+//! `max(1, ceil(width / 2))` px; at most 32M pixel steps (times the band height) are drawn per
+//! drawing. ACI
 //! colours 1-9 are drawn as such (ACI 7, white-or-black, is the default ink); everything else is
 //! `#202020`. A binary DXF gives the `DXF` placeholder. The parser is shared with
 //! `asset-analyze` (`#[path]`).
@@ -61,6 +64,12 @@ pub fn render_dxf(bytes: &[u8], max_side: u32) -> Result<Raster, RenderError> {
     }
 }
 
+/// Line width in output px for a drawing whose longest side is `max_side` (contract v5
+/// §19.25.8 item 2): `max(1, round(max_side / 512))`.
+pub fn line_width(max_side: u32) -> u32 {
+    ((f64::from(max_side) / 512.0).round() as u32).max(1)
+}
+
 fn draw(g: &dxf_parse::Geometry, max_side: u32) -> Result<Raster, RenderError> {
     let Some([mn, mx]) = g.bounds else {
         return Err(RenderError::Empty);
@@ -71,11 +80,23 @@ fn draw(g: &dxf_parse::Geometry, max_side: u32) -> Result<Raster, RenderError> {
         return Err(RenderError::Empty);
     }
     let m = max_side.clamp(3, MAX_OUTPUT_SIDE);
-    let s = (m - 2) as f64 / big;
-    let ow = ((w * s).round() as u32 + 2).clamp(3, m);
-    let oh = ((h * s).round() as u32 + 2).clamp(3, m);
+    let width = line_width(m);
+    // 1 px for thumbnails, as before; half the band for wider lines.
+    let margin = width.div_ceil(2).max(1);
+    let m = m.max(2 * margin + 1);
+    let s = (m - 2 * margin) as f64 / big;
+    let ow = ((w * s).round() as u32 + 2 * margin).clamp(3, m);
+    let oh = ((h * s).round() as u32 + 2 * margin).clamp(3, m);
     let mut out = Raster::new(ow, oh);
-    let px = |p: [f64; 2]| -> (f64, f64) { (1.0 + (p[0] - mn[0]) * s, 1.0 + (mx[1] - p[1]) * s) };
+    let off = f64::from(margin);
+    let px = |p: [f64; 2]| -> (f64, f64) { (off + (p[0] - mn[0]) * s, off + (mx[1] - p[1]) * s) };
+    let line = |out: &mut Raster, a, b, c, budget: &mut u64| {
+        if width == 1 {
+            line(out, a, b, c, budget)
+        } else {
+            band(out, a, b, c, f64::from(width), budget)
+        }
+    };
     let mut budget = MAX_PIXEL_STEPS;
     // In ACI order (deterministic; overlaps of different colours are rare).
     'colours: for colour in 0u8..=9 {
@@ -117,6 +138,74 @@ fn plot(r: &mut Raster, x: i64, y: i64, c: [u8; 3], cov: f64) {
         d[k] = v.min(255) as u8;
     }
     d[3] = ((oa + 127) / 255).min(255) as u8;
+}
+
+/// An anti-aliased line `width` px wide (measured across the line): per major-axis pixel, the
+/// pixels of the minor axis are covered by their overlap with a band of `width * sqrt(1 +
+/// slope^2)` around the centre line (so diagonals are as wide as axis-parallel lines), clipped
+/// to the raster. Budgeted like [`line`], by pixels written. Returns false when the drawing's
+/// pixel budget is spent (what was drawn stays).
+fn band(
+    r: &mut Raster,
+    a: (f64, f64),
+    b: (f64, f64),
+    c: [u8; 3],
+    width: f64,
+    budget: &mut u64,
+) -> bool {
+    let (mut x0, mut y0, mut x1, mut y1) = (a.0, a.1, b.0, b.1);
+    let steep = (y1 - y0).abs() > (x1 - x0).abs();
+    if steep {
+        std::mem::swap(&mut x0, &mut y0);
+        std::mem::swap(&mut x1, &mut y1);
+    }
+    if x0 > x1 {
+        std::mem::swap(&mut x0, &mut x1);
+        std::mem::swap(&mut y0, &mut y1);
+    }
+    let limit = if steep { r.height } else { r.width } as f64;
+    let (dx, dy) = (x1 - x0, y1 - y0);
+    let grad = if dx.abs() < 1e-12 { 0.0 } else { dy / dx };
+    let half = width * (1.0 + grad * grad).sqrt() / 2.0;
+    // The band reaches half a width past each end (square caps), so joints have no gaps.
+    let cap = width / 2.0;
+    let xs = (x0 - cap).max(-1.0);
+    let xe = (x1 + cap).min(limit + 1.0);
+    if xe < xs {
+        return true;
+    }
+    let rows = half.mul_add(2.0, 2.0).ceil() as u64;
+    let steps = ((xe.floor() - xs.floor()) as u64 + 1).saturating_mul(rows);
+    if steps > *budget {
+        *budget = 0;
+        return false;
+    }
+    *budget -= steps;
+    let mut put = |x: i64, y: i64, cov: f64| {
+        if steep {
+            plot(r, y, x, c, cov)
+        } else {
+            plot(r, x, y, c, cov)
+        }
+    };
+    let mut x = xs.floor() as i64;
+    let end = xe.floor() as i64;
+    while x <= end {
+        let t = x as f64 + 0.5;
+        // The centre line's minor coordinate here (held at the end values on the caps).
+        let yc = y0 + grad * (t.clamp(x0, x1) - x0);
+        let span = (t + 0.5).min(x1 + cap) - (t - 0.5).max(x0 - cap);
+        let w = span.clamp(0.0, 1.0);
+        let (lo, hi) = (yc - half, yc + half);
+        let mut yi = lo.floor() as i64;
+        while (yi as f64) < hi {
+            let cov = (hi.min(yi as f64 + 1.0) - lo.max(yi as f64)).clamp(0.0, 1.0);
+            put(x, yi, cov * w);
+            yi += 1;
+        }
+        x += 1;
+    }
+    true
 }
 
 /// An anti-aliased 1 px line (Wu), clipped to the raster. Returns false when the drawing's

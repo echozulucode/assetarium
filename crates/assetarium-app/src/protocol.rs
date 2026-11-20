@@ -50,15 +50,13 @@ pub fn snap_size(px: u32) -> u32 {
         .unwrap_or(512)
 }
 
-/// Cache-busting token of a thumbnail: 12 hex digits of FNV-1a 64 over the render key and the
-/// bytes (not a security boundary; it only has to change when the content does).
+/// Cache-busting token of a thumbnail: the render key's 12-hex version
+/// (`asset_catalog::preview::key_version`, the same value as `RasterViewDto.version` and a
+/// card's `thumbVersion`, contract v5 §19.25.8 item 4). The key covers every input of the
+/// pixels and the version the renderer, so a URL with this token always means the same bytes;
+/// what was drawn without a passing input is never cacheable (see [`cacheable`]).
 pub fn thumb_token(t: &Thumb) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in t.key.as_bytes().iter().chain(b"\n").chain(t.bytes.iter()) {
-        h ^= u64::from(*b);
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("{:012x}", h & 0xffff_ffff_ffff)
+    asset_catalog::preview::key_version(&t.key)
 }
 
 /// Problems of WP-43 placeholders that are not stored and may resolve on the next request.
@@ -66,11 +64,13 @@ pub const TRANSIENT_PROBLEMS: [&str; 3] = ["unavailable", "changed_on_disk", "no
 
 /// A thumbnail whose URL may be cached for good: a render, an unsupported-format placeholder or
 /// a remembered render failure (stable until the renderer changes, which changes the token).
+/// Not a placeholder for a transient problem, and not a picture drawn while a companion was
+/// unavailable (`unavailable:companion`): the token names the key, not the bytes, so such a
+/// picture must never be pinned under it.
 pub fn cacheable(t: &Thumb) -> bool {
-    !(t.placeholder
-        && t.problem
-            .as_deref()
-            .is_some_and(|p| TRANSIENT_PROBLEMS.contains(&p)))
+    !t.problem
+        .as_deref()
+        .is_some_and(|p| TRANSIENT_PROBLEMS.contains(&p) || p.starts_with("unavailable"))
 }
 
 /// `{pack}/{rel}` with each segment percent-encoded (RFC 3986 unreserved characters kept), the
@@ -293,12 +293,17 @@ mod tests {
         let a = t("b3:abc", b"x", None);
         assert_eq!(thumb_token(&a), thumb_token(&a.clone()));
         assert_ne!(thumb_token(&a), thumb_token(&t("b3:abd", b"x", None)));
-        assert_ne!(
+        // The token is the key's version (§19.25.8 item 4): the same for any bytes of one key.
+        assert_eq!(
             thumb_token(&a),
-            thumb_token(&t("b3:abc", b"y", None)),
-            "same key, new bytes"
+            asset_catalog::preview::key_version("b3:abc")
         );
+        assert_eq!(thumb_token(&a), thumb_token(&t("b3:abc", b"y", None)));
         assert_eq!(thumb_token(&a).len(), 12);
+        // A picture drawn without a companion is shown, never pinned.
+        let mut partial = t("rk:1", b"x", None);
+        partial.problem = Some("unavailable:companion".into());
+        assert!(!cacheable(&partial));
         assert!(cacheable(&a));
         assert!(cacheable(&t("ph:model:FBX", b"x", Some("no_preview:fbx"))));
         assert!(cacheable(&t("rk:1", b"x", Some("decode: bad accessor"))));

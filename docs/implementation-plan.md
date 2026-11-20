@@ -1915,6 +1915,7 @@ Otherwise it uses the ledger media as today. A rule pack that claims an extensio
 hidden_formats = ["url", "xml"]
 ```
 - Absent key → default `["url","xml"]`. `[]` hides nothing.
+- Amended by §19.25.8 item 3 (WP-73): the default is `["meta","url","xml"]`; instruction line 7 says so, and the `search_assets` note reads `1 more asset is in formats hidden …` for one asset.
 - Entries are lowercased, must match `^[a-z0-9][a-z0-9_-]{0,15}$`, at most 64; invalid entries are dropped with a warning.
 - Read: `Config::hidden_formats()`. Write: `config::write_hidden_formats(data_dir, &[..])` through `update_toml`, which preserves `catalog` and other keys.
 - The app writes it. MCP reads it at start-up (restart to apply).
@@ -1931,7 +1932,7 @@ hidden_formats = ["url", "xml"]
 **MCP:**
 - `search_assets` gains `include_hidden_formats?: bool` (default false). When `hiddenExcluded > 0` the text adds: `N more assets are in formats hidden on this machine (url, xml); name the format in formats or pass include_hidden_formats: true.`
 - `list_taxonomy` (without `facet`) and CLI `taxonomy` gain `formats: [{name, count, hidden}]`.
-- Instruction line 7: `search_assets hides assets whose only formats are hidden on this machine (by default url and xml); naming a format in formats, or include_hidden_formats: true, shows them. list_taxonomy lists the formats and marks the hidden ones.`
+- Instruction line 7: `search_assets hides assets whose only formats are hidden on this machine (by default meta, url and xml); naming a format in formats, or include_hidden_formats: true, shows them. list_taxonomy lists the formats and marks the hidden ones.`
 
 **Ordering:**
 - Formats are sorted by lowercase form, then byte order, in: the `facet_counts` `format` group (never cut below 200 values), `TaxonomyResponse.formats`, MCP text, the app Format facet (no re-sort by count), and the detail panel's format chips.
