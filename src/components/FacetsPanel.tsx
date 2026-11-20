@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, Folder, FolderOpen, Search } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, EyeOff, Folder, FolderOpen, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { FacetGroup, FilterSpec, PackDto } from "../api/types";
 import { errorMessage } from "../api/errors";
@@ -6,11 +6,13 @@ import { backend } from "../app/backendRef";
 import { canonGroup, GROUP_ORDER, groupLabel, hasFilters, isActive, toggleFilter } from "../lib/filters";
 import { clipText, formatCount } from "../lib/format";
 import { useApp } from "../stores/appStore";
+import { sortFormats, useHiddenFormats } from "../stores/hiddenFormats";
 import { useSearch } from "../stores/searchStore";
 
 const OPEN_BY_DEFAULT = new Set(["folders", "pack", "kind", "category", "tag", "format", "props"]);
 const COLLAPSED_COUNT = 8;
 const NO_PACKS: PackDto[] = [];
+const NO_FORMATS: string[] = [];
 
 export function FacetsPanel() {
   const facets = useSearch((s) => s.facets);
@@ -101,12 +103,16 @@ function FacetValues({ group, filters, titles, onToggle }: { group: FacetGroup; 
   const [text, setText] = useState("");
   const [all, setAll] = useState(false);
   const isTags = group.name === "tag";
+  const isFormat = group.name === "format";
+  const hiddenList = useApp((s) => s.state?.hiddenFormats ?? NO_FORMATS);
+  const hidden = useMemo(() => new Set(hiddenList.map((f) => f.toLowerCase())), [hiddenList]);
   // Selected values stay visible even when the current result set has no assets with them.
   const values = useMemo(() => {
     const present = new Set(group.values.map((v) => v.value));
     const missing = selectedOf(filters, group.name).filter((v) => !present.has(v)).map((value) => ({ value, count: 0 }));
-    return [...missing, ...group.values];
-  }, [group, filters]);
+    // §19.25.6: formats are alphabetical (case-insensitive), never re-sorted by count.
+    return isFormat ? sortFormats([...missing, ...group.values], (v) => v.value) : [...missing, ...group.values];
+  }, [group, filters, isFormat]);
   const q = text.trim().toLowerCase();
   const shown = q ? values.filter((v) => v.value.toLowerCase().includes(q)) : values;
   const limited = isTags || all ? shown : shown.slice(0, COLLAPSED_COUNT);
@@ -126,7 +132,7 @@ function FacetValues({ group, filters, titles, onToggle }: { group: FacetGroup; 
       )}
       <div className={isTags ? "scroll-quiet max-h-[236px] overflow-y-auto" : ""}>
         {limited.map((v) => (
-          <ValueRow key={v.value} label={valueLabel(group.name, v.value, titles)} count={v.count} active={isActive(filters, group.name, v.value)} onClick={() => onToggle(v.value)} />
+          <ValueRow key={v.value} label={valueLabel(group.name, v.value, titles)} count={v.count} active={isActive(filters, group.name, v.value)} onClick={() => onToggle(v.value)} hidden={isFormat && hidden.has(v.value.toLowerCase())} />
         ))}
         {limited.length === 0 && <div className="px-2 py-1 text-[12px] text-fg-subtle">No matches</div>}
       </div>
@@ -136,6 +142,11 @@ function FacetValues({ group, filters, titles, onToggle }: { group: FacetGroup; 
         </button>
       )}
       {group.other > 0 && <div className="px-2 pt-0.5 text-[11px] text-fg-subtle">+ {formatCount(group.other)} more not listed</div>}
+      {isFormat && (
+        <button type="button" onClick={() => useHiddenFormats.getState().openDialog()} className="focus-ring mx-1.5 mt-0.5 flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[12px] text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg">
+          <EyeOff size={12} /> Hidden formats…
+        </button>
+      )}
     </div>
   );
 }
@@ -148,17 +159,24 @@ function selectedOf(f: FilterSpec, group: string): string[] {
   return (f.facets ?? []).filter(([n]) => n === group).map(([, v]) => v);
 }
 
-function ValueRow({ label, count, active, onClick }: { label: string; count: number; active: boolean; onClick: () => void }) {
+function ValueRow({ label, count, active, onClick, hidden }: { label: string; count: number; active: boolean; onClick: () => void; hidden?: boolean }) {
   return (
     <button
       type="button"
       role="checkbox"
       aria-checked={active}
       onClick={onClick}
+      data-hidden-format={hidden ? "1" : undefined}
+      title={hidden ? (active ? "Hidden on this machine; shown because it is selected" : "Hidden on this machine: select it to show its assets") : undefined}
       className={["focus-ring flex h-[26px] w-full items-center gap-2 rounded-[6px] px-2 text-left transition-colors duration-100", active ? "bg-accent-soft" : "hover:bg-surface-2", count === 0 && !active ? "opacity-50" : ""].join(" ")}
     >
       <span className={["flex h-[14px] w-[14px] shrink-0 items-center justify-center rounded-[4px] border transition-colors", active ? "border-accent bg-accent text-accent-fg" : "border-line-strong"].join(" ")}>{active && <Check size={10} strokeWidth={3} />}</span>
       <span className={`min-w-0 flex-1 truncate text-[12.5px] ${active ? "font-medium text-fg" : "text-fg-muted"}`}>{clipText(label)}</span>
+      {hidden && (
+        <span className="flex shrink-0 items-center gap-0.5 text-[10.5px] text-fg-subtle" aria-label="hidden">
+          <EyeOff size={11} /> hidden
+        </span>
+      )}
       <span className="shrink-0 text-[11.5px] text-fg-subtle tnum">{formatCount(count)}</span>
     </button>
   );

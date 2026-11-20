@@ -1,10 +1,11 @@
-import { Check, ChevronDown, FolderOpen, FolderPlus, Layers, PackagePlus, PanelLeft, PanelRight, RefreshCcwDot, Settings2, SquareTerminal } from "lucide-react";
+import { Check, ChevronDown, EyeOff, FolderOpen, FolderPlus, Layers, PackagePlus, PanelLeft, PanelRight, RefreshCcwDot, Settings2, SquareTerminal } from "lucide-react";
 import { useState } from "react";
 import type { Settings } from "../api/types";
 import { backend } from "../app/backendRef";
 import { useDialogs } from "../app/dialogs";
 import { clampCell, MAX_CELL, MIN_CELL } from "../lib/gridMath";
 import { useApp } from "../stores/appStore";
+import { formatListText, useHiddenFormats } from "../stores/hiddenFormats";
 import { useUi } from "../stores/uiStore";
 import { jobItems } from "./JobsMenu";
 import { Menu, type MenuEntry } from "./Menu";
@@ -135,8 +136,12 @@ const BACKGROUNDS: { id: Settings["background"]; label: string }[] = [
 ];
 const FORMATS: Settings["preferredFormat"][] = ["glb", "gltf", "fbx", "obj"];
 
+const hiddenSummary = (h: string[]) => (h.length ? `hidden here: ${formatListText(h)}` : "nothing hidden");
+const NO_HIDDEN: string[] = [];
+
 function SettingsMenu() {
   const settings = useApp((s) => s.settings);
+  const hidden = useApp((s) => s.state?.hiddenFormats ?? NO_HIDDEN);
   const jobs = useApp((s) => s.jobs);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const items: MenuEntry[] = settings
@@ -149,6 +154,8 @@ function SettingsMenu() {
         { type: "separator", id: "s2" },
         { id: "auto", label: "Analyze new packs automatically", role: "menuitemcheckbox", checked: settings.autoAnalyze, keepOpen: true, onSelect: () => void useApp.getState().updateSettings({ autoAnalyze: !settings.autoAnalyze }) },
         { id: "grid", label: "Show grid in 3D viewer", role: "menuitemcheckbox", checked: settings.viewerGrid, keepOpen: true, onSelect: () => void useApp.getState().updateSettings({ viewerGrid: !settings.viewerGrid }) },
+        // §19.25.6 (WP-72U): machine-local list; the dialog round-trips setHiddenFormats.
+        { id: "hidden-formats", label: "Hidden formats…", icon: <EyeOff size={14} />, secondary: hiddenSummary(hidden), onSelect: () => useHiddenFormats.getState().openDialog() },
         { type: "separator", id: "s3" },
         { type: "heading", id: "h3", label: "Catalog" },
         { id: "add-pack", label: "Add pack…", icon: <PackagePlus size={14} />, onSelect: () => useDialogs.getState().openAddPack() },

@@ -2,7 +2,9 @@
 // clip playing) so an idle viewer costs nothing. The model itself lives in ModelSession.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { PackFile } from "../../api/types";
 import type { BindReport } from "./clips";
+import { parseModel, type ParseOptions } from "./parsers";
 import { type ModelInfo, ModelSession } from "./session";
 
 export interface ViewState {
@@ -24,6 +26,8 @@ export class ModelEngine {
   private clock = new THREE.Clock();
   private disposed = false;
   private home = { target: new THREE.Vector3(), position: new THREE.Vector3() };
+  /** Options for the model being loaded (3DS: `viewer.files`, the only texture targets). */
+  private parseOpts: ParseOptions = {};
   onChange: () => void = () => {};
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -41,7 +45,7 @@ export class ModelEngine {
       this.onChange();
     });
     this.session = new ModelSession(
-      undefined,
+      (format, url) => parseModel(format, url, this.parseOpts),
       (root) => this.scene.add(root),
       (root) => this.scene.remove(root),
     );
@@ -55,8 +59,9 @@ export class ModelEngine {
     this.render();
   }
 
-  async load(url: string, format: string): Promise<ModelInfo> {
+  async load(url: string, format: string, files: PackFile[] = []): Promise<ModelInfo> {
     this.pause();
+    this.parseOpts = { files };
     const info = await this.session.load(url, format);
     this.fit(info);
     this.setHelpers(info, this.grid !== null || this.pendingGrid, this.axes !== null || this.pendingAxes);

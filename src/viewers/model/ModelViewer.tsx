@@ -80,7 +80,7 @@ export function ModelViewer({ view }: { view: AssetView }) {
     setPlaying(false);
     engine.showGrid(grid);
     engine
-      .load(url, format)
+      .load(url, format, v.files)
       .then((i) => {
         if (cancelled) return;
         setInfo(i);

@@ -8,7 +8,7 @@ export interface MockAsset {
   handle: string;
   name: string;
   kind: string;
-  media: "model" | "image" | "audio";
+  media: "model" | "image" | "audio" | "other";
   pack: string;
   subpack: string | null;
   category: string;
@@ -48,6 +48,27 @@ interface Group {
 const ADJ = ["wooden", "stone", "rusty", "mossy", "iron", "small", "large", "broken", "ornate", "plain", "painted", "old", "mini", "tall", "round", "square"];
 
 const MODEL_FMT = ["gltf", "glb", "fbx", "obj"];
+
+/** WP-72U: one asset per noun in each of these groups, appended after the generated rows (rows
+ *  `count` and up) when `generateCatalog(count, seed, true)` asks for them: every new viewer kind
+ *  (STL, 3DS, SVG, SWF, DXF, TMX, TSX, MAT) and the formats hidden by default (url, xml). The
+ *  pack has weight 0, so the generated rows are byte-for-byte what they were before. */
+const SAMPLE_GROUPS: Group[] = [
+  { kind: "vector", media: "image", category: "icon", nouns: ["badge_shield", "emblem_star", "sigil_round"], tags: ["vector", "icon", "ui"], formats: ["svg"], root: "vector" },
+  { kind: "vector", media: "image", category: "scene", nouns: ["intro_scene", "title_card"], tags: ["vector", "flash", "scene"], formats: ["swf"], root: "flash" },
+  { kind: "model", media: "model", category: "prop", nouns: ["gear_bracket", "stepped_plinth"], tags: ["prop", "printable", "lowpoly"], formats: ["stl"], root: "models/stl" },
+  { kind: "model", media: "model", category: "prop", nouns: ["supply_crate", "stone_block"], tags: ["prop", "textured", "lowpoly"], formats: ["3ds"], root: "models/3ds" },
+  { kind: "drawing", media: "image", category: "blueprint", nouns: ["floor_plan", "bracket_drawing"], tags: ["cad", "blueprint", "lines"], formats: ["dxf"], root: "cad" },
+  { kind: "tilemap", media: "other", category: "map", nouns: ["meadow_map", "cave_map"], tags: ["map", "tiled", "topdown"], formats: ["tmx"], root: "tiled" },
+  { kind: "tileset", media: "other", category: "tileset", nouns: ["meadow_tiles", "cave_tiles"], tags: ["tileset", "tiled", "pixel"], formats: ["tsx"], root: "tiled", tile: 16 },
+  { kind: "material", media: "other", category: "material", nouns: ["brick_wall_mat", "brushed_metal_mat", "glow_crystal_mat"], tags: ["material", "unity", "shader"], formats: ["mat"], root: "Materials" },
+  { kind: "sheet", media: "image", category: "atlas", nouns: ["ui_atlas"], tags: ["atlas", "sheet", "ui"], formats: ["png", "xml"], root: "atlas", tile: 16 },
+  { kind: "other", media: "other", category: "atlas", nouns: ["ui_atlas_data", "fx_atlas_data"], tags: ["atlas", "data"], formats: ["xml"], root: "atlas" },
+  { kind: "other", media: "other", category: "link", nouns: ["publisher_site"], tags: ["link"], formats: ["url"], root: "" },
+];
+export const SAMPLES_PACK = "format-samples";
+/** Placeholder drawings (thumbs.ts) for the STL and 3DS samples: gem, box, box, rock. */
+const SAMPLE_SHAPE: Record<string, number> = { gear_bracket: 5, stepped_plinth: 0, supply_crate: 0, stone_block: 3 };
 
 const PACKS: { slug: string; title: string; publisher: string; license: string; theme: string; subpacks: string[]; groups: Group[]; weight: number; commit: boolean }[] = [
   {
@@ -135,6 +156,8 @@ const PACKS: { slug: string; title: string; publisher: string; license: string; 
     commit: true,
     groups: [{ kind: "music", media: "audio", category: "music", nouns: ["town_theme", "battle_loop", "cave_drone", "menu_jingle", "victory_sting"], tags: ["music", "loop", "chiptune"], formats: ["ogg"], root: "music" }],
   },
+  // Must stay last: weight 0 is never reached by the weighted pack choice.
+  { slug: SAMPLES_PACK, title: "Format Samples", publisher: "Example Studio", license: "CC0-1.0", theme: "mixed", subpacks: [], weight: 0, commit: true, groups: SAMPLE_GROUPS },
 ];
 
 /** Thumbnail drawing per noun (see thumbs.ts) so a card's picture matches its name. */
@@ -149,7 +172,7 @@ const SHAPE: Record<string, number> = {
   coin: 1, heart: 2, star: 3, gear: 4, arrow: 5, flag: 5, bolt: 5, shield_icon: 5, key_icon: 5,
 };
 
-export const KIND_PARENTS: Record<string, string> = { animation: "model", sheet: "image", music: "audio", sfx: "audio" };
+export const KIND_PARENTS: Record<string, string> = { animation: "model", sheet: "image", music: "audio", sfx: "audio", vector: "image", drawing: "image" };
 
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -271,7 +294,8 @@ export interface MockCatalog {
   rowOf(id: string): number | undefined;
 }
 
-export function generateCatalog(count: number, seed = 7): MockCatalog {
+/** `samples` (WP-72U) appends the format-sample assets after the `count` generated ones. */
+export function generateCatalog(count: number, seed = 7, samples = false): MockCatalog {
   const rnd = mulberry32(seed);
   const totalWeight = PACKS.reduce((n, p) => n + p.weight, 0);
   const packs: MockPack[] = PACKS.map((p) => ({
@@ -322,5 +346,21 @@ export function generateCatalog(count: number, seed = 7): MockCatalog {
     assets[row] = new LazyAsset(row, names[i], gs[i], subs[i], bits[i], flags[i], hues[i], shapes[i]);
     packs[FLAT[gs[i]].pack].assets++;
   });
-  return { assets, packs: packs.filter((p) => p.assets > 0), rowOf: (id) => { const r = rowOfId(id); return r !== undefined && r < count ? r : undefined; } };
+  if (samples) {
+    const sampleRows: { name: string; g: number; hue: number }[] = [];
+    FLAT.forEach((g, gi) => {
+      if (PACKS[g.pack].slug !== SAMPLES_PACK) return;
+      g.nouns.forEach((noun, k) => sampleRows.push({ name: noun, g: gi, hue: (gi * 67 + k * 131 + 20) % 360 }));
+    });
+    sampleRows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const r of sampleRows) {
+      const row = assets.length;
+      const g = FLAT[r.g];
+      const mask = (1 << g.tags.length) - 1;
+      assets.push(new LazyAsset(row, r.name, r.g, 0, mask + 9 * 256, ACTIVE, r.hue, SAMPLE_SHAPE[r.name] ?? row % 7));
+      packs[g.pack].assets++;
+    }
+  }
+  const total = assets.length;
+  return { assets, packs: packs.filter((p) => p.assets > 0), rowOf: (id) => { const r = rowOfId(id); return r !== undefined && r < total ? r : undefined; } };
 }
