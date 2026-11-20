@@ -863,7 +863,15 @@ fn with_72a_external_references_are_never_read() {
     });
     set_read_hook(None);
     run.unwrap();
-    let read = log.lock().unwrap().clone();
+    // The hook is process-wide: other tests of this binary read their own temporary packs.
+    let mine = e.base();
+    let read: Vec<PathBuf> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| p.starts_with(&mine))
+        .cloned()
+        .collect();
     assert!(!read.is_empty());
     for p in &read {
         assert!(
