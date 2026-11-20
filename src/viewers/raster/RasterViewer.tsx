@@ -21,6 +21,12 @@ const BG_CLASS: Record<Bg, string> = { checker: "checkerboard", white: "bg-white
 const TOP = 64;
 const BOTTOM = 28;
 
+/** The file format behind a raster view. The backend leaves `viewer.format` empty for `raster`
+ *  (§19.25.5), so it comes from the asset's representation. */
+export function rasterFormat(view: AssetView): string {
+  return (view.viewer.format ?? view.detail.reps[0]?.format ?? view.formats[0] ?? "").toLowerCase();
+}
+
 /** The `thumb` URL of the render this display should show, and the size asked for. */
 export function rasterSource(view: AssetView, dpr: number): { url: string; size: number } | null {
   const rv = view.viewer.view;
@@ -36,7 +42,8 @@ export function RasterViewer({ view, extras }: { view: AssetView; extras: HTMLEl
   const size = useElementSize(hostRef);
   const settingsBg = useApp((s) => s.settings?.background ?? "checker");
   // Line drawings come with a transparent background and dark lines: start on white.
-  const [bg, setBg] = useState<Bg>(v.format === "dxf" ? "white" : settingsBg);
+  const fmt = rasterFormat(view);
+  const [bg, setBg] = useState<Bg>(fmt === "dxf" ? "white" : settingsBg);
   const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
   const src = useMemo(() => rasterSource(view, dpr), [view, dpr]);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -84,7 +91,7 @@ export function RasterViewer({ view, extras }: { view: AssetView; extras: HTMLEl
     drag.current = null;
   };
 
-  const mat = useMemo(() => (v.format === "mat" || unityMatRep(view.analysis) ? readUnityMat(unityMatRep(view.analysis)?.facts) : null), [v.format, view.analysis]);
+  const mat = useMemo(() => (fmt === "mat" || unityMatRep(view.analysis) ? readUnityMat(unityMatRep(view.analysis)?.facts) : null), [fmt, view.analysis]);
   const known = rv ? sizeLabel(rv) : null;
   const problem = v.problem ?? (!rv ? "No rendering is available for this file." : failed ? "The preview could not be rendered." : null);
 
@@ -93,6 +100,7 @@ export function RasterViewer({ view, extras }: { view: AssetView; extras: HTMLEl
       ref={hostRef}
       className={`absolute inset-0 overflow-hidden ${BG_CLASS[bg]}`}
       data-viewer="raster"
+      data-format={fmt}
       data-view-size={src?.size ?? ""}
       data-zoom={xf ? xf.zoom.toFixed(3) : ""}
       data-loaded={natural ? "1" : "0"}

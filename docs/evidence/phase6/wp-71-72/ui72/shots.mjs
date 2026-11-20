@@ -6,22 +6,33 @@
 //   node docs/evidence/phase6/wp-71-72/ui72/shots.mjs     mock backend (starts Vite --mode mock)
 //   BASE=http://localhost:5272 node docs/…/shots.mjs     use a server that is already running
 //
-// PNGs go next to this script (mock-*.png). Also checks that a DPR 2 display asks for the 2048
-// render. Exits non-zero on a page or console error.
+//   BACKEND=bridge node docs/…/shots.mjs
+//        `just bridge --allow-writes` on a synthetic catalog whose pack `formats` was generated from
+//        the WP-72A fixture helpers (crates/asset-analyze/tests/fixtures/wp72) and analyzed and
+//        rendered with the CLI; starts Vite --mode bridge on :1420. Synthetic files only.
+//
+// PNGs go next to this script (mock-*.png / bridge-*.png). Also checks that a DPR 2 display asks
+// for the 2048 render. Exits non-zero on a page or console error.
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const OUT = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 5273;
+const BRIDGE = process.env.BACKEND === "bridge";
+const PORT = BRIDGE ? 1420 : 5273;
+/** Queries that find each sample: the mock's format samples, or the synthetic bridge pack. */
+const Q = BRIDGE
+  ? { stl: "cube_binary", tds: "crate.3ds", svg: "red_square", swf: "gradient", tmx: "level", dxf: "drawing", tsx: "tiles.tsx", mat: "red.mat" }
+  : { stl: "gear_bracket", tds: "supply_crate", svg: "badge_shield", swf: "intro_scene", tmx: "meadow_map", dxf: "floor_plan", tsx: "meadow_tiles", mat: "brick_wall_mat" };
+const TSX_GRID = BRIDGE ? "[data-cols='2'][data-rows='1']" : "[data-cols='8'][data-rows='6']";
 const BASE = process.env.BASE ?? `http://localhost:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errors = [];
 
 async function startServer() {
   if (process.env.BASE) return null;
-  const child = spawn("npx", ["vite", "--port", String(PORT), "--strictPort", "--mode", "mock"], { stdio: "ignore" });
+  const child = spawn("npx", ["vite", "--port", String(PORT), "--strictPort", "--mode", BRIDGE ? "bridge" : "mock"], { stdio: "ignore" });
   for (let i = 0; i < 80; i++) {
     try {
       if ((await fetch(BASE)).ok) return child;
@@ -51,8 +62,9 @@ async function open(dpr = 1) {
 }
 
 const shot = async (page, name) => {
-  await page.screenshot({ path: path.join(OUT, `mock-${name}.png`) });
-  console.log("saved", `mock-${name}`);
+  const prefix = BRIDGE ? "bridge" : "mock";
+  await page.screenshot({ path: path.join(OUT, `${prefix}-${name}.png`) });
+  console.log("saved", `${prefix}-${name}`);
 };
 const showAsset = async (page, q) => {
   await page.locator("input[aria-label='Search assets']").fill(q);
@@ -65,7 +77,7 @@ try {
   const page = await open();
 
   // Models: STL (binary) and 3DS (texture resolved by lowercase basename).
-  for (const [q, name] of [["gear_bracket", "01-stl"], ["supply_crate", "02-3ds"]]) {
+  for (const [q, name] of [[Q.stl, "01-stl"], [Q.tds, "02-3ds"]]) {
     await showAsset(page, q);
     await page.waitForSelector("[data-viewer=model][data-loading='0'][data-tris]:not([data-tris=''])", { timeout: 20000 });
     await sleep(600);
@@ -73,7 +85,7 @@ try {
   }
 
   // Raster viewer: PNG renders from the thumb protocol only.
-  for (const [q, name] of [["badge_shield", "03-svg-raster"], ["intro_scene", "04-swf-raster"], ["meadow_map", "05-tmx-raster"], ["floor_plan", "07-dxf-raster"]]) {
+  for (const [q, name] of [[Q.svg, "03-svg-raster"], [Q.swf, "04-swf-raster"], [Q.tmx, "05-tmx-raster"], [Q.dxf, "07-dxf-raster"]]) {
     await showAsset(page, q);
     await page.waitForSelector("[data-viewer=raster][data-loaded='1']", { timeout: 20000 });
     await sleep(400);
@@ -81,13 +93,13 @@ try {
   }
 
   // TSX: the existing sheet viewer with the tileset's grid.
-  await showAsset(page, "meadow_tiles");
-  await page.waitForSelector("[data-viewer=sheet][data-cols='8'][data-rows='6']", { timeout: 20000 });
+  await showAsset(page, Q.tsx);
+  await page.waitForSelector(`[data-viewer=sheet]${TSX_GRID}`, { timeout: 20000 });
   await sleep(400);
   await shot(page, "06-tsx-sheet");
 
   // MAT: the shaded-sphere render with the property table below it.
-  await showAsset(page, "brick_wall_mat");
+  await showAsset(page, Q.mat);
   await page.waitForSelector("[data-viewer=raster][data-loaded='1']", { timeout: 20000 });
   await page.waitForSelector("[data-testid=material-table]");
   await sleep(400);
@@ -99,7 +111,7 @@ try {
   const filters = page.locator("aside[aria-label='Filters']");
   for (const t of ["Folders", "Pack", "Kind", "Category", "Tags"]) {
     const b = filters.getByRole("button", { name: new RegExp(`^${t}`) }).first();
-    if ((await b.getAttribute("aria-expanded")) === "true") await b.click();
+    if ((await b.count()) && (await b.getAttribute("aria-expanded")) === "true") await b.click();
   }
   const formatSection = filters.locator("section", { has: page.getByRole("button", { name: /^Format/ }) });
   await formatSection.getByRole("button", { name: /^Show \d+ more/ }).click();
@@ -119,7 +131,7 @@ try {
 
   // DPR 2: the raster viewer asks for the 2048 render.
   const hi = await open(2);
-  await showAsset(hi, "badge_shield");
+  await showAsset(hi, Q.svg);
   await hi.waitForSelector("[data-viewer=raster][data-loaded='1']", { timeout: 20000 });
   const size = await hi.locator("[data-viewer=raster]").getAttribute("data-view-size");
   const natural = await hi.locator("[data-testid=raster-image]").evaluate((im) => `${im.naturalWidth}x${im.naturalHeight}`);

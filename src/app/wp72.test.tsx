@@ -139,6 +139,7 @@ describe("raster viewer (§19.25.3–§19.25.5)", () => {
     ];
     for (const [name, ext, label] of cases) {
       const view = await viewOf(name);
+      // the format comes from the representation (viewer.format is empty for raster)
       expect(view.viewer.kind, name).toBe("raster");
       expect(view.viewer.main, name).toBeNull();
       packUrl.mockClear();
@@ -150,6 +151,7 @@ describe("raster viewer (§19.25.3–§19.25.5)", () => {
       expect(srcs.length, name).toBe(1);
       expect(srcs.some((s) => s.toLowerCase().includes(`.${ext}`) || s.startsWith("data:image/svg")), name).toBe(false);
       expect(srcs[0].startsWith("data:image/png") || srcs[0].startsWith("blob:"), name).toBe(true);
+      expect($("[data-viewer=raster]")!.dataset.format, name).toBe(ext);
       const readout = $("[data-testid=raster-readout]")!.textContent!;
       // jsdom never loads the image: the readout says it is rendering; the size label is still computed
       expect(readout, name).toBe("Rendering…");
@@ -230,10 +232,11 @@ describe("mock format samples (§19.25.5)", () => {
     expect([tsx.kind, tsx.grid?.tileW, tsx.grid?.cols, tsx.grid?.rows, tsx.main?.rel]).toEqual(["sheet", 16, 8, 6, "tiled/tileset/meadow_tiles.png"]);
     const missing = await v("cave_tiles");
     expect(missing.kind).toBe("none");
-    expect(missing.problem).toMatch(/not in the pack/);
+    expect(missing.problem).toMatch(/not in the current release/);
     for (const [n, w] of [["badge_shield", 64], ["intro_scene", 550], ["meadow_map", 480], ["floor_plan", undefined], ["brick_wall_mat", undefined]] as const) {
       const r = await v(n);
       expect(r.kind, n).toBe("raster");
+      expect(r.format, n).toBeNull(); // as the backend sends it
       expect(r.view?.sizes, n).toEqual([1024, 2048]);
       expect(r.view?.width, n).toBe(w);
     }

@@ -165,17 +165,18 @@ export function sampleViewer(a: MockAsset, base: ViewerSource, packFile: (rel: s
   if (ext === "stl") return { ...base, kind: "model", format: "stl", main: packFile(p), files: [] };
   if (ext === "3ds") return { ...base, kind: "model", format: "3ds", main: packFile(p), files: [packFile(TDS_TEXTURE.rel(dir))] };
   if (ext === "tsx") {
-    if (v === 1) return { ...base, kind: "none", format: "tsx", main: null, files: [], problem: "The tileset image cave_tiles.png is not in the pack, so the tileset cannot be shown." };
+    if (v === 1) return { ...base, kind: "none", format: null, main: null, files: [], problem: "the tileset image is not in the current release; showing the thumbnail" };
     const grid: SheetGrid = { tileW: 16, tileH: 16, cols: 8, rows: 6, margin: 0, spacing: 0, confidence: 1, method: "tsx", frames: [] };
     const img = packFile(`${dir}/meadow_tiles.png`);
-    return { ...base, kind: "sheet", format: "tsx", main: img, files: [img], width: 128, height: 96, grid };
+    // As the backend sends it (WP-72C): no format, the tileset image as `main`, no other files.
+    return { ...base, kind: "sheet", format: null, main: img, files: [], width: 128, height: 96, grid };
   }
   if (isRasterExt(ext)) {
     const spec = rasterSpecOf(ext, v, a.hue);
     const view: RasterView = { sizes: [1024, 2048], version: rasterVersion(a)!, ...(spec.width ? { width: spec.width, height: spec.height } : {}) };
-    return { ...base, kind: "raster", format: ext, main: null, files: [], view };
+    return { ...base, kind: "raster", format: null, main: null, files: [], view };
   }
-  return { ...base, kind: "none", format: ext, main: null, files: [] };
+  return { ...base, kind: "none", format: null, main: null, files: [] };
 }
 
 /** `{analyzer, facts}` of a sample's single representation (§19.25.2 shapes). */
