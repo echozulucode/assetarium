@@ -344,12 +344,22 @@ fn facet_counts_match_filters() {
         for (name, values) in &fc.facets {
             seen_names.insert(name.clone());
             assert!(!values.is_empty());
-            assert!(
-                values
-                    .windows(2)
-                    .all(|w| w[0].1 > w[1].1 || (w[0].1 == w[1].1 && w[0].0 < w[1].0)),
-                "{name}: sorted by count desc, then value"
-            );
+            if name == "format" {
+                // Contract v5 §19.25.6 (WP-72): formats are listed alphabetically.
+                assert!(
+                    values
+                        .windows(2)
+                        .all(|w| w[0].0.to_lowercase() <= w[1].0.to_lowercase()),
+                    "{name}: sorted by name"
+                );
+            } else {
+                assert!(
+                    values
+                        .windows(2)
+                        .all(|w| w[0].1 > w[1].1 || (w[0].1 == w[1].1 && w[0].0 < w[1].0)),
+                    "{name}: sorted by count desc, then value"
+                );
+            }
             for (value, count) in values {
                 let rows = c
                     .ranked_rows(q, &with_value(base, name, value))
@@ -383,7 +393,10 @@ fn facet_counts_match_filters() {
     // max_values cuts the list and counts what it dropped
     let cut = c.facet_counts("", &Filters::default(), 1).unwrap();
     for (name, values) in &cut.facets {
-        assert!(values.len() <= 1, "{name}");
+        // Contract v5 §19.25.6 (WP-72): the format group is never cut below 200 values.
+        if name != "format" {
+            assert!(values.len() <= 1, "{name}");
+        }
     }
     assert!(
         cut.other.iter().any(|(n, k)| n == "pack" && *k == 2),

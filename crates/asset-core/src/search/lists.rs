@@ -246,6 +246,17 @@ impl Taxonomy {
                 });
             }
         }
+        // Built-in Tier-0 kinds of the display formats (contract v5 §19.25.1, §12.1): always
+        // present, merged into any taxonomy; a kind the file defines keeps its definition.
+        for (name, media, parent) in crate::formats::BUILTIN_KINDS {
+            if !kinds.iter().any(|k| k.name == name) {
+                kinds.push(KindDef {
+                    name: name.to_owned(),
+                    media: media.to_owned(),
+                    parent: parent.map(str::to_owned),
+                });
+            }
+        }
         kinds.sort_by(|a, b| a.name.cmp(&b.name));
         categories.sort_by(|a, b| a.name.cmp(&b.name));
         facets.sort_by(|a, b| a.name.cmp(&b.name));
@@ -303,6 +314,13 @@ pub struct FacetListing {
     pub truncated: bool,
 }
 
+/// One representation format with the number of active assets that have it (§19.25.6).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormatCount {
+    pub name: String,
+    pub count: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TaxonomyListing {
     pub version: String,
@@ -312,6 +330,26 @@ pub struct TaxonomyListing {
     /// Empty when a single `facet` was asked for.
     pub categories: Vec<CategoryCount>,
     pub facets: Vec<FacetListing>,
+    /// Formats of active assets, sorted by lowercase form then bytes (contract v5 §19.25.6).
+    /// Empty when a single `facet` was asked for.
+    pub formats: Vec<FormatCount>,
+}
+
+/// Representation formats of active assets with their asset counts, in the §19.25.6 order
+/// (lowercase form, then bytes). Every format is listed (no cut).
+pub fn list_formats(conn: &Connection) -> Result<Vec<FormatCount>, CoreError> {
+    let m = count_map(
+        conn,
+        "SELECT r.format, count(DISTINCT r.asset_id) FROM representations r \
+         JOIN assets a ON a.id = r.asset_id WHERE a.status = 'active' GROUP BY r.format",
+    )?;
+    let mut v: Vec<FormatCount> = m
+        .into_iter()
+        .filter(|(name, _)| !name.is_empty())
+        .map(|(name, count)| FormatCount { name, count })
+        .collect();
+    v.sort_by(|a, b| crate::formats::format_order(&a.name, &b.name));
+    Ok(v)
 }
 
 fn count_map(conn: &Connection, sql: &str) -> Result<BTreeMap<String, usize>, CoreError> {
@@ -387,7 +425,9 @@ pub fn list_taxonomy_uncached(
     }
     let mut kinds = Vec::new();
     let mut categories = Vec::new();
+    let mut formats = Vec::new();
     if want.is_none() {
+        formats = list_formats(conn)?;
         let kc = count_map(
             conn,
             "SELECT kind, count(*) FROM assets WHERE status = 'active' GROUP BY kind",
@@ -484,6 +524,7 @@ pub fn list_taxonomy_uncached(
         kinds,
         categories,
         facets,
+        formats,
     })
 }
 

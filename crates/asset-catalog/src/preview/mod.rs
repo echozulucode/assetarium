@@ -21,7 +21,8 @@ use asset_render::{Raster, RENDERER_VERSION};
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::{
-    default_threads, on_big_stack, FileEntry, PackView, Progress, ReadFail, UriMode,
+    default_threads, on_big_stack, FileEntry, GuidMemo, PackView, Progress, ReadFail, UriMode,
+    UNITY_GUID,
 };
 use crate::config::Config;
 use crate::dto::{AssetDetail, CompanionDto, Hit, RepDto};
@@ -251,6 +252,167 @@ pub struct PreviewService {
     limits: Limits,
 }
 
+/// View sizes of the `raster` viewer (contract v5 §19.25.3): rendered on demand as PNG.
+pub use asset_render::VIEW_SIZES;
+
+/// One pack release's hashed manifest files by `RelPath::key()`, with the `unity-guid:` memo
+/// (contract v5 §19.25.4). Read once per (catalog, pack, release) and kept for the process: a
+/// committed release never changes.
+pub(crate) struct ManifestFiles {
+    by_key: HashMap<String, FileEntry>,
+    guids: std::sync::Arc<GuidMemo>,
+}
+
+/// Releases kept in [`manifest_files`]' memo (the oldest are dropped all at once beyond it).
+const MAX_MANIFESTS: usize = 16;
+
+type ManifestKey = (PathBuf, String, String);
+
+static MANIFESTS: Mutex<Option<HashMap<ManifestKey, std::sync::Arc<ManifestFiles>>>> =
+    Mutex::new(None);
+
+/// The current manifest of `pack` (release `release`) as [`ManifestFiles`]; `None` when it cannot
+/// be read (the dependencies then resolve to nothing).
+pub(crate) fn manifest_files(
+    catalog: &std::path::Path,
+    pack: &str,
+    release: &str,
+) -> Option<std::sync::Arc<ManifestFiles>> {
+    let key: ManifestKey = (catalog.to_path_buf(), pack.to_owned(), release.to_owned());
+    if let Ok(g) = MANIFESTS.lock() {
+        if let Some(m) = g.as_ref().and_then(|m| m.get(&key)) {
+            return Some(m.clone());
+        }
+    }
+    let version: asset_core::types::ReleaseVersion = release.parse().ok()?;
+    let slug: PackId = pack.parse().ok()?;
+    let dir = asset_core::index::build::packs_dir(catalog).join(slug.as_str());
+    let manifest = asset_core::manifest::Manifest::read(&asset_core::ledger::write::manifest_path(
+        &dir, &version,
+    ))
+    .map_err(|e| tracing::debug!("manifest of {pack} {release}: {e}"))
+    .ok()?;
+    let by_key: HashMap<String, FileEntry> = manifest
+        .entries
+        .iter()
+        .filter_map(|e| {
+            e.blake3.map(|h| {
+                (
+                    e.path.key(),
+                    FileEntry {
+                        rel: e.path.clone(),
+                        size: e.size,
+                        hash: h,
+                    },
+                )
+            })
+        })
+        .collect();
+    let files = std::sync::Arc::new(ManifestFiles {
+        by_key,
+        guids: std::sync::Arc::default(),
+    });
+    if let Ok(mut g) = MANIFESTS.lock() {
+        let m = g.get_or_insert_with(HashMap::new);
+        if m.len() >= MAX_MANIFESTS {
+            m.clear();
+        }
+        m.insert(key, files.clone());
+    }
+    Some(files)
+}
+
+/// The dependency URIs of a source blob from its current analysis row (`facts.deps[].uri`,
+/// contract v5 §19.25.3); `None` when there is no current row.
+fn analysis_deps(cache_db: &std::path::Path, blob: &str, ext: &str) -> Option<Vec<String>> {
+    let (analyzer, version) = asset_analyze::analyzer_for(ext)?;
+    let rows =
+        cache::analysis_get_many(cache_db, &[(blob.to_owned(), analyzer.to_owned())]).ok()?;
+    let (v, json) = rows.into_iter().next().flatten()?;
+    if v != i64::from(version) {
+        return None;
+    }
+    let env = asset_core::facts::parse_envelope(&json)?;
+    Some(
+        env.facts
+            .get("deps")
+            .and_then(serde_json::Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|d| d.get("uri").and_then(serde_json::Value::as_str))
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    )
+}
+
+/// `target` relative to the folder of `base` (both URIs as written, `\\` read as `/`), `.` and
+/// `..` folded where they can be: how a TSX's image is named from the TMX that uses the TSX
+/// (as `asset_analyze` joins it). Resolution and its checks happen later, on the result.
+fn join_uri(base: &str, target: &str) -> String {
+    let base = base.replace('\\', "/");
+    let target = target.trim().replace('\\', "/");
+    let dir = base.rsplit_once('/').map_or("", |(d, _)| d);
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in dir.split('/').chain(target.split('/')) {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if parts.last().is_some_and(|p| *p != "..") {
+                    parts.pop();
+                } else {
+                    parts.push("..");
+                }
+            }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+/// One dependency of a display-format source (contract v5 §19.25.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DepFile {
+    /// The URI as the analyzer or renderer asks for it.
+    pub uri: String,
+    /// The manifest file it resolves to (pack-relative), if any.
+    pub rel: Option<String>,
+    pub size: u64,
+    /// `b3:` of that file (empty when unresolved).
+    pub hash: String,
+}
+
+/// What the detail panel needs of a display-format asset (contract v5 §19.25.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormatView {
+    /// Lowercase extension of the shown representation (`svg`, `stl`, `tsx`, ...).
+    pub ext: String,
+    /// Pack-relative path of that representation.
+    pub path: String,
+    /// The render key (§19.25.3).
+    pub key: String,
+    /// Shown by the `raster` viewer through the view sizes.
+    pub raster: bool,
+    /// Dependencies in request order (empty for formats without them).
+    pub deps: Vec<DepFile>,
+}
+
+impl FormatView {
+    /// `RasterViewDto.version` (contract v5 §19.25.5): 12 hex digits of BLAKE3 over the render key
+    /// and the renderer version, so it changes whenever the pixels may.
+    pub fn version(&self) -> String {
+        let h = blake3::hash(format!("{}\nr{RENDERER_VERSION}", self.key).as_bytes());
+        h.to_hex()[..12].to_owned()
+    }
+}
+
+/// Dependencies of a prepared format source and how its key was made.
+struct DepPlan {
+    files: std::sync::Arc<ManifestFiles>,
+    deps: Vec<DepFile>,
+}
+
 /// What an asset's thumbnail is made of: chosen once per call, from the index only.
 struct Prepared {
     id: String,
@@ -269,6 +431,11 @@ struct Prepared {
     pack_id: Option<PackId>,
     main: Option<FileEntry>,
     companions: Vec<FileEntry>,
+    /// The whole manifest and resolved dependencies of a 3DS, TMX, TSX or MAT source
+    /// (contract v5 §19.25.4); the renderer fetches through it.
+    deps: Option<DepPlan>,
+    /// Shown by the `raster` viewer (view sizes are served for it, §19.25.3).
+    raster: bool,
 }
 
 /// How a thumbnail was obtained (counts of `thumbs`).
@@ -374,6 +541,28 @@ fn entry_of(f: &FileRecord) -> Option<FileEntry> {
 }
 
 fn prepare(reader: &CatalogReader, asset: &str) -> Result<Prepared, CatalogError> {
+    prepare_mode(reader, asset, true, &render_limits())?
+        .ok_or_else(|| CatalogError::Unavailable("no thumbnail".into()))
+}
+
+/// The limits thumbnails render under: 32 Mpx, not the analyzer's 64 (a decode of 64 Mpx peaks
+/// near 1 GB per thread, FE-4 M4).
+fn render_limits() -> Limits {
+    Limits {
+        max_pixels: 32 * 1024 * 1024,
+        ..Limits::default()
+    }
+}
+
+/// [`prepare`]; with `may_read == false` nothing in the pack folder is read, and `Ok(None)` says
+/// that the render key cannot be known without reading (a dependency source without a current
+/// analysis row, or `unity-guid:` references not resolved yet in this process).
+fn prepare_mode(
+    reader: &CatalogReader,
+    asset: &str,
+    may_read: bool,
+    limits: &Limits,
+) -> Result<Option<Prepared>, CatalogError> {
     let rec = reader.asset_rows(asset)?;
     let detail = detail_of(&rec);
     let src = source::choose(&detail);
@@ -382,9 +571,27 @@ fn prepare(reader: &CatalogReader, asset: &str) -> Result<Prepared, CatalogError
         .iter()
         .map(|c| (c.rel.as_str(), c.hash.as_str()))
         .collect();
-    let key = source::render_key_with(&detail, &src, &|p| hashes.get(p).map(|h| (*h).to_owned()));
+    let mut key =
+        source::render_key_with(&detail, &src, &|p| hashes.get(p).map(|h| (*h).to_owned()));
     let rep_at = |path: &str| rec.reps.iter().find(|r| r.rel == path);
     let (main, companions, shown) = match &src {
+        source::PreviewSource::Model { format, path }
+            if matches!(format.as_str(), "stl" | "3ds") =>
+        {
+            (
+                rep_at(path).and_then(entry_of),
+                Vec::new(),
+                Some(format.clone()),
+            )
+        }
+        source::PreviewSource::Format { path, .. } => {
+            let rep = rep_at(path);
+            (
+                rep.and_then(entry_of),
+                Vec::new(),
+                rep.map(|r| r.format.clone()),
+            )
+        }
         source::PreviewSource::Model { format, path } => (
             rep_at(path).and_then(entry_of),
             rec.companions
@@ -419,10 +626,104 @@ fn prepare(reader: &CatalogReader, asset: &str) -> Result<Prepared, CatalogError
         }
         source::PreviewSource::Placeholder { .. } => (None, Vec::new(), None),
     };
+    // Dependencies (contract v5 §19.25.3, §19.25.4): the key covers the blobs of the files the
+    // renderer will fetch, from the analysis row or (without one) the source bytes.
+    let mut deps = None;
+    if let (Some(ext), Some(m)) = (source::dep_ext(&src), main.as_ref()) {
+        let pack: Option<PackId> = rec.pack.parse().ok();
+        let files = manifest_files(reader.catalog_dir(), &rec.pack, &rec.release);
+        if let (Some(files), Some(pack)) = (files, pack) {
+            let blob = m.hash.to_string();
+            let row = analysis_deps(&reader.config().cache, &blob, ext);
+            let has_row = row.is_some();
+            let uris = match row {
+                Some(u) => u,
+                None if !may_read => return Ok(None),
+                None => {
+                    let roots = reader.roots();
+                    let view = PackView::new(&roots, &pack, std::iter::once(m.clone()));
+                    match view.read(m, limits.max_file_bytes) {
+                        // Parsers recurse and the bytes are untrusted: a 16 MiB stack, and a
+                        // panic is no dependencies (the render then fails on its own).
+                        Ok(bytes) => on_big_stack(|| asset_analyze::deps(ext, &bytes, limits))
+                            .unwrap_or_default(),
+                        Err(_) => Vec::new(),
+                    }
+                }
+            };
+            let roots = reader.roots();
+            let view = PackView::shared(&roots, &pack, &files.by_key, files.guids.clone());
+            // Without a row, a TMX's bytes name its external tilesets only; their images are
+            // read from the TSX files here, as the analyzer and the renderer do, so the key is
+            // the same before and after `analyze` (§19.25.3).
+            let mut uris = uris;
+            if may_read && ext == "tmx" && !has_row {
+                let first = uris.clone();
+                let none = std::cell::Cell::new(false);
+                for u in first
+                    .iter()
+                    .filter(|u| u.to_ascii_lowercase().ends_with(".tsx"))
+                {
+                    let Ok(e) = view.resolve_dep(&m.rel, u, UriMode::AsIs, &none) else {
+                        continue;
+                    };
+                    let Ok(tsx) = view.read(&e, limits.max_file_bytes) else {
+                        continue;
+                    };
+                    let nested = on_big_stack(|| asset_analyze::deps("tsx", &tsx, limits))
+                        .unwrap_or_default();
+                    for img in nested {
+                        let joined = join_uri(u, &img);
+                        if !uris.contains(&joined) {
+                            uris.push(joined);
+                        }
+                    }
+                }
+            }
+            if !may_read
+                && uris
+                    .iter()
+                    .any(|u| u.starts_with(UNITY_GUID) && !view.guid_ready(&m.rel))
+            {
+                return Ok(None);
+            }
+            let transient = std::cell::Cell::new(false);
+            let mut out = Vec::with_capacity(uris.len());
+            for u in uris.iter().take(crate::analysis::MAX_FETCH_CALLS as usize) {
+                out.push(
+                    match view.resolve_dep(&m.rel, u, UriMode::AsIs, &transient) {
+                        Ok(e) => DepFile {
+                            uri: u.clone(),
+                            rel: Some(e.rel.as_str().to_owned()),
+                            size: e.size,
+                            hash: e.hash.to_string(),
+                        },
+                        Err(_) => DepFile {
+                            uri: u.clone(),
+                            rel: None,
+                            size: 0,
+                            hash: String::new(),
+                        },
+                    },
+                );
+            }
+            // Each dependency file once, however many URIs name it.
+            let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+            let blobs: Vec<String> = out
+                .iter()
+                .filter(|d| d.rel.as_deref().is_some_and(|r| seen.insert(r)))
+                .map(|d| d.hash.clone())
+                .collect();
+            key = source::dep_key(ext, &blob, &blobs);
+            drop(view);
+            deps = Some(DepPlan { files, deps: out });
+        }
+    }
     let mut formats: Vec<String> = detail.reps.iter().map(|r| r.format.clone()).collect();
-    formats.sort();
+    asset_core::formats::sort_formats(&mut formats);
     formats.dedup();
-    Ok(Prepared {
+    let raster = source::is_raster(&src);
+    Ok(Some(Prepared {
         tombstoned: detail.status == "tombstoned",
         id: rec.id,
         handle: rec.handle,
@@ -437,7 +738,35 @@ fn prepare(reader: &CatalogReader, asset: &str) -> Result<Prepared, CatalogError
         pack_id: rec.pack.parse().ok(),
         main,
         companions,
-    })
+        deps,
+        raster,
+    }))
+}
+
+/// The display-format part of an asset's detail view (contract v5 §19.25.5): the shown
+/// representation, its render key and resolved dependencies. `None` for assets without a
+/// §19.25.1 representation. May read the source (no analysis row) and `.meta` files.
+pub fn format_view(
+    reader: &CatalogReader,
+    asset: &str,
+) -> Result<Option<FormatView>, CatalogError> {
+    let p = prepare(reader, asset)?;
+    let (ext, path) = match &p.source {
+        source::PreviewSource::Model { format, path }
+            if matches!(format.as_str(), "stl" | "3ds") =>
+        {
+            (format.clone(), path.clone())
+        }
+        source::PreviewSource::Format { ext, path } => (ext.clone(), path.clone()),
+        _ => return Ok(None),
+    };
+    Ok(Some(FormatView {
+        ext,
+        path,
+        key: p.key.clone(),
+        raster: p.raster,
+        deps: p.deps.map(|d| d.deps).unwrap_or_default(),
+    }))
 }
 
 /// The first `page ... file="x.png"` of a BMFont text descriptor.
@@ -483,12 +812,31 @@ fn render_source(
                 source: Some(main.rel.as_str().to_owned()),
                 ..Default::default()
             };
-            if format == "obj" {
-                model::render_obj(&bytes, &fetch, &opts)
-            } else {
-                model::render_gltf(&bytes, &fetch, &opts)
+            match format.as_str() {
+                "obj" => model::render_obj(&bytes, &fetch, &opts),
+                // Contract v5 §19.25.3.
+                "stl" => asset_render::mesh::render_stl(&bytes, &opts),
+                "3ds" => asset_render::mesh::render_3ds(&bytes, &fetch, &opts),
+                _ => model::render_gltf(&bytes, &fetch, &opts),
             }
         }
+        // Contract v5 §19.25.3: one renderer per display format; dependencies only through
+        // `fetch` (the catalog fetcher over the current manifest, §19.25.4).
+        S::Format { ext, .. } => match ext.as_str() {
+            "svg" => asset_render::vector::render_svg(
+                &bytes,
+                size,
+                &asset_render::vector::SvgFonts::system(),
+            ),
+            "swf" => asset_render::swf::render_swf(&bytes, size),
+            "dxf" => asset_render::drawing::render_dxf(&bytes, size),
+            "tmx" => asset_render::tilemap::render_tmx(&bytes, &fetch, size),
+            "tsx" => asset_render::tilemap::render_tsx(&bytes, &fetch, size),
+            "mat" => asset_render::material::render_unity_mat(&bytes, &fetch, size),
+            other => Err(asset_render::RenderError::Unsupported(format!(
+                "no renderer for {other}"
+            ))),
+        },
         S::Image { .. } => image2d::thumb_image(&bytes, &ext, size, limits.max_pixels),
         S::Audio { .. } => {
             return (
@@ -605,23 +953,27 @@ impl PreviewService {
         Ok(PreviewService {
             cache: cfg.cache.clone(),
             dir: cache::thumbs_dir(&cfg.index),
-            // 32 Mpx, not the analyzer's 64: a decode of 64 Mpx peaks near 1 GB per thread
-            // (FE-4 M4).
-            limits: Limits {
-                max_pixels: 32 * 1024 * 1024,
-                ..Limits::default()
-            },
+            limits: render_limits(),
         })
     }
 
+    /// The cache file of a thumbnail (WebP), or of a view size (PNG, `-s1024.png`, §19.25.3).
     fn file_of(&self, key: &str, size: u32) -> PathBuf {
-        cache::thumb_path(
-            &self.dir,
-            key,
-            RENDERER_VERSION,
-            size,
-            encode::THUMB_FORMAT.ext(),
-        )
+        let ext = if VIEW_SIZES.contains(&size) {
+            "png"
+        } else {
+            encode::THUMB_FORMAT.ext()
+        };
+        cache::thumb_path(&self.dir, key, RENDERER_VERSION, size, ext)
+    }
+
+    /// Thumbnails are WebP; view sizes PNG (§19.25.3).
+    fn encode_for(size: u32, r: &Raster) -> (Vec<u8>, &'static str) {
+        if VIEW_SIZES.contains(&size) {
+            (encode::encode_png(r), "image/png")
+        } else {
+            (encode::encode_thumb(r), encode::THUMB_FORMAT.mime())
+        }
     }
 
     /// Write the file and its `thumbs` row. The cache is expendable: a failure is logged only.
@@ -648,9 +1000,14 @@ impl PreviewService {
         placeholder: bool,
         problem: Option<String>,
     ) -> Thumb {
+        let mime = if bytes.starts_with(b"\x89PNG") {
+            "image/png"
+        } else {
+            encode::THUMB_FORMAT.mime()
+        };
         Thumb {
             bytes,
-            mime: encode::THUMB_FORMAT.mime(),
+            mime,
             key: p.key.clone(),
             placeholder,
             problem,
@@ -660,7 +1017,7 @@ impl PreviewService {
     /// An `ERR` placeholder (not stored in the thumbnail cache).
     fn err_thumb(&self, p: &Prepared, size: u32, problem: String) -> Thumb {
         let r = placeholder::placeholder(&p.media, "ERR", size);
-        self.make_thumb(p, encode::encode_thumb(&r), true, Some(problem))
+        self.make_thumb(p, Self::encode_for(size, &r).0, true, Some(problem))
     }
 
     /// The thumbnail of `p` at `size`: the cache file, a placeholder, a remembered failure, or
@@ -675,7 +1032,12 @@ impl PreviewService {
         size: u32,
         how: Serve,
     ) -> Result<Option<(Thumb, Served)>, CatalogError> {
-        let size = snap_size(size);
+        // View sizes (1024, 2048) pass as they are (§19.25.3); thumbnails snap up.
+        let size = if VIEW_SIZES.contains(&size) {
+            size
+        } else {
+            snap_size(size)
+        };
         let ph_badge = match &p.source {
             source::PreviewSource::Placeholder { badge, .. } => Some(badge.clone()),
             _ => None,
@@ -722,7 +1084,7 @@ impl PreviewService {
         }
         if let Some(badge) = &ph_badge {
             let r = placeholder::placeholder(&p.media, badge, size);
-            let bytes = encode::encode_thumb(&r);
+            let bytes = Self::encode_for(size, &r).0;
             self.store(&p.key, size, &bytes);
             return Ok(Some((
                 self.make_thumb(p, bytes, true, ph_problem),
@@ -758,7 +1120,12 @@ impl PreviewService {
             )));
         };
         let started = Instant::now();
-        let view = PackView::new(roots, pack, p.companions.iter().cloned());
+        // A dependency source fetches from the whole current manifest (§19.25.4); every other
+        // source only from its own companions.
+        let view = match &p.deps {
+            Some(d) => PackView::shared(roots, pack, &d.files.by_key, d.files.guids.clone()),
+            None => PackView::new(roots, pack, p.companions.iter().cloned()),
+        };
         let outcome = on_big_stack(|| render_source(&view, p, main, size, &self.limits));
         let (result, transient) = match outcome {
             Ok((r, t)) => (r, t),
@@ -766,7 +1133,7 @@ impl PreviewService {
         };
         let fail = match result {
             Ok(raster) => {
-                let bytes = encode::encode_thumb(&raster);
+                let bytes = Self::encode_for(size, &raster).0;
                 if transient {
                     // A companion (texture, buffer, font page) could not be read just now:
                     // this picture lacks it. Show it, but do not keep it under the full key,
@@ -817,11 +1184,64 @@ impl PreviewService {
         asset: &str,
         size: u32,
     ) -> Result<Option<Thumb>, CatalogError> {
-        let p = prepare(reader, asset)?;
+        let Some(p) = prepare_mode(reader, asset, false, &self.limits)? else {
+            return Ok(None);
+        };
+        let _db = cache::Session::open(&self.cache);
+        // Thumbnails snap to 64-512; view sizes go through `cached_view` only.
+        Ok(self
+            .serve(None, &p, snap_size(size), Serve::CACHE_ONLY)?
+            .map(|(t, _)| t))
+    }
+
+    /// A view size (1024 or 2048, PNG) of a `raster`-viewer asset from the cache only (contract
+    /// v5 §19.25.3); never reads asset files. `NotFound` for any other asset or size.
+    pub fn cached_view(
+        &self,
+        reader: &CatalogReader,
+        asset: &str,
+        size: u32,
+    ) -> Result<Option<Thumb>, CatalogError> {
+        if !VIEW_SIZES.contains(&size) {
+            return Err(CatalogError::NotFound(format!("no view size {size}")));
+        }
+        let Some(p) = prepare_mode(reader, asset, false, &self.limits)? else {
+            // The key needs a read; only a raster asset may go on to render.
+            return Ok(None);
+        };
+        if !p.raster {
+            return Err(CatalogError::NotFound(
+                "only raster-viewer assets have view sizes".into(),
+            ));
+        }
         let _db = cache::Session::open(&self.cache);
         Ok(self
             .serve(None, &p, size, Serve::CACHE_ONLY)?
             .map(|(t, _)| t))
+    }
+
+    /// A view size of a `raster`-viewer asset, cached or rendered now (contract v5 §19.25.3:
+    /// on demand only, never by `thumbs` jobs). `NotFound` for any other asset or size.
+    pub fn view(
+        &self,
+        reader: &CatalogReader,
+        asset: &str,
+        size: u32,
+    ) -> Result<Thumb, CatalogError> {
+        if !VIEW_SIZES.contains(&size) {
+            return Err(CatalogError::NotFound(format!("no view size {size}")));
+        }
+        let p = prepare(reader, asset)?;
+        if !p.raster {
+            return Err(CatalogError::NotFound(
+                "only raster-viewer assets have view sizes".into(),
+            ));
+        }
+        let roots = reader.roots();
+        let _db = cache::Session::open(&self.cache);
+        self.serve(Some(&roots), &p, size, Serve::RENDER)?
+            .map(|(t, _)| t)
+            .ok_or_else(|| CatalogError::Unavailable("no view".into()))
     }
 
     /// Cached, or rendered now and cached. A failed render is remembered in `thumb_failures` and
@@ -835,7 +1255,8 @@ impl PreviewService {
         let p = prepare(reader, asset)?;
         let roots = reader.roots();
         let _db = cache::Session::open(&self.cache);
-        self.serve(Some(&roots), &p, size, Serve::RENDER)?
+        // Thumbnails snap to 64-512; view sizes go through `view` only.
+        self.serve(Some(&roots), &p, snap_size(size), Serve::RENDER)?
             .map(|(t, _)| t)
             .ok_or_else(|| CatalogError::Unavailable("no thumbnail".into()))
     }

@@ -49,12 +49,133 @@ pub struct Config {
     pub log_dir: PathBuf,
     /// `ASSETARIUM_LOG`: a `tracing` filter directive such as `debug`.
     pub log_filter: Option<String>,
+    /// `config.toml` `[search] hidden_formats`, normalized (contract v5 §19.25.6); read with
+    /// [`Config::hidden_formats`].
+    hidden_formats: Vec<String>,
 }
 
 #[derive(Deserialize)]
 struct ConfigFile {
     #[serde(default)]
     catalog: Option<String>,
+}
+
+/// Formats hidden when `config.toml` does not say (contract v5 §19.25.6).
+pub const DEFAULT_HIDDEN_FORMATS: [&str; 2] = ["url", "xml"];
+
+/// At most this many hidden formats are kept (§19.25.6).
+pub const MAX_HIDDEN_FORMATS: usize = 64;
+
+/// A valid hidden-format entry: `^[a-z0-9][a-z0-9_-]{0,15}$` after lowercasing.
+fn valid_format_id(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty()
+        && b.len() <= 16
+        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
+        && b[1..]
+            .iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-')
+}
+
+/// Normalize hidden-format entries (contract v5 §19.25.6): trimmed and lowercased; invalid
+/// entries and duplicates dropped (the dropped ones are returned for a warning); at most
+/// [`MAX_HIDDEN_FORMATS`], in the §19.25.6 order.
+pub fn normalize_hidden_formats<S: AsRef<str>>(entries: &[S]) -> (Vec<String>, Vec<String>) {
+    let mut out: Vec<String> = Vec::new();
+    let mut dropped: Vec<String> = Vec::new();
+    for e in entries {
+        let v = e.as_ref().trim().to_lowercase();
+        if !valid_format_id(&v) {
+            dropped.push(e.as_ref().chars().take(32).collect());
+        } else if !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    asset_core::formats::sort_formats(&mut out);
+    if out.len() > MAX_HIDDEN_FORMATS {
+        dropped.extend(out.drain(MAX_HIDDEN_FORMATS..));
+    }
+    (out, dropped)
+}
+
+/// `[search] hidden_formats` of a `config.toml`: absent file or key gives the default; `[]` hides
+/// nothing; invalid entries are dropped with a warning. A file that cannot be read keeps the
+/// default (a warning): this setting never stops a command.
+pub fn read_hidden_formats(file: &Path) -> Vec<String> {
+    let default = || {
+        DEFAULT_HIDDEN_FORMATS
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect()
+    };
+    let doc: serde_json::Value = match asset_core::yamlio::load_toml::<serde_json::Value>(file) {
+        Ok(d) => d,
+        Err(asset_core::CoreError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            return default()
+        }
+        Err(e) => {
+            tracing::warn!("{}: {e}; hidden formats stay the default", file.display());
+            return default();
+        }
+    };
+    let Some(list) = doc.get("search").and_then(|s| s.get("hidden_formats")) else {
+        return default();
+    };
+    let Some(items) = list.as_array() else {
+        tracing::warn!(
+            "{}: [search] hidden_formats is not a list; hidden formats stay the default",
+            file.display()
+        );
+        return default();
+    };
+    let texts: Vec<String> = items
+        .iter()
+        .map(|x| x.as_str().map_or_else(String::new, str::to_owned))
+        .collect();
+    let (out, dropped) = normalize_hidden_formats(&texts);
+    if !dropped.is_empty() {
+        tracing::warn!(
+            "{}: [search] hidden_formats: dropped {} invalid entr(ies)",
+            file.display(),
+            dropped.len()
+        );
+    }
+    out
+}
+
+/// Write `[search] hidden_formats` to `<data_dir>/config.toml` (contract v5 §19.25.6), keeping
+/// `catalog` and every other key. Returns the normalized list that was written; invalid entries
+/// are dropped.
+pub fn write_hidden_formats<S: AsRef<str>>(
+    data_dir: &Path,
+    formats: &[S],
+) -> Result<Vec<String>, CatalogError> {
+    let (list, dropped) = normalize_hidden_formats(formats);
+    if !dropped.is_empty() {
+        tracing::warn!(
+            "hidden formats: dropped {} invalid entr(ies)",
+            dropped.len()
+        );
+    }
+    std::fs::create_dir_all(data_dir)?;
+    let file = data_dir.join(CONFIG_FILE);
+    asset_core::yamlio::update_toml(&file, |doc| {
+        let mut arr = toml_edit::Array::new();
+        for f in &list {
+            arr.push(f.as_str());
+        }
+        if !doc
+            .get("search")
+            .is_some_and(toml_edit::Item::is_table_like)
+        {
+            let mut t = toml_edit::Table::new();
+            t.set_implicit(false);
+            doc.insert("search", toml_edit::Item::Table(t));
+        }
+        doc["search"]["hidden_formats"] = toml_edit::value(arr);
+    })
+    .map_err(CatalogError::Core)?;
+    Ok(list)
 }
 
 fn non_empty(s: Option<String>) -> Option<String> {
@@ -97,6 +218,7 @@ impl Config {
             None => read_config_catalog(&data_dir.join(CONFIG_FILE))?,
         };
         let cache = asset_core::index::schema::cache_path_for(&index);
+        let hidden_formats = read_hidden_formats(&data_dir.join(CONFIG_FILE));
         Ok(Config {
             data_dir: data_dir.to_path_buf(),
             catalog,
@@ -105,7 +227,21 @@ impl Config {
             roots,
             log_dir: data_dir.join("logs"),
             log_filter: non_empty(env(ENV_LOG)),
+            hidden_formats,
         })
+    }
+
+    /// Formats hidden on this machine (`config.toml` `[search] hidden_formats`, contract v5
+    /// §19.25.6), normalized; the default `["url", "xml"]` when the key is absent.
+    pub fn hidden_formats(&self) -> &[String] {
+        &self.hidden_formats
+    }
+
+    /// The same configuration with another hidden-format list (normalized), for a process that
+    /// keeps a `Config` after [`write_hidden_formats`].
+    pub fn with_hidden_formats<S: AsRef<str>>(mut self, formats: &[S]) -> Config {
+        self.hidden_formats = normalize_hidden_formats(formats).0;
+        self
     }
 
     /// The catalog folder, or `Invalid` naming the three ways to set it.

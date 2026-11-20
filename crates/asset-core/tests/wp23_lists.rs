@@ -306,7 +306,8 @@ fn taxonomy_v1_is_built_in_without_a_catalog_file() {
     let l = list_taxonomy(&fx.conn, &t, None).unwrap();
     assert_eq!(l.version, "1");
     assert!(l.built_in);
-    assert_eq!(l.kinds.len(), 15);
+    // 15 of taxonomy v1 plus the 5 built-in Tier-0 kinds of contract v5 §19.25.1 (WP-72).
+    assert_eq!(l.kinds.len(), 20);
     assert_eq!(l.categories.len(), 35);
     let k = |n: &str| l.kinds.iter().find(|k| k.name == n).unwrap().clone();
     assert_eq!(k("model").count, 12, "dungeon 9 + props 2 + tiny-town 1");

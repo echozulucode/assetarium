@@ -255,6 +255,9 @@ pub(crate) struct Inner {
     refresher: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// Serializes catalog switches.
     open_lock: Mutex<()>,
+    /// Formats hidden on this machine (`config.toml` `[search] hidden_formats`, contract v5
+    /// §19.25.6), normalized; read at start, replaced by `set_hidden_formats`.
+    hidden_formats: RwLock<Vec<String>>,
 }
 
 fn os_platform() -> &'static str {
@@ -295,6 +298,9 @@ pub fn start_with(
         .unwrap_or_else(|| os_platform().to_owned());
     let workers = hooks.thumb_workers.unwrap_or_else(default_workers);
     let interval = hooks.refresh_interval.unwrap_or(REFRESH_INTERVAL);
+    let hidden_formats = asset_catalog::config::read_hidden_formats(
+        &data_dir.join(asset_catalog::config::CONFIG_FILE),
+    );
 
     let core = Arc::new_cyclic(|me: &Weak<AppCore>| {
         let w = me.clone();
@@ -331,6 +337,7 @@ pub fn start_with(
                 stop: AtomicBool::new(false),
                 refresher: Mutex::new(None),
                 open_lock: Mutex::new(()),
+                hidden_formats: RwLock::new(hidden_formats),
             },
         }
     });
@@ -693,6 +700,13 @@ fn render_thumb(core: &AppCore, asset: &str, size: u32) -> Result<Thumb, String>
         .inner
         .session()
         .ok_or_else(|| "no_catalog: no catalog is open".to_owned())?;
+    // View sizes (contract v5 §19.25.3) render through `view`, which refuses non-raster assets.
+    if crate::protocol::VIEW_SIZES.contains(&size) {
+        return guarded("view rendering", || {
+            s.thumbs.view(&s.reader, asset, size).map_err(cat_err)
+        })
+        .map_err(|e| e.to_string());
+    }
     let t = guarded("thumbnail rendering", || {
         s.thumbs.render(&s.reader, asset, size).map_err(cat_err)
     })
@@ -714,7 +728,7 @@ pub fn get_app_state(core: &AppCore) -> Result<AppState, AppError> {
         setup_problem: inner.setup_problem.read().clone(),
         settings: inner.settings.read().clone(),
         jobs: inner.jobs.status(),
-        hidden_formats: Vec::new(),
+        hidden_formats: inner.hidden_formats.read().clone(),
     })
 }
 
@@ -812,6 +826,20 @@ pub fn update_settings(core: &AppCore, patch: &serde_json::Value) -> Result<Sett
     Ok(next)
 }
 
+/// The hidden formats a query applies (contract v5 §19.25.6): this machine's minus the formats
+/// the query names.
+fn effective_hidden(core: &AppCore, spec: &FilterSpec) -> Vec<String> {
+    asset_catalog::reader::effective_hidden(&core.inner.hidden_formats.read(), &spec.formats)
+}
+
+/// [`filters`] with the hidden-format exclusion (`search`, `facet_counts`; §19.25.6).
+fn filters_hiding(core: &AppCore, spec: &FilterSpec) -> Result<(Filters, Vec<String>), AppError> {
+    let hidden = effective_hidden(core, spec);
+    let mut f = filters(spec)?;
+    f.exclude_formats = hidden.clone();
+    Ok((f, hidden))
+}
+
 fn filters(spec: &FilterSpec) -> Result<Filters, AppError> {
     let status = match spec.status.as_deref() {
         None | Some("active") => StatusFilter::Active,
@@ -854,7 +882,7 @@ pub fn search(core: &AppCore, q: &SearchQuery) -> Result<Vec<u8>, AppError> {
     let s = core.inner.need_session()?;
     let snap = s.reader.snapshot();
     let ranked = snap
-        .ranked_rows(&q.query, &filters(&q.filters)?)
+        .ranked_rows(&q.query, &filters_hiding(core, &q.filters)?.0)
         .map_err(|e| cat_err(map_core(e)))?;
     // Cards follow: have the rigged/animated sets of this snapshot ready.
     if s.flags
@@ -881,8 +909,9 @@ pub fn search(core: &AppCore, q: &SearchQuery) -> Result<Vec<u8>, AppError> {
 pub fn facet_counts(core: &AppCore, q: &SearchQuery) -> Result<FacetCountsDto, AppError> {
     let s = core.inner.need_session()?;
     let snap = s.reader.snapshot();
+    let (f, hidden) = filters_hiding(core, &q.filters)?;
     let fc = snap
-        .facet_counts(&q.query, &filters(&q.filters)?, MAX_FACET_VALUES)
+        .facet_counts(&q.query, &f, MAX_FACET_VALUES)
         .map_err(|e| cat_err(map_core(e)))?;
     let other: HashMap<&str, usize> = fc.other.iter().map(|(n, c)| (n.as_str(), *c)).collect();
     let groups = fc
@@ -905,8 +934,8 @@ pub fn facet_counts(core: &AppCore, q: &SearchQuery) -> Result<FacetCountsDto, A
         generation: snap.generation(),
         total: fc.total as u64,
         groups,
-        hidden_excluded: 0,
-        hidden_formats: Vec::new(),
+        hidden_excluded: fc.hidden_excluded as u64,
+        hidden_formats: hidden,
     })
 }
 
@@ -1148,9 +1177,10 @@ fn none_view(problem: impl Into<String>) -> ViewerSource {
     }
 }
 
+/// The detail panel's format chips: by lowercase form, then bytes (contract v5 §19.25.6).
 fn sorted_formats(detail: &AssetDetail) -> Vec<String> {
     let mut f: Vec<String> = detail.reps.iter().map(|r| r.format.clone()).collect();
-    f.sort();
+    asset_core::formats::sort_formats(&mut f);
     f.dedup();
     f
 }
@@ -1166,6 +1196,16 @@ fn viewer_source(
     }
     if !available {
         return none_view("pack root unavailable on this machine");
+    }
+    // Display formats (contract v5 §19.25.5) before the media rules, as the thumbnail chooses.
+    let display = detail.reps.iter().any(|r| {
+        asset_core::formats::ext_of(&r.path)
+            .is_some_and(|e| asset_core::formats::display_format(&e).is_some())
+    });
+    if display {
+        if let Some(v) = format_viewer(s, detail, analysis) {
+            return v;
+        }
     }
     let Some((kind, order)) = viewer_order(&detail.media) else {
         return none_view(format!("no viewer for {} assets", detail.media));
@@ -1235,6 +1275,113 @@ fn viewer_source(
         v.problem = Some("the representation file is not in the current release".into());
     }
     v
+}
+
+/// The viewer of a §19.25.1 display format (contract v5 §19.25.5): `model` for STL and 3DS (3DS
+/// textures from the resolved dependencies), `sheet` for a TSX (its resolved tileset image and
+/// grid), `raster` with `view` for SVG, SWF, TMX, DXF and MAT. `None`: the asset has no display
+/// representation after all (the media rules apply).
+fn format_viewer(
+    s: &Session,
+    detail: &AssetDetail,
+    analysis: Option<&AssetAnalysis>,
+) -> Option<ViewerSource> {
+    let fv = match guarded("format view", || {
+        asset_catalog::preview::format_view(&s.reader, &detail.id).map_err(cat_err)
+    }) {
+        Ok(Some(fv)) => fv,
+        Ok(None) => return None,
+        Err(e) => return Some(none_view(e.message)),
+    };
+    let pack = detail.pack.as_str();
+    let rep = analysis.and_then(|a| a.reps.iter().find(|r| r.path == fv.path));
+    let size = detail
+        .reps
+        .iter()
+        .find(|r| r.path == fv.path)
+        .and_then(|r| r.size)
+        .unwrap_or(0);
+    let packfile = |rel: &str, size: u64| PackFile {
+        rel: rel.to_owned(),
+        pack_path: crate::protocol::pack_path(pack, rel),
+        size,
+    };
+    let mut v = none_view("");
+    v.problem = None;
+    match fv.ext.as_str() {
+        "stl" | "3ds" => {
+            v.kind = "model".into();
+            v.format = Some(fv.ext.clone());
+            v.main = Some(packfile(&fv.path, size));
+            // 3DS textures: only resolved dependencies, each once (§19.25.4); the viewer maps a
+            // requested texture to these `packPath`s and nothing else.
+            for d in &fv.deps {
+                if let Some(rel) = &d.rel {
+                    if !v.files.iter().any(|f| &f.rel == rel) {
+                        v.files.push(packfile(rel, d.size));
+                    }
+                }
+            }
+        }
+        "tsx" => {
+            let Some(img) = fv
+                .deps
+                .iter()
+                .find_map(|d| d.rel.as_ref().map(|rel| packfile(rel, d.size)))
+            else {
+                return Some(none_view(
+                    "the tileset image is not in the current release; showing the thumbnail",
+                ));
+            };
+            v.kind = "sheet".into();
+            v.main = Some(img);
+            if let Some(r) = rep {
+                v.width = as_u32(fact(r, "width"));
+                v.height = as_u32(fact(r, "height"));
+                v.grid = tsx_grid(r);
+            }
+        }
+        _ => {
+            v.kind = "raster".into();
+            // Intrinsic px: SVG size, SWF stage, TMX map px; none for DXF (and MAT).
+            let (width, height) = match (fv.ext.as_str(), rep) {
+                ("svg" | "swf" | "tmx", Some(r)) => {
+                    (as_u32(fact(r, "width")), as_u32(fact(r, "height")))
+                }
+                _ => (None, None),
+            };
+            v.view = Some(RasterViewDto {
+                sizes: asset_catalog::preview::VIEW_SIZES.to_vec(),
+                version: fv.version(),
+                width,
+                height,
+            });
+        }
+    }
+    Some(v)
+}
+
+/// The sheet grid of a TSX (`tiled` facts, contract v5 §19.25.2): tile size, columns, rows from
+/// the tile count, margin and spacing as written.
+fn tsx_grid(r: &asset_catalog::analysis::RepAnalysis) -> Option<SheetGridDto> {
+    let n = |k: &str| as_u32(facts_obj(r, k));
+    let (tile_w, tile_h) = (n("tileWidth")?, n("tileHeight")?);
+    let cols = n("columns").filter(|c| *c > 0)?;
+    let count = n("tileCount").unwrap_or(0);
+    if tile_w == 0 || tile_h == 0 {
+        return None;
+    }
+    Some(SheetGridDto {
+        tile_w,
+        tile_h,
+        cols,
+        rows: count.div_ceil(cols).max(1),
+        margin: n("margin").unwrap_or(0),
+        spacing: n("spacing").unwrap_or(0),
+        confidence: 1.0,
+        method: "tiled".into(),
+        frames: Vec::new(),
+    })
 }
 
 pub fn get_asset_view(core: &AppCore, id: &str) -> Result<AssetView, AppError> {
@@ -1463,7 +1610,13 @@ pub fn compatible_clips(core: &AppCore, id: &str) -> Result<Vec<ClipSource>, App
 
 pub fn list_taxonomy(core: &AppCore) -> Result<asset_catalog::dto::TaxonomyResponse, AppError> {
     let s = core.inner.need_session()?;
-    s.reader.taxonomy(None).map_err(cat_err)
+    let mut t = s.reader.taxonomy(None).map_err(cat_err)?;
+    // The marks follow this app's hidden list (it may have changed since the reader opened).
+    let hidden = core.inner.hidden_formats.read();
+    for f in &mut t.formats {
+        f.hidden = hidden.contains(&f.name.to_lowercase());
+    }
+    Ok(t)
 }
 
 pub fn list_kits(
@@ -1871,12 +2024,25 @@ pub fn set_pack_license(
 /// `set_hidden_formats {formats}` (contract v5 §19.25.6): writes `[search] hidden_formats` to the
 /// machine-local `config.toml` and returns the normalized list. Write command for the bridge.
 ///
-/// Stub of the contract freeze (WP-71/72-F): answers `unavailable` until WP-72C.
-pub fn set_hidden_formats(_core: &AppCore, _formats: &[String]) -> Result<Vec<String>, AppError> {
-    Err(AppError::new(
-        "unavailable",
-        "set_hidden_formats is not implemented yet (WP-72C)",
-    ))
+/// Entries are trimmed and lowercased; invalid ones (not `^[a-z0-9][a-z0-9_-]{0,15}$`) and
+/// duplicates are dropped; at most 64. `[]` hides nothing. `catalog` and every other key of the
+/// file are kept. Searches and facet counts use the new list at once; the MCP server reads it at
+/// start-up.
+pub fn set_hidden_formats(core: &AppCore, formats: &[String]) -> Result<Vec<String>, AppError> {
+    if formats.len() > 4 * asset_catalog::config::MAX_HIDDEN_FORMATS {
+        return Err(AppError::new(
+            "invalid",
+            format!(
+                "at most {} hidden formats",
+                asset_catalog::config::MAX_HIDDEN_FORMATS
+            ),
+        ));
+    }
+    let inner = &core.inner;
+    let list =
+        asset_catalog::config::write_hidden_formats(&inner.data_dir, formats).map_err(cat_err)?;
+    *inner.hidden_formats.write() = list.clone();
+    Ok(list)
 }
 
 // ------------------------------------------------------------------------------- dispatch
