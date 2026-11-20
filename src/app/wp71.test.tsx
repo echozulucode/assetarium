@@ -12,8 +12,8 @@ import { mockDetect } from "../api/mocklib/license";
 import { mockRelation, mockRigOf, RIG_FULL, RIG_MEDIUM } from "../api/mocklib/rig";
 import type { AddPackRequest, AssetDetail, AssetView, ClipSource, LicenseDetection, PackFile, RelatedResponse, RigSummary, SetLicenseRequest } from "../api/types";
 import { AddPackDialog } from "../components/AddPackDialog";
-import { DetailPanel, RigBlock } from "../components/DetailPanel";
-import { DetectedNote, licenseFileProblem, licenseIdProblem, licensePrefill } from "../components/PackLicenseDialog";
+import { DetailPanel, factEntries, factText, RigBlock } from "../components/DetailPanel";
+import { DetectedNote, licenseFileProblem, licenseIdProblem, licensePrefill, resultWarnings } from "../components/PackLicenseDialog";
 import { PacksDialog } from "../components/PacksDialog";
 import { RelatedList } from "../components/RelatedList";
 import { UpdatePackDialog } from "../components/UpdatePackDialog";
@@ -409,7 +409,8 @@ describe("packs → edit license", () => {
     await until(() => !!$("[data-testid=license-result]"), "result");
     expect(setPackLicense.mock.calls[0][0]).toEqual({ pack: pack.pack, license: { id: pack.license, file: "License.txt" } });
     expect($("[data-testid=license-result]")!.textContent).toContain("License saved.");
-    expect($("[data-testid=license-uncommitted]")!.textContent).toContain(`packs/${pack.pack}/pack.yaml`);
+    // The backend's own warning says it (no second line from the UI).
+    expect($("[data-testid=license-warnings]")!.textContent!.trim()).toBe(`the catalog has an uncommitted change (packs/${pack.pack}/pack.yaml); commit it with git`);
     expect($("[data-testid=license-staged]")).toBeNull();
     click($("[data-testid=license-done]"));
     await until(() => !!$("[data-testid=packs-dialog]"), "back to packs");
@@ -430,7 +431,8 @@ describe("packs → edit license", () => {
     await until(() => !!$("[data-testid=license-result]"), "result");
     expect(setPackLicense).toHaveBeenCalledTimes(1);
     expect($("[data-testid=license-staged]")!.textContent).toContain("The staged update 2.0.0 of " + pack.pack + " was built with the old pack.yaml: stage again before applying.");
-    expect($("[data-testid=license-warnings]")!.textContent).toContain("stage it again");
+    // The backend's staged-update warning is the alert above; the uncommitted one stays.
+    expect($("[data-testid=license-warnings]")!.textContent!.trim()).toBe(`the catalog has an uncommitted change (packs/${pack.pack}/pack.yaml); commit it with git`);
     click($("[data-testid=license-stage-again]"));
     expect(useDialogs.getState().update).toEqual({ pack: pack.pack, dir: "" });
   }, 15000);
@@ -531,5 +533,24 @@ describe("mock rig and license data", () => {
     // A pack whose folder is missing has no detection.
     const gone = (await mock.listPacks()).find((p) => p.rootStatus === "missing")!;
     expect((await mock.getPackLicense(gone.pack)).detection).toBeUndefined();
+  });
+});
+
+// ---- found against the real backend (bridge run) --------------------------------------------------
+
+describe("real backend shapes", () => {
+  it("shows the analyzer facts inside the cache envelope {facts, index}", () => {
+    const real = { facts: { bounds: [[-0.3, 0, -0.2], [0.3, 1.6, 0.2]], clips: [], joints: ["root", "hips"], triangles: 12, vertexColours: false, warnings: [] }, index: { rig: "rig:27deef3a56a7da36", triangles: 12 } };
+    const e = factEntries(real);
+    expect(e.map(([k]) => k)).toEqual(["bounds", "joints", "triangles", "vertexColours"]);
+    expect(e.map(([k, v]) => factText(k, v))).toEqual(["0.6 × 1.6 × 0.4", "2: root, hips", "12", "no"]);
+    // The mock's flat facts still work.
+    expect(factEntries({ triangles: 400, alpha: true }).map(([k]) => k)).toEqual(["triangles", "alpha"]);
+  });
+  it("drops the backend's staged-update warning only when the alert shows it", () => {
+    const warnings = ["the catalog has an uncommitted change (packs/rigs/pack.yaml); commit it with git", "staged update(s) 2.0 of pack rigs were staged with the old pack.yaml; stage again before applying"];
+    const r = { pack: "rigs", changed: true, stagedUpdates: ["2.0"], warnings };
+    expect(resultWarnings(r)).toEqual([warnings[0]]);
+    expect(resultWarnings({ ...r, stagedUpdates: [] })).toEqual(warnings);
   });
 });

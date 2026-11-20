@@ -837,7 +837,11 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
         ...(after ? { after } : {}),
         changed,
         stagedUpdates,
-        warnings: stagedUpdates.map((v) => `staged update ${v} of ${req.pack} was built with the old pack.yaml; stage it again before applying`),
+        // The texts of asset_catalog::ingest::set_license.
+        warnings: [
+          ...(changed ? [`the catalog has an uncommitted change (packs/${req.pack}/pack.yaml); commit it with git`] : []),
+          ...(stagedUpdates.length ? [`staged update(s) ${stagedUpdates.join(", ")} of pack ${req.pack} were staged with the old pack.yaml; stage again before applying`] : []),
+        ],
       };
     },
     async setHiddenFormats(formats) {

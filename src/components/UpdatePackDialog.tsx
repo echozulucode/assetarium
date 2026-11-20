@@ -155,7 +155,7 @@ function Dialog({ initialPack, initialDir }: { initialPack: string | null; initi
           <div className="rounded-[8px] border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-fg">{result}</div>
           {licenseResult && (
             <div className="mt-2 rounded-[8px] border border-line px-3 py-2 text-[12.5px] text-fg" data-testid="update-license-result">
-              {licenseResult.changed ? `License ${licenseResult.after?.id ?? ""} recorded${licenseResult.after?.file ? ` (file ${licenseResult.after.file})` : ""}. The catalog has an uncommitted change (packs/${licenseResult.pack}/pack.yaml); commit it in the catalog repository.` : `License ${licenseResult.after?.id ?? ""} was already recorded.`}
+              {licenseResult.changed ? `License ${licenseResult.after?.id ?? ""} recorded${licenseResult.after?.file ? ` (file ${licenseResult.after.file})` : ""}.` : `License ${licenseResult.after?.id ?? ""} was already recorded.`}
               {licenseResult.warnings.map((w, i) => (
                 <div key={i} className="mt-1 text-[12px] text-warning">
                   {clipText(w, 400)}

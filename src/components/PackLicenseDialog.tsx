@@ -271,7 +271,13 @@ function LicenseLine({ l }: { l: LicenseInfo }) {
   );
 }
 
+/** The backend's warnings, without the staged-update one when the alert above already says it. */
+export function resultWarnings(r: SetLicenseResult): string[] {
+  return r.stagedUpdates.length ? r.warnings.filter((w) => !/\bstag(ed|e again)\b/i.test(w)) : r.warnings;
+}
+
 function ResultView({ r }: { r: SetLicenseResult }) {
+  const warnings = resultWarnings(r);
   return (
     <div data-testid="license-result" data-changed={r.changed || undefined}>
       <div className="rounded-[8px] border border-line bg-surface-2 px-3 py-2 text-[12.5px]">
@@ -294,19 +300,14 @@ function ResultView({ r }: { r: SetLicenseResult }) {
           </button>
         </div>
       )}
-      {r.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <ul className="mt-2 space-y-1" data-testid="license-warnings">
-          {r.warnings.map((w, i) => (
+          {warnings.map((w, i) => (
             <li key={i} className="flex items-start gap-2 rounded-[7px] bg-surface-2 px-2.5 py-1.5 text-[12px] text-fg">
               <TriangleAlert size={13} className="mt-px shrink-0 text-warning" /> <span className="min-w-0 break-words">{clipText(w, 400)}</span>
             </li>
           ))}
         </ul>
-      )}
-      {r.changed && (
-        <div data-testid="license-uncommitted" className="mt-2 text-[12px] text-fg-muted">
-          The catalog has an uncommitted change (packs/{r.pack}/pack.yaml). Assetarium does not run git: commit it in the catalog repository.
-        </div>
       )}
     </div>
   );

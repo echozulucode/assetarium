@@ -304,16 +304,40 @@ function Analysis({ view }: { view: AssetView }) {
   );
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** The analyzer's facts: the cache row is an envelope `{facts, index}` (real backend); the mock
+ *  gives the facts directly. Empty lists are left out. */
+export function factEntries(raw: unknown): [string, unknown][] {
+  const f = isRecord(raw) && isRecord(raw.facts) ? raw.facts : raw;
+  if (!isRecord(f)) return [];
+  return Object.entries(f).filter(([, v]) => !(Array.isArray(v) && v.length === 0) && v !== null && v !== undefined);
+}
+
+/** One fact as text: numbers counted, bounds as a size, short lists joined, the rest as JSON. */
+export function factText(k: string, v: unknown): string {
+  if (typeof v === "number") return formatCount(v);
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (k === "bounds" && Array.isArray(v) && v.length === 2 && v.every((p) => Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === "number"))) {
+    const [a, b] = v as number[][];
+    return a.map((n, i) => +(b[i] - n).toFixed(2)).join(" × ");
+  }
+  if (Array.isArray(v) && v.every((x) => typeof x === "string" || typeof x === "number")) return `${v.length}: ${v.map((x) => clipText(String(x), 64)).join(", ")}`;
+  if (typeof v === "string") return clipText(v);
+  return clipText(JSON.stringify(v));
+}
+
 function Facts({ facts }: { facts: unknown }) {
-  if (!facts || typeof facts !== "object") return null;
-  const entries = Object.entries(facts as Record<string, unknown>).slice(0, 14);
+  const entries = factEntries(facts).slice(0, 14);
   if (entries.length === 0) return null;
   return (
     <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-0.5 border-t border-line px-2.5 py-1.5 text-[12px]">
       {entries.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="truncate text-fg-subtle">{k.replace(/([A-Z])/g, " $1").toLowerCase()}</dt>
-          <dd className="truncate text-fg tnum select-text">{typeof v === "number" ? formatCount(v) : typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
+          <dd className="truncate text-fg tnum select-text" title={clipTitle(factText(k, v))}>
+            {factText(k, v)}
+          </dd>
         </div>
       ))}
     </dl>

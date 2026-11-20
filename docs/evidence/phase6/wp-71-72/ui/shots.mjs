@@ -1,25 +1,30 @@
 // WP-71U screenshots: the rig block in the detail panel, the related list's rig mode, the clip
 // picker's compatible clips, Packs → Edit… (license), and the detected license in Add pack and
 // Update pack. Playwright + system Chrome, Iconarium's pattern (scripts/screenshots.mjs), as
-// WP-69's shots.mjs. Mock backend only for now; the bridge run follows after WP-71C merges.
+// WP-69's shots.mjs.
 //
 //   node docs/evidence/phase6/wp-71-72/ui/shots.mjs      mock backend (starts Vite --mode mock)
+//   BACKEND=bridge SRC=<dir> node docs/…/shots.mjs
+//        `just bridge --allow-writes` on a synthetic catalog that holds "Synthetic Rig Pack 1.0"
+//        as pack `rigs` (added without a licence, analyzed), with SRC the folder that
+//        bridge-fixture.mjs wrote; starts Vite --mode bridge on :1420. Synthetic files only.
 //
-// PNGs go next to this script (mock-*.png). Exits non-zero on a page or console error.
+// PNGs go next to this script (mock-*.png / bridge-*.png). Exits non-zero on a page or console error.
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+const BRIDGE = process.env.BACKEND === "bridge";
 const OUT = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 5271;
+const PORT = BRIDGE ? 1420 : 5271;
 const BASE = process.env.BASE ?? `http://localhost:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errors = [];
 
 async function startServer() {
   if (process.env.BASE) return null;
-  const child = spawn("npx", ["vite", "--port", String(PORT), "--strictPort", "--mode", "mock"], { stdio: "ignore" });
+  const child = spawn("npx", ["vite", "--port", String(PORT), "--strictPort", "--mode", BRIDGE ? "bridge" : "mock"], { stdio: "ignore" });
   for (let i = 0; i < 80; i++) {
     try {
       if ((await fetch(BASE)).ok) return child;
@@ -40,9 +45,15 @@ page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
 page.on("console", (m) => {
   if (m.type() === "error") errors.push(`console: ${m.text()}`);
 });
+const prefix = BRIDGE ? "bridge" : "mock";
 const shot = async (name) => {
-  await page.screenshot({ path: path.join(OUT, `mock-${name}.png`) });
-  console.log("saved", `mock-${name}`);
+  await page.screenshot({ path: path.join(OUT, `${prefix}-${name}.png`) });
+  console.log("saved", `${prefix}-${name}`);
+};
+const showAsset = async (q) => {
+  await page.locator("input[aria-label='Search assets']").fill(q);
+  await sleep(700);
+  await page.locator("[data-asset-id]").first().click();
 };
 const dialog = (label) => page.getByRole("dialog", { name: label });
 const openCatalogMenu = async (item) => {
@@ -55,6 +66,96 @@ const scrollDialog = async (label, where) => {
 };
 
 try {
+  if (BRIDGE) await bridgeShots();
+  else await mockShots();
+} catch (e) {
+  errors.push(`script: ${e.stack ?? e}`);
+  await page.screenshot({ path: path.join(OUT, `${prefix}-failure.png`) }).catch(() => {});
+} finally {
+  await browser.close();
+  server?.kill();
+}
+
+if (errors.length) {
+  console.error(errors.join("\n"));
+  process.exit(1);
+}
+
+async function bridgeShots() {
+  const SRC = process.env.SRC;
+  if (!SRC) throw new Error("SRC (the bridge-fixture.mjs folder) is required with BACKEND=bridge");
+  const sep = SRC.includes("\\") ? "\\" : "/";
+  await page.goto(`${BASE}/`);
+  await page.waitForSelector("[data-asset-id]");
+
+  // 1. Detail panel: Mannequin_Medium (21 joints) is compatible with the 23-joint rig, missing
+  //    handslot.l and handslot.r.
+  await showAsset("Mannequin_Medium");
+  await page.waitForSelector("[data-testid=rig-block] [data-relation=compatible]", { timeout: 15000 });
+  await page.waitForSelector("[data-viewer=model][data-loading='0']", { timeout: 15000 }).catch(() => {});
+  await sleep(600);
+  await shot("01-detail-rig-top");
+  await page.locator("[data-testid=rig-block]").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await sleep(400);
+  await shot("02-detail-rig-compatible");
+  // Related, rig mode.
+  await page.getByRole("radio", { name: "Rig" }).click();
+  await page.waitForSelector("[data-related-mode=rig] [data-testid=related-missing]", { timeout: 15000 });
+  await page.locator("[data-related-mode=rig]").evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await sleep(400);
+  await shot("03-related-rig-mode");
+  // Clip picker: a clip of the 23-joint animation rig on the 21-joint model.
+  await page.locator("[data-testid=rig-block]").evaluate((el) => el.closest(".scroll-quiet").scrollTo(0, 0));
+  const picker = page.locator("select[aria-label='Animation clip']");
+  await picker.waitFor({ timeout: 15000 });
+  console.log("clip options:", JSON.stringify(await picker.locator("option").allTextContents()));
+  await picker.selectOption(await picker.locator("optgroup[label='Compatible rig'] option").first().getAttribute("value"));
+  await page.waitForSelector("[data-testid=clip-missing]", { timeout: 15000 });
+  await sleep(800);
+  await shot("04-clip-picker-compatible");
+  // The other side: Mannequin_Large (exact with the animations, medium missing there).
+  await showAsset("Mannequin_Large");
+  await page.waitForSelector("[data-testid=rig-block] [data-testid=missing-there]", { timeout: 15000 });
+  await page.locator("[data-testid=rig-block]").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await sleep(400);
+  await shot("05-detail-rig-other-side");
+
+  // 2. Packs → Edit… on the pack with License.txt (CC0 wording), nothing recorded yet.
+  await openCatalogMenu(/Packs…/);
+  await page.waitForSelector("tr[data-pack=rigs]");
+  await sleep(300);
+  await shot("06-packs-license-column");
+  await page.getByTestId("edit-rigs").click();
+  await page.waitForSelector("[data-testid=license-edit]");
+  await sleep(400);
+  await shot("07-packs-edit-license");
+  await dialog("Pack license").getByTestId("license-save").click();
+  await page.waitForSelector("[data-testid=license-result]");
+  await sleep(300);
+  await shot("08-packs-edit-saved");
+  await dialog("Pack license").getByTestId("license-done").click();
+  await page.waitForSelector("tr[data-pack=rigs]");
+  await page.keyboard.press("Escape");
+
+  // 3. Add pack with a detected licence (Kenney-style CC0 wording), then licence files that disagree.
+  await openCatalogMenu(/Add pack…/);
+  const add = dialog("Add pack");
+  await add.locator("#add-pack-dir").fill(`${SRC}${sep}Synthetic Props 1.0`);
+  await add.getByRole("button", { name: "Check" }).click();
+  await page.waitForSelector("[data-testid=license-detected]", { timeout: 15000 });
+  await page.locator("[data-testid=add-pack-license]").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await sleep(300);
+  await shot("09-add-pack-detected-license");
+  await add.locator("#add-pack-dir").fill(`${SRC}${sep}Synthetic Mixed License 1.0`);
+  await add.getByRole("button", { name: "Check" }).click();
+  await page.waitForSelector("[data-testid=license-ambiguous]", { timeout: 15000 });
+  await page.locator("[data-testid=add-pack-license]").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await sleep(300);
+  await shot("10-add-pack-ambiguous-license");
+  await page.keyboard.press("Escape");
+}
+
+async function mockShots() {
   await page.goto(`${BASE}/`);
   await page.waitForSelector("[data-asset-id]");
 
@@ -166,12 +267,4 @@ try {
   await page.waitForSelector("[data-testid=update-report]", { timeout: 15000 });
   await scrollDialog("Update pack", "bottom");
   await shot("11-update-report-license");
-} finally {
-  await browser.close();
-  server?.kill();
-}
-
-if (errors.length) {
-  console.error(errors.join("\n"));
-  process.exit(1);
 }
