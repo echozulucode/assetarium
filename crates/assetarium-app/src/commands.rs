@@ -143,7 +143,8 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 /// Background refresh while a job runs (WP-65 H1): `analyze` commits every 256 files, and each
 /// refresh that sees a new generation makes the UI search again. The job's end still refreshes.
 pub const JOB_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
-/// One budgeted call of `analyze` / `warm` inside a job: the cancellation granularity.
+/// One budgeted call of `analyze` / `warm` inside a job: the cancellation granularity. A job
+/// plans once and steps through its plan in chunks of this length (contract v5 §19.24.1).
 const JOB_CHUNK: Duration = Duration::from_secs(2);
 /// Events kept for the bridge's long-poll.
 const EVENT_LOG: usize = 512;
@@ -182,6 +183,9 @@ pub struct Hooks {
     /// The running app's executable (default `std::env::current_exe()`): `cli_info` looks for
     /// `assetarium-cli` beside it (WP-69).
     pub exe_path: Option<PathBuf>,
+    /// Wall time of one step of an `analyze` / `thumbs` job, also in the chain after a pack add
+    /// or update (default [`JOB_CHUNK`], 2 s; contract v5 §19.24.1).
+    pub job_chunk: Option<Duration>,
 }
 
 /// The open catalog.
@@ -198,12 +202,13 @@ pub(crate) struct Session {
     rigs_build: Mutex<()>,
 }
 
-/// Active rigged or animated assets of one snapshot by rig signature (from the cached analysis),
-/// so a selection does not scan up to [`MAX_CLIP_CANDIDATES`] analyses each time (WP-65 M3).
+/// Active rigged or animated assets of one snapshot by ID (from the cached analysis), so a
+/// selection does not read up to [`MAX_CLIP_CANDIDATES`] analyses each time (WP-65 M3). Which
+/// of them relate to a selection comes from `asset_catalog::rig` (contract v5 §19.24.2).
 struct RigIndex {
     epoch: String,
     generation: i64,
-    by_rig: HashMap<String, Vec<Arc<RigMember>>>,
+    by_id: HashMap<String, Arc<RigMember>>,
 }
 
 /// One asset of a [`RigIndex`]: its detail and the clip names of each representation.
@@ -1239,6 +1244,14 @@ pub fn get_asset_view(core: &AppCore, id: &str) -> Result<AssetView, AppError> {
     let raw = core.inner.analysis(&s, &detail.id);
     let viewer = viewer_source(&s, &detail, raw.as_ref(), available);
     detail.analysis = None; // carried once, in `analysis`
+                            // The rig and its matches (contract v5 §19.24.2); a failure only leaves it out.
+    detail.rig = match guarded("rig", || s.reader.asset_rig(&detail.id).map_err(cat_err)) {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::debug!("no rig summary for {}: {e}", detail.id);
+            None
+        }
+    };
     Ok(AssetView {
         formats: sorted_formats(&detail),
         detail,
@@ -1249,6 +1262,10 @@ pub fn get_asset_view(core: &AppCore, id: &str) -> Result<AssetView, AppError> {
 }
 
 /// `mode`: `family` | `kit` | `subpack` | `rig`.
+///
+/// Mode `rig` (contract v5 §19.24.2) lists the assets whose rig is `exact` or `compatible` with
+/// the asset's, from `asset_catalog::rig`; an asset whose analysis (as the detail panel sees it)
+/// has no rig signature lists none.
 pub fn list_related(
     core: &AppCore,
     id: &str,
@@ -1258,78 +1275,43 @@ pub fn list_related(
     let s = core.inner.need_session()?;
     let mode: RelatedMode = mode.parse().map_err(|e| cat_err(map_core(e)))?;
     let limit = limit.clamp(1, 500) as usize;
-    match s.reader.related(id, mode, limit) {
-        Err(e) if mode == RelatedMode::Rig => {
-            tracing::debug!("find_related rig unavailable ({e}); app-side rig scan");
-            related_by_rig(core, &s, id, limit)
-        }
-        r => r.map_err(cat_err),
-    }
-}
-
-/// `list_related` mode `rig` while the core refuses it (§19.14): active assets whose cached
-/// analysis has the asset's rig signature, by name. An asset without a signature (not analyzed,
-/// not rigged) has none.
-fn related_by_rig(
-    core: &AppCore,
-    s: &Session,
-    id: &str,
-    limit: usize,
-) -> Result<asset_catalog::dto::RelatedResponse, AppError> {
-    let detail = s.reader.asset(id).map_err(cat_err)?;
-    let mut related = Vec::new();
-    if let Some(rig) = core.inner.analysis(s, &detail.id).as_ref().and_then(rig_of) {
-        for m in same_rig(core, s, &detail.id, &rig) {
-            let d = &m.detail;
-            let mut tags: Vec<String> = d.tags.iter().map(|t| t.tag.clone()).collect();
-            tags.dedup();
-            related.push(asset_catalog::dto::RelatedAsset {
-                hit: asset_catalog::dto::AssetHit {
-                    formats: sorted_formats(d),
-                    id: d.id.clone(),
-                    handle: d.handle.clone(),
-                    name: d.name.clone(),
-                    kind: d.kind.clone(),
-                    media: d.media.clone(),
-                    pack: d.pack.clone(),
-                    subpack: d.subpack.clone(),
-                    category: d.category.clone(),
-                    tags,
-                    status: d.status.clone(),
-                    matched: None,
-                },
-                why: format!("rig {}", rig.chars().take(24).collect::<String>()),
-                rig: None,
+    if mode == RelatedMode::Rig {
+        let detail = s.reader.asset(id).map_err(cat_err)?;
+        if core
+            .inner
+            .analysis(&s, &detail.id)
+            .as_ref()
+            .and_then(rig_of)
+            .is_none()
+        {
+            return Ok(RelatedResponse {
+                id: detail.id,
+                mode: "rig".into(),
+                related: Vec::new(),
+                total: 0,
             });
         }
+        return guarded("rig", || {
+            asset_catalog::rig::related(&s.reader, &detail.id, limit).map_err(cat_err)
+        });
     }
-    related.sort_by(|a, b| {
-        (a.hit.name.to_lowercase(), &a.hit.id).cmp(&(b.hit.name.to_lowercase(), &b.hit.id))
-    });
-    let total = related.len();
-    related.truncate(limit);
-    Ok(asset_catalog::dto::RelatedResponse {
-        id: detail.id,
-        mode: "rig".into(),
-        related,
-        total,
-    })
+    s.reader.related(id, mode, limit).map_err(cat_err)
 }
 
 /// The index entry of asset `id` when it is active and its cached analysis has a rig signature.
-fn rig_member(core: &AppCore, s: &Session, id: &str) -> Option<(String, RigMember)> {
+fn rig_member(core: &AppCore, s: &Session, id: &str) -> Option<RigMember> {
     let detail = s.reader.asset(id).ok()?;
     if detail.status != "active" {
         return None;
     }
     let analysis = core.inner.analysis(s, &detail.id)?;
-    let rig = rig_of(&analysis)?;
+    rig_of(&analysis)?;
     let clips = analysis
         .reps
         .iter()
         .map(|r| (r.format.clone(), clip_names(r)))
         .collect();
-    Some((rig, RigMember { detail, clips }))
+    Some(RigMember { detail, clips })
 }
 
 impl Session {
@@ -1366,41 +1348,19 @@ impl Session {
         rows.sort_unstable();
         rows.dedup();
         rows.truncate(MAX_CLIP_CANDIDATES);
-        let mut by_rig: HashMap<String, Vec<Arc<RigMember>>> = HashMap::new();
+        let mut by_id: HashMap<String, Arc<RigMember>> = HashMap::new();
         for h in snap.hits_for_rows(&rows, None).into_iter().flatten() {
-            if let Some((rig, m)) = rig_member(core, self, &h.id) {
-                by_rig.entry(rig).or_default().push(Arc::new(m));
+            if let Some(m) = rig_member(core, self, &h.id) {
+                by_id.insert(m.detail.id.clone(), Arc::new(m));
             }
         }
         let idx = Arc::new(RigIndex {
             epoch: snap.epoch().to_owned(),
             generation: snap.generation(),
-            by_rig,
+            by_id,
         });
         *self.rigs.lock() = Some(idx.clone());
         idx
-    }
-}
-
-/// Active assets other than `id` whose cached analysis carries the rig signature `rig`. Candidates
-/// come from `find_related` mode `rig`; while the core does not offer that mode, from the
-/// session's [`RigIndex`] (built once per generation).
-fn same_rig(core: &AppCore, s: &Session, id: &str, rig: &str) -> Vec<Arc<RigMember>> {
-    match s.reader.related(id, RelatedMode::Rig, 200) {
-        Ok(r) => r
-            .related
-            .into_iter()
-            .filter(|r| r.hit.id != id)
-            .filter_map(|r| rig_member(core, s, &r.hit.id))
-            .filter(|(r, _)| r == rig)
-            .map(|(_, m)| Arc::new(m))
-            .collect(),
-        Err(_) => s
-            .rig_index(core)
-            .by_rig
-            .get(rig)
-            .map(|v| v.iter().filter(|m| m.detail.id != id).cloned().collect())
-            .unwrap_or_default(),
     }
 }
 
@@ -1414,24 +1374,43 @@ fn rig_of(a: &AssetAnalysis) -> Option<String> {
 /// At most this many candidates go into a [`RigIndex`].
 const MAX_CLIP_CANDIDATES: usize = 2_000;
 
-/// Clips whose rig signature equals the asset's (for the 3D viewer's clip picker).
+/// Clips the asset's skeleton can play (for the 3D viewer's clip picker): animations whose rig is
+/// `exact` or `compatible` with the asset's (contract v5 §19.24.2). `missingOnModel` lists the
+/// joints a compatible clip animates that the model lacks (those tracks are dropped).
 ///
-/// Candidates come from `find_related` mode `rig`; while the core does not offer that mode, from
-/// the session's rig index. Either way a candidate is kept only when its cached analysis has the
-/// same rig signature and at least one clip.
+/// Candidates and relations come from `asset_catalog::rig`; their clip names from the session's
+/// rig index (built once per generation). A candidate is kept when it has at least one clip in a
+/// glb, gltf or fbx representation. Exact clips first, then by name and ID.
 pub fn compatible_clips(core: &AppCore, id: &str) -> Result<Vec<ClipSource>, AppError> {
     let s = core.inner.need_session()?;
     let detail = s.reader.asset(id).map_err(cat_err)?;
-    let Some(rig) = core
+    if core
         .inner
         .analysis(&s, &detail.id)
         .as_ref()
         .and_then(rig_of)
-    else {
+        .is_none()
+    {
         return Ok(Vec::new()); // not analyzed or not rigged
-    };
+    }
+    let related = guarded("rig", || {
+        asset_catalog::rig::related(&s.reader, &detail.id, asset_catalog::rig::MAX_RELATED)
+            .map_err(cat_err)
+    })?;
+    if related.related.is_empty() {
+        return Ok(Vec::new());
+    }
+    let index = s.rig_index(core);
     let mut out = Vec::new();
-    for m in same_rig(core, &s, &detail.id, &rig) {
+    for r in related.related {
+        let Some(rig) = r.rig else { continue };
+        let m = match index.by_id.get(&r.hit.id) {
+            Some(m) => Arc::clone(m),
+            None => match rig_member(core, &s, &r.hit.id) {
+                Some(m) => Arc::new(m),
+                None => continue,
+            },
+        };
         let d = &m.detail;
         let formats = sorted_formats(d);
         let Some(format) = ["glb", "gltf", "fbx"]
@@ -1469,14 +1448,14 @@ pub fn compatible_clips(core: &AppCore, id: &str) -> Result<Vec<ClipSource>, App
             main,
             files: rest,
             clips,
-            // Until WP-71C: only clips of the same rig signature are listed.
-            relation: "exact".to_owned(),
-            missing_on_model: Vec::new(),
+            relation: rig.relation,
+            missing_on_model: rig.missing_here,
         });
     }
     out.sort_by(|a, b| {
-        a.name
-            .cmp(&b.name)
+        (a.relation != "exact")
+            .cmp(&(b.relation != "exact"))
+            .then_with(|| a.name.cmp(&b.name))
             .then_with(|| a.asset_id.cmp(&b.asset_id))
     });
     Ok(out)
@@ -1741,68 +1720,122 @@ pub fn cancel_job(core: &AppCore, job: &str) -> Result<JobStatus, AppError> {
     core.inner.jobs.cancel(job)
 }
 
-/// The app's jobs: `analyze` / `warm` in budgeted chunks until complete or canceled (both are
-/// resumable; neither takes a cancel token, §19.5.8 note in `jobs.rs`).
+/// One step of an `analyze` / `thumbs` job (the [`Hooks::job_chunk`] test hook, else
+/// [`JOB_CHUNK`]).
+pub(crate) fn job_chunk(core: &AppCore) -> Duration {
+    core.inner.hooks.job_chunk.unwrap_or(JOB_CHUNK)
+}
+
+/// An analysis job over `packs` (all when empty): one plan, then steps of `chunk` until it is
+/// complete or `canceled()`. A canceled or failed job is still finished, so the index syncs once
+/// for the rows written (contract v5 §19.24.1). `Ok(report)` with `report.complete == false`
+/// when canceled.
+pub(crate) fn analysis_job(
+    s: &Session,
+    packs: Vec<String>,
+    chunk: Duration,
+    canceled: &dyn Fn() -> bool,
+    progress: &(dyn Fn(&asset_catalog::analysis::Progress) + Sync),
+) -> Result<asset_catalog::analysis::AnalyzeReport, AppError> {
+    use asset_catalog::analysis::{analyze_finish, analyze_plan, analyze_step, AnalyzeRequest};
+    let req = AnalyzeRequest {
+        packs,
+        budget: None,
+        threads: default_workers(),
+        force: false,
+        limits: Default::default(),
+    };
+    let mut job = guarded("analysis", || analyze_plan(&s.cfg, &req).map_err(cat_err))?;
+    loop {
+        if job.complete() || canceled() {
+            break;
+        }
+        let step = guarded("analysis", || {
+            analyze_step(&s.cfg, &mut job, Some(chunk), progress).map_err(cat_err)
+        });
+        if let Err(e) = step {
+            let _ = guarded("analysis", || Ok(analyze_finish(&s.cfg, job)));
+            return Err(e);
+        }
+    }
+    guarded("analysis", || Ok(analyze_finish(&s.cfg, job)))
+}
+
+/// A thumbnail job over `packs` (all when empty): one plan, then steps of `chunk` until it is
+/// complete or `canceled()` (contract v5 §19.24.1). With a test [`ThumbSource`]
+/// ([`Hooks::thumbs`]) the source's own `warm` runs in chunks instead.
+pub(crate) fn thumbs_job(
+    core: &AppCore,
+    s: &Session,
+    packs: Vec<String>,
+    chunk: Duration,
+    canceled: &dyn Fn() -> bool,
+    progress: &(dyn Fn(&asset_catalog::analysis::Progress) + Sync),
+) -> Result<asset_catalog::preview::ThumbsReport, AppError> {
+    let req = asset_catalog::preview::ThumbsRequest {
+        packs,
+        sizes: Vec::new(),
+        budget: Some(chunk),
+        threads: default_workers(),
+        force: false,
+    };
+    if core.inner.hooks.thumbs.is_some() {
+        loop {
+            let rep = guarded("thumbnails", || {
+                s.thumbs.warm(&s.reader, &req, progress).map_err(cat_err)
+            })?;
+            if rep.complete || canceled() {
+                return Ok(rep);
+            }
+        }
+    }
+    let svc = guarded("thumbnails", || {
+        asset_catalog::preview::PreviewService::new(&s.cfg).map_err(cat_err)
+    })?;
+    let mut job = guarded("thumbnails", || {
+        svc.warm_plan(&s.reader, &req).map_err(cat_err)
+    })?;
+    while !job.complete() && !canceled() {
+        guarded("thumbnails", || {
+            svc.warm_step(&s.reader, &mut job, Some(chunk), progress)
+                .map_err(cat_err)
+        })?;
+    }
+    Ok(job.report())
+}
+
+/// The app's jobs: `analyze` / `thumbs`, each planned once and stepped in budgeted chunks until
+/// complete or canceled (contract v5 §19.24.1; the cancel check runs between chunks, §19.5.8
+/// note in `jobs.rs`).
 fn default_runner(core: &AppCore, job: &str, ctx: &JobCtx) -> Result<Option<String>, AppError> {
     let s = core.inner.need_session()?;
-    let threads = default_workers();
+    let chunk = job_chunk(core);
     let progress = |p: &asset_catalog::analysis::Progress| ctx.progress(p);
-    loop {
-        if ctx.canceled() {
-            return Ok(Some("canceled".into()));
+    let canceled = || ctx.canceled();
+    match job {
+        "analyze" => {
+            let rep = analysis_job(&s, Vec::new(), chunk, &canceled, &progress)?;
+            if !rep.complete {
+                return Ok(Some("canceled".into()));
+            }
+            let analyzed: u64 = rep.packs.iter().map(|p| p.analyzed).sum();
+            let failed: u64 = rep.packs.iter().map(|p| p.failed).sum();
+            Ok(Some(format!("{analyzed} analyzed, {failed} failed")))
         }
-        match job {
-            "analyze" => {
-                let rep = guarded("analysis", || {
-                    asset_catalog::analysis::analyze(
-                        &s.cfg,
-                        &asset_catalog::analysis::AnalyzeRequest {
-                            packs: Vec::new(),
-                            budget: Some(JOB_CHUNK),
-                            threads,
-                            force: false,
-                            limits: Default::default(),
-                        },
-                        &progress,
-                    )
-                    .map_err(cat_err)
-                })?;
-                if rep.complete {
-                    let analyzed: u64 = rep.packs.iter().map(|p| p.analyzed).sum();
-                    let failed: u64 = rep.packs.iter().map(|p| p.failed).sum();
-                    return Ok(Some(format!("{analyzed} analyzed, {failed} failed")));
-                }
+        "thumbs" => {
+            let rep = thumbs_job(core, &s, Vec::new(), chunk, &canceled, &progress)?;
+            if !rep.complete {
+                return Ok(Some("canceled".into()));
             }
-            "thumbs" => {
-                let rep = guarded("thumbnails", || {
-                    s.thumbs
-                        .warm(
-                            &s.reader,
-                            &asset_catalog::preview::ThumbsRequest {
-                                packs: Vec::new(),
-                                sizes: Vec::new(),
-                                budget: Some(JOB_CHUNK),
-                                threads,
-                                force: false,
-                            },
-                            &progress,
-                        )
-                        .map_err(cat_err)
-                })?;
-                if rep.complete {
-                    return Ok(Some(format!(
-                        "{} rendered, {} cached, {} failed",
-                        rep.rendered, rep.cached, rep.failed
-                    )));
-                }
-            }
-            other => {
-                return Err(AppError::new(
-                    "invalid",
-                    format!("unknown job {}", other.chars().take(32).collect::<String>()),
-                ))
-            }
+            Ok(Some(format!(
+                "{} rendered, {} cached, {} failed",
+                rep.rendered, rep.cached, rep.failed
+            )))
         }
+        other => Err(AppError::new(
+            "invalid",
+            format!("unknown job {}", other.chars().take(32).collect::<String>()),
+        )),
     }
 }
 
@@ -1810,27 +1843,29 @@ fn default_runner(core: &AppCore, job: &str, ctx: &JobCtx) -> Result<Option<Stri
 
 /// `get_pack_license {pack}` (contract v5 §19.24.3): the recorded licence and, when the pack root
 /// is available, what `asset_catalog::license::detect` finds. Read command.
-///
-/// Stub of the contract freeze (WP-71/72-F): answers `unavailable` until WP-71C.
-pub fn get_pack_license(_core: &AppCore, _pack: &str) -> Result<PackLicenseReport, AppError> {
-    Err(AppError::new(
-        "unavailable",
-        "get_pack_license is not implemented yet (WP-71C)",
-    ))
+pub fn get_pack_license(core: &AppCore, pack: &str) -> Result<PackLicenseReport, AppError> {
+    let s = need_open(core)?;
+    guarded("licence", || {
+        asset_catalog::ingest::license_report(&s.cfg, pack).map_err(cat_err)
+    })
 }
 
 /// `set_pack_license {req}` (contract v5 §19.24.3): `asset_catalog::ingest::set_license`. Write
-/// command for the bridge. The app never runs git.
-///
-/// Stub of the contract freeze (WP-71/72-F): answers `unavailable` until WP-71C.
+/// command for the bridge. The app never runs git; the result says the catalog has an
+/// uncommitted change.
 pub fn set_pack_license(
-    _core: &AppCore,
-    _req: &SetLicenseRequest,
+    core: &AppCore,
+    req: &SetLicenseRequest,
 ) -> Result<SetLicenseResult, AppError> {
-    Err(AppError::new(
-        "unavailable",
-        "set_pack_license is not implemented yet (WP-71C)",
-    ))
+    let s = need_open(core)?;
+    catalog_admin::catalog_job_idle(core)?;
+    let r = guarded("licence", || {
+        asset_catalog::ingest::set_license(&s.cfg, req).map_err(cat_err)
+    })?;
+    if r.changed {
+        catalog_admin::refresh_reader(core);
+    }
+    Ok(r)
 }
 
 /// `set_hidden_formats {formats}` (contract v5 §19.25.6): writes `[search] hidden_formats` to the

@@ -465,13 +465,24 @@ impl CatalogReader {
         })
     }
 
-    /// `find_related`: other variants of the same family, kit members, or the rest of the sub-pack.
+    /// `find_related`: other variants of the same family, kit members, the rest of the sub-pack,
+    /// or (mode `rig`, served here: contract v5 §19.24.2) assets whose rig is `exact` or
+    /// `compatible` with the asset's. `limit` is 1..=`MAX_RELATED_LIMIT` for every mode.
     pub fn related(
         &self,
         id: &str,
         mode: RelatedMode,
         limit: usize,
     ) -> Result<RelatedResponse, CatalogError> {
+        if mode == RelatedMode::Rig {
+            if limit == 0 || limit > related::MAX_RELATED_LIMIT {
+                return Err(CatalogError::Invalid(format!(
+                    "limit must be 1..={}, got {limit}",
+                    related::MAX_RELATED_LIMIT
+                )));
+            }
+            return crate::rig::related(self, id, limit);
+        }
         let mut rules = RulePacks::embedded();
         let dir = self.catalog.join("rules");
         if dir.is_dir() {
@@ -591,8 +602,8 @@ impl CatalogReader {
     /// [`crate::rig`] from index `assets.rig` and cached analysis rows; `None` when the asset has
     /// no rig signature. Filled into [`AssetDetail::rig`] by MCP `get_asset`, CLI `show` and the
     /// app's `get_asset_view` only.
-    pub fn asset_rig(&self, _id: &str) -> Result<Option<crate::dto::RigSummary>, CatalogError> {
-        todo!("WP-71C: §19.24.2 CatalogReader::asset_rig")
+    pub fn asset_rig(&self, id: &str) -> Result<Option<crate::dto::RigSummary>, CatalogError> {
+        crate::rig::summary(self, id)
     }
 
     /// `get_asset` for an ID or a handle (current or old; an old one reports `redirectedFrom`).
@@ -686,7 +697,7 @@ impl CatalogReader {
     }
 }
 
-fn hit_dto(h: CoreHit) -> Hit {
+pub(crate) fn hit_dto(h: CoreHit) -> Hit {
     let m = |m: Option<asset_core::search::catalog::MatchInfo>| {
         m.map(|m| MatchDto {
             field: m.field.as_str().to_owned(),

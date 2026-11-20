@@ -2,11 +2,14 @@
 //! budget-free, cancellable between files, emitting `JobProgress` at most 4 times a second and a
 //! `CatalogChanged` when the index generation moves. Owner: WP-61.
 //!
-//! A job runs on its own thread through a [`JobRunner`]. The app's runner (in `commands.rs`) calls
-//! `analysis::analyze` / `PreviewService::warm` in budgeted chunks and checks the cancel flag
-//! between chunks: those functions are resumable (a re-run skips finished work) but take no cancel
-//! token, so a chunk is the unit of cancellation (§19.5.8 "between files" holds within one chunk's
-//! budget). Tests pass runners that check [`JobCtx::canceled`] between fake files.
+//! A job runs on its own thread through a [`JobRunner`]. The app's runner (in `commands.rs`) plans
+//! the job once (`analysis::analyze_plan` / `PreviewService::warm_plan`) and then steps through
+//! the plan in budgeted chunks (`analyze_step` / `warm_step`, contract v5 §19.24.1), checking the
+//! cancel flag between chunks: a step takes no cancel token, so a chunk is the unit of
+//! cancellation (§19.5.8 "between files" holds within one chunk's budget). Each step resumes at
+//! the plan's cursor, and progress `done` / `total` are cumulative over the whole job. A canceled
+//! analysis job is still finished (`analyze_finish`), so the index syncs once for the rows it
+//! wrote. Tests pass runners that check [`JobCtx::canceled`] between fake files.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};

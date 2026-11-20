@@ -7,7 +7,12 @@
 //! BLAKE3 differs from the manifest is not analyzed (`changed_on_disk`). Each file is analyzed once
 //! per blob, whatever the number of copies. After any new row, `index::sync` runs so facts reach
 //! the index (the pack signature includes the analysis count, §19.2.6).
+//!
+//! WP-71 (contract v5 §19.24.1): a job is planned once ([`analyze_plan`]: `analysis_versions` and
+//! each manifest read once), stepped at a cursor ([`analyze_step`], never syncs) and closed by
+//! [`analyze_finish`] (one sync if any row was written). [`analyze`] is plan, one step, finish.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
@@ -149,6 +154,24 @@ pub fn set_read_hook(hook: Option<ReadHook>) {
     *READ_HOOK.write() = hook;
 }
 
+type JobHook = Arc<dyn Fn(&str) + Send + Sync>;
+static JOB_HOOK: RwLock<Option<JobHook>> = RwLock::new(None);
+
+/// Test hook: called with the name of each costly step a job takes (`analysis_versions`,
+/// `manifest`, `sync_index` for analysis; `search`, `prepare`, `thumb_lookup` for thumbnails).
+/// Not part of the contract; the WP-71 tests count these to prove that a job plans once and
+/// resumes at its cursor (contract v5 §19.24.1).
+#[doc(hidden)]
+pub fn set_job_hook(hook: Option<JobHook>) {
+    *JOB_HOOK.write() = hook;
+}
+
+pub(crate) fn job_event(name: &str) {
+    if let Some(h) = JOB_HOOK.read().clone() {
+        h(name);
+    }
+}
+
 /// Read one manifest file through `resolve`: the size is checked before the read, the BLAKE3
 /// after it.
 pub(crate) fn read_entry(
@@ -261,7 +284,12 @@ fn normalize_uri(uri: &str, mode: UriMode) -> Result<String, String> {
 pub(crate) struct PackView<'a> {
     roots: &'a Roots,
     pack: &'a PackId,
-    by_key: HashMap<String, FileEntry>,
+    by_key: Cow<'a, HashMap<String, FileEntry>>,
+}
+
+/// Entries by `RelPath::key()`, as a [`PackView`] looks them up.
+fn by_key(entries: impl IntoIterator<Item = FileEntry>) -> HashMap<String, FileEntry> {
+    entries.into_iter().map(|e| (e.rel.key(), e)).collect()
 }
 
 impl<'a> PackView<'a> {
@@ -273,7 +301,16 @@ impl<'a> PackView<'a> {
         PackView {
             roots,
             pack,
-            by_key: entries.into_iter().map(|e| (e.rel.key(), e)).collect(),
+            by_key: Cow::Owned(by_key(entries)),
+        }
+    }
+
+    /// A view over entries a job keeps for all its steps (built once per job, not per step).
+    fn borrowed(roots: &'a Roots, pack: &'a PackId, map: &'a HashMap<String, FileEntry>) -> Self {
+        PackView {
+            roots,
+            pack,
+            by_key: Cow::Borrowed(map),
         }
     }
 
@@ -593,43 +630,164 @@ fn row_of(env: &AnalysisEnvelope) -> ItemResult {
     }
 }
 
-#[derive(Default)]
-struct PackRun {
-    analyzed: u64,
-    failed: u64,
-    changed: u64,
-    missing: u64,
-    done: usize,
-    by_analyzer: BTreeMap<String, u64>,
+/// One pack of an analysis job: what its items may read.
+struct JobPack {
+    slug: String,
+    pack: PackId,
+    /// Every hashed file of the manifest, by key: what a model may fetch.
+    files: HashMap<String, FileEntry>,
 }
 
-/// Analyze the pending blobs of one pack on `threads` workers. No new file is started after
-/// `deadline`; rows are committed every 256 files and at the end.
-fn run_pack(
+/// A planned analysis job (contract v5 §19.24.1): one flat item list (packs in selection order,
+/// then manifest order, one item per (blob, analyzer)), the cursor and the counts so far. Opaque;
+/// built by [`analyze_plan`], advanced by [`analyze_step`], closed by [`analyze_finish`].
+pub struct AnalyzeJob {
+    started: Instant,
+    catalog: std::path::PathBuf,
+    roots: Roots,
+    packs: Vec<JobPack>,
+    /// (index into `packs` and `report.packs`, item)
+    items: Vec<(usize, Item)>,
+    /// Every index below `next` has been processed.
+    next: usize,
+    /// Rows written so far (the index is synced once, at the end, when this is not 0).
+    written: u64,
+    threads: usize,
+    limits: Limits,
+    report: AnalyzeReport,
+}
+
+impl std::fmt::Debug for AnalyzeJob {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AnalyzeJob")
+            .field("packs", &self.packs.len())
+            .field("done", &self.next)
+            .field("total", &self.items.len())
+            .field("written", &self.written)
+            .finish()
+    }
+}
+
+impl AnalyzeJob {
+    /// Plan items finished (the processed set is a prefix of the plan).
+    pub fn done(&self) -> u64 {
+        self.next as u64
+    }
+
+    /// Plan length.
+    pub fn total(&self) -> u64 {
+        self.items.len() as u64
+    }
+
+    /// Every plan item has been processed.
+    pub fn complete(&self) -> bool {
+        self.next >= self.items.len()
+    }
+}
+
+/// Plan an analysis job (contract v5 §19.24.1): loads `analysis_versions` once and reads each
+/// selected pack's manifest once.
+pub fn analyze_plan(cfg: &Config, req: &AnalyzeRequest) -> Result<AnalyzeJob, CatalogError> {
+    let started = Instant::now();
+    let catalog = cfg.catalog()?.to_path_buf();
+    cfg.ensure_dirs()?;
+    let roots = Roots::load(&cfg.roots).map_err(map_data)?;
+    let (selected, unavailable) = select_packs(&catalog, &roots, &req.packs)?;
+    let current = if req.force {
+        HashMap::new()
+    } else {
+        job_event("analysis_versions");
+        cache::analysis_versions(&cfg.cache).map_err(map_core)?
+    };
+    let mut report = AnalyzeReport {
+        complete: true,
+        packs: Vec::new(),
+        unavailable,
+        elapsed_ms: 0,
+        warnings: Vec::new(),
+    };
+    let mut packs = Vec::new();
+    let mut items = Vec::new();
+    for (slug, pack) in &selected {
+        job_event("manifest");
+        match plan_pack(&catalog, slug, pack, &current, req.force) {
+            Ok(Some(mut plan)) => {
+                let at = packs.len();
+                report.packs.push(AnalyzePack {
+                    pack: plan.slug.clone(),
+                    files: plan.files,
+                    blobs: plan.blobs,
+                    analyzed: 0,
+                    cached: plan.cached,
+                    failed: 0,
+                    changed_on_disk: 0,
+                    missing: 0,
+                    by_analyzer: std::mem::take(&mut plan.by_analyzer),
+                });
+                items.extend(plan.items.drain(..).map(|it| (at, it)));
+                packs.push(JobPack {
+                    slug: plan.slug,
+                    pack: plan.pack,
+                    files: by_key(plan.all),
+                });
+            }
+            Ok(None) => {}
+            Err(e) => report.warnings.push(format!("{slug}: not analyzed: {e}")),
+        }
+    }
+    Ok(AnalyzeJob {
+        started,
+        catalog,
+        roots,
+        packs,
+        items,
+        next: 0,
+        written: 0,
+        threads: req.threads.max(1),
+        limits: req.limits.clone(),
+        report,
+    })
+}
+
+/// One budgeted step of a planned analysis job (contract v5 §19.24.1). Never syncs the index;
+/// `Progress.done` / `total` are cumulative over the whole job.
+///
+/// Workers check the deadline before claiming the next plan index and always finish a claimed
+/// one; rows are committed every 256 files and at the end of the step. A step after completion
+/// is a no-op.
+pub fn analyze_step(
     cfg: &Config,
-    roots: &Roots,
-    plan: &mut PackPlan,
-    req: &AnalyzeRequest,
-    deadline: Option<Instant>,
+    job: &mut AnalyzeJob,
+    budget: Option<Duration>,
     progress: &(dyn Fn(&Progress) + Sync),
-) -> Result<PackRun, CatalogError> {
-    let items = std::mem::take(&mut plan.items);
-    let total = items.len();
-    let view = PackView::new(roots, &plan.pack, std::mem::take(&mut plan.all));
-    let next = AtomicUsize::new(0);
+) -> Result<(), CatalogError> {
+    let total = job.items.len();
+    if job.next >= total {
+        return Ok(());
+    }
+    let deadline = budget.map(|b| Instant::now() + b);
+    let base = job.next;
+    let next = AtomicUsize::new(base);
     let stop = std::sync::atomic::AtomicBool::new(false);
-    let threads = req.threads.clamp(1, total.max(1));
-    let limits = &req.limits;
+    let threads = job.threads.clamp(1, total - base);
+    let (items, packs, limits) = (&job.items, &job.packs, &job.limits);
+    let views: Vec<PackView<'_>> = packs
+        .iter()
+        .map(|p| PackView::borrowed(&job.roots, &p.pack, &p.files))
+        .collect();
+    let report = &mut job.report;
+    let mut written = 0u64;
     let (tx, rx) = mpsc::channel::<(usize, ItemResult)>();
-    let mut run = PackRun::default();
+    let mut finished = 0usize;
     let mut buffer: Vec<cache::AnalysisRow> = Vec::new();
     let mut write_error: Option<CatalogError> = None;
     let mut last_progress = Instant::now();
-    let emit = |done: usize| {
+    let mut last_pack: Option<usize> = None;
+    let emit = |done: usize, pack: Option<usize>| {
         progress(&Progress {
             job: "analyze".into(),
             stage: "files".into(),
-            pack: Some(plan.slug.clone()),
+            pack: pack.map(|p| packs[p].slug.clone()),
             done: done as u64,
             total: total as u64,
         });
@@ -637,7 +795,7 @@ fn run_pack(
     std::thread::scope(|s| {
         for _ in 0..threads {
             let tx = tx.clone();
-            let (view, items, next, stop) = (&view, &items, &next, &stop);
+            let (views, next, stop) = (&views, &next, &stop);
             let spawned = std::thread::Builder::new()
                 .stack_size(16 * 1024 * 1024)
                 .spawn_scoped(s, move || loop {
@@ -646,9 +804,9 @@ fn run_pack(
                         break;
                     }
                     let i = next.fetch_add(1, Ordering::SeqCst);
-                    let Some(item) = items.get(i) else { break };
+                    let Some((p, item)) = items.get(i) else { break };
                     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        process(view, item, limits)
+                        process(&views[*p], item, limits)
                     }))
                     .unwrap_or_else(|_| {
                         row_of(&asset_analyze::failed(item.analyzer, item.version, "panic"))
@@ -663,15 +821,18 @@ fn run_pack(
         }
         drop(tx);
         for (i, res) in rx {
-            run.done += 1;
-            let item = &items[i];
+            finished += 1;
+            let (p, item) = &items[i];
+            last_pack = Some(*p);
+            let out = &mut report.packs[*p];
             match res {
                 ItemResult::Row { json, failed } => {
-                    run.analyzed += 1;
+                    out.analyzed += 1;
+                    written += 1;
                     if failed {
-                        run.failed += 1;
+                        out.failed += 1;
                     }
-                    *run.by_analyzer.entry(item.analyzer.to_owned()).or_default() += 1;
+                    *out.by_analyzer.entry(item.analyzer.to_owned()).or_default() += 1;
                     buffer.push((
                         item.blob.to_string(),
                         item.analyzer.to_owned(),
@@ -686,155 +847,71 @@ fn run_pack(
                         buffer.clear();
                     }
                 }
-                ItemResult::Missing => run.missing += 1,
-                ItemResult::Changed => run.changed += 1,
+                ItemResult::Missing => out.missing += 1,
+                ItemResult::Changed => out.changed_on_disk += 1,
             }
             if last_progress.elapsed() >= Duration::from_millis(100) {
                 last_progress = Instant::now();
-                emit(run.done);
+                emit(base + finished, last_pack);
             }
         }
     });
     if let Err(e) = cache::analysis_put_many(&cfg.cache, &buffer) {
         write_error.get_or_insert(map_core(e));
     }
-    emit(run.done);
+    // Every claimed index was finished, and claims are consecutive from `base`.
+    let new_next = next.load(Ordering::SeqCst).min(total);
+    debug_assert_eq!(new_next - base, finished);
+    emit(new_next, last_pack);
+    job.next = new_next;
+    job.written += written;
     match write_error {
         Some(e) => Err(e),
-        None => Ok(run),
+        None => Ok(()),
     }
-}
-
-/// A planned analysis job (contract v5 §19.24.1): one flat item list (packs in selection order,
-/// then manifest order, one item per (blob, analyzer)), the cursor and the counts so far. Opaque;
-/// built by [`analyze_plan`], advanced by [`analyze_step`], closed by [`analyze_finish`].
-#[derive(Debug)]
-pub struct AnalyzeJob {
-    _private: (),
-}
-
-impl AnalyzeJob {
-    /// Plan items finished (the processed set is a prefix of the plan).
-    pub fn done(&self) -> u64 {
-        todo!("WP-71C: §19.24.1 AnalyzeJob::done")
-    }
-
-    /// Plan length.
-    pub fn total(&self) -> u64 {
-        todo!("WP-71C: §19.24.1 AnalyzeJob::total")
-    }
-
-    /// Every plan item has been processed.
-    pub fn complete(&self) -> bool {
-        todo!("WP-71C: §19.24.1 AnalyzeJob::complete")
-    }
-}
-
-/// Plan an analysis job (contract v5 §19.24.1): loads `analysis_versions` once and reads each
-/// selected pack's manifest once.
-pub fn analyze_plan(_cfg: &Config, _req: &AnalyzeRequest) -> Result<AnalyzeJob, CatalogError> {
-    todo!("WP-71C: §19.24.1 analyze_plan")
-}
-
-/// One budgeted step of a planned analysis job (contract v5 §19.24.1). Never syncs the index;
-/// `Progress.done` / `total` are cumulative over the whole job.
-pub fn analyze_step(
-    _cfg: &Config,
-    _job: &mut AnalyzeJob,
-    _budget: Option<Duration>,
-    _progress: &(dyn Fn(&Progress) + Sync),
-) -> Result<(), CatalogError> {
-    todo!("WP-71C: §19.24.1 analyze_step")
 }
 
 /// Close an analysis job (contract v5 §19.24.1): runs `sync_index` once if any row was written
 /// (a failure is a warning) and returns the job's report. Called on cancel too.
-pub fn analyze_finish(_cfg: &Config, _job: AnalyzeJob) -> AnalyzeReport {
-    todo!("WP-71C: §19.24.1 analyze_finish")
+pub fn analyze_finish(cfg: &Config, job: AnalyzeJob) -> AnalyzeReport {
+    let mut report = job.report;
+    report.complete = job.next >= job.items.len();
+    for p in &report.packs {
+        if p.changed_on_disk > 0 {
+            report.warnings.push(format!(
+                "{}: {} file(s) differ from the manifest (changed on disk) and were not analyzed",
+                p.pack, p.changed_on_disk
+            ));
+        }
+    }
+    if job.written > 0 {
+        // Facts reach the index through the pack signature's analysis marker (§19.2.6).
+        job_event("sync_index");
+        if let Err(e) = crate::reader::sync_index(&job.catalog, cfg, job.roots) {
+            report
+                .warnings
+                .push(format!("the index sync after analyze failed: {e}"));
+        }
+    }
+    report.elapsed_ms = job.started.elapsed().as_millis() as u64;
+    report
 }
 
 /// Analyze the files of the selected packs' current releases into `cache.sqlite3`.
 ///
 /// `analyzed` counts the rows written by this run (a `failed` row is a row: `failed` says how many
 /// of them), so `analyzed + cached + changed_on_disk + missing == blobs` for a complete run.
+///
+/// Contract v5 §19.24.1: [`analyze_plan`], one [`analyze_step`] with `req.budget`, then
+/// [`analyze_finish`].
 pub fn analyze(
     cfg: &Config,
     req: &AnalyzeRequest,
     progress: &(dyn Fn(&Progress) + Sync),
 ) -> Result<AnalyzeReport, CatalogError> {
-    let started = Instant::now();
-    let deadline = req.budget.map(|b| started + b);
-    let catalog = cfg.catalog()?.to_path_buf();
-    cfg.ensure_dirs()?;
-    let roots = Roots::load(&cfg.roots).map_err(map_data)?;
-    let (selected, unavailable) = select_packs(&catalog, &roots, &req.packs)?;
-    let current = if req.force {
-        HashMap::new()
-    } else {
-        cache::analysis_versions(&cfg.cache).map_err(map_core)?
-    };
-    let mut warnings = Vec::new();
-    let mut plans = Vec::new();
-    for (slug, pack) in &selected {
-        match plan_pack(&catalog, slug, pack, &current, req.force) {
-            Ok(Some(p)) => plans.push(p),
-            Ok(None) => {}
-            Err(e) => warnings.push(format!("{slug}: not analyzed: {e}")),
-        }
-    }
-    let mut report = AnalyzeReport {
-        complete: true,
-        packs: Vec::new(),
-        unavailable,
-        elapsed_ms: 0,
-        warnings,
-    };
-    let mut written = 0u64;
-    for mut plan in plans {
-        let pending = plan.items.len();
-        let mut out = AnalyzePack {
-            pack: plan.slug.clone(),
-            files: plan.files,
-            blobs: plan.blobs,
-            analyzed: 0,
-            cached: plan.cached,
-            failed: 0,
-            changed_on_disk: 0,
-            missing: 0,
-            by_analyzer: std::mem::take(&mut plan.by_analyzer),
-        };
-        if pending > 0 {
-            let run = run_pack(cfg, &roots, &mut plan, req, deadline, progress)?;
-            if run.done < pending {
-                report.complete = false;
-            }
-            out.analyzed = run.analyzed;
-            out.failed = run.failed;
-            out.changed_on_disk = run.changed;
-            out.missing = run.missing;
-            for (a, n) in run.by_analyzer {
-                *out.by_analyzer.entry(a).or_default() += n;
-            }
-            written += run.analyzed;
-            if run.changed > 0 {
-                report.warnings.push(format!(
-                    "{}: {} file(s) differ from the manifest (changed on disk) and were not analyzed",
-                    out.pack, run.changed
-                ));
-            }
-        }
-        report.packs.push(out);
-    }
-    if written > 0 {
-        // Facts reach the index through the pack signature's analysis marker (§19.2.6).
-        if let Err(e) = crate::reader::sync_index(&catalog, cfg, roots.clone()) {
-            report
-                .warnings
-                .push(format!("the index sync after analyze failed: {e}"));
-        }
-    }
-    report.elapsed_ms = started.elapsed().as_millis() as u64;
-    Ok(report)
+    let mut job = analyze_plan(cfg, req)?;
+    analyze_step(cfg, &mut job, req.budget, progress)?;
+    Ok(analyze_finish(cfg, job))
 }
 
 /// Blobs per pack still without a current analysis row (app status bar, `doctor`). Only packs

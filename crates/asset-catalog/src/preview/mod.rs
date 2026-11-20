@@ -107,29 +107,81 @@ pub struct PreviewLegend {
 /// [`PreviewService::warm_step`].
 #[derive(Debug)]
 pub struct WarmJob {
-    _private: (),
+    /// Active asset IDs: selection order, then search order.
+    ids: Vec<String>,
+    /// The pack of each ID, as an index into `packs`.
+    pack_of: Vec<u32>,
+    /// Selected pack slugs.
+    packs: Vec<String>,
+    /// Snapped, sorted, deduplicated.
+    sizes: Vec<u32>,
+    threads: usize,
+    force: bool,
+    /// Every index below `next` has been processed.
+    next: usize,
+    rendered: u64,
+    cached: u64,
+    placeholders: u64,
+    failed: u64,
+    skipped: u64,
+    bytes_written: u64,
+    /// Render milliseconds of the thumbnails drawn so far (for p50 / p95).
+    times: Vec<f64>,
+    started: Instant,
 }
 
 impl WarmJob {
     /// Plan items finished (the processed set is a prefix of the plan).
     pub fn done(&self) -> u64 {
-        todo!("WP-71C: §19.24.1 WarmJob::done")
+        self.next as u64
     }
 
     /// Plan length.
     pub fn total(&self) -> u64 {
-        todo!("WP-71C: §19.24.1 WarmJob::total")
+        self.ids.len() as u64
     }
 
     /// Every plan item has been processed.
     pub fn complete(&self) -> bool {
-        todo!("WP-71C: §19.24.1 WarmJob::complete")
+        self.next >= self.ids.len()
     }
 
     /// The job's report so far (`complete` as [`WarmJob::complete`]).
     pub fn report(&self) -> ThumbsReport {
-        todo!("WP-71C: §19.24.1 WarmJob::report")
+        let mut t = self.times.clone();
+        t.sort_by(|a, b| a.total_cmp(b));
+        let pct = |q: f64| -> f64 {
+            if t.is_empty() {
+                0.0
+            } else {
+                t[((q * t.len() as f64).ceil() as usize).clamp(1, t.len()) - 1]
+            }
+        };
+        ThumbsReport {
+            complete: self.complete(),
+            assets: self.done(),
+            rendered: self.rendered,
+            cached: self.cached,
+            placeholders: self.placeholders,
+            failed: self.failed,
+            skipped: self.skipped,
+            bytes_written: self.bytes_written,
+            p50_ms: pct(0.50),
+            p95_ms: pct(0.95),
+            elapsed_ms: self.started.elapsed().as_millis() as u64,
+        }
     }
+}
+
+/// How one asset of a thumbnail job came out (the first class it qualifies for, WP-34).
+#[derive(Clone, Copy)]
+enum AssetOutcome {
+    Rendered,
+    Cached,
+    Placeholder,
+    Failed,
+    /// The ID no longer resolves (contract v5 §19.24.1).
+    Skipped,
 }
 
 pub struct PreviewSheet {
@@ -919,39 +971,10 @@ impl PreviewService {
     /// ID list (selection order, then search order, active only) and the snapped sizes.
     pub fn warm_plan(
         &self,
-        _reader: &CatalogReader,
-        _req: &ThumbsRequest,
-    ) -> Result<WarmJob, CatalogError> {
-        todo!("WP-71C: §19.24.1 warm_plan")
-    }
-
-    /// One budgeted step of a planned thumbnail job (contract v5 §19.24.1): resumes at the job's
-    /// cursor; `Progress.done` / `total` are cumulative over the whole job. A step after
-    /// completion is a no-op.
-    pub fn warm_step(
-        &self,
-        _reader: &CatalogReader,
-        _job: &mut WarmJob,
-        _budget: Option<Duration>,
-        _progress: &(dyn Fn(&crate::analysis::Progress) + Sync),
-    ) -> Result<(), CatalogError> {
-        todo!("WP-71C: §19.24.1 warm_step")
-    }
-
-    /// `thumbs`: warm the cache for whole packs (budgeted, resumable by construction).
-    ///
-    /// Counts are per (asset, size): `rendered` were drawn now, `cached` were already in the
-    /// cache, `placeholders` have no renderer (or no files on this machine), `failed` could not
-    /// be rendered (now, or remembered from an earlier run). `assets` is the number of assets
-    /// visited.
-    pub fn warm(
-        &self,
         reader: &CatalogReader,
         req: &ThumbsRequest,
-        progress: &(dyn Fn(&crate::analysis::Progress) + Sync),
-    ) -> Result<ThumbsReport, CatalogError> {
+    ) -> Result<WarmJob, CatalogError> {
         let started = Instant::now();
-        let deadline = req.budget.map(|b| started + b);
         let mut sizes: Vec<u32> = if req.sizes.is_empty() {
             vec![128, 256]
         } else {
@@ -986,9 +1009,11 @@ impl PreviewService {
             v
         };
         let mut ids: Vec<String> = Vec::new();
-        for slug in &selected {
+        let mut pack_of: Vec<u32> = Vec::new();
+        for (pi, slug) in selected.iter().enumerate() {
             let mut cursor = None;
             loop {
+                crate::analysis::job_event("search");
                 let page = reader.search(&SearchRequest {
                     filters: Filters {
                         packs: vec![slug.clone()],
@@ -1002,6 +1027,7 @@ impl PreviewService {
                     if let Hit::Asset(a) = h {
                         if a.status == "active" {
                             ids.push(a.id);
+                            pack_of.push(pi as u32);
                         }
                     }
                 }
@@ -1011,12 +1037,111 @@ impl PreviewService {
                 }
             }
         }
+        let threads = if req.threads == 0 {
+            default_threads()
+        } else {
+            req.threads
+        };
+        Ok(WarmJob {
+            ids,
+            pack_of,
+            packs: selected,
+            sizes,
+            threads,
+            force: req.force,
+            next: 0,
+            rendered: 0,
+            cached: 0,
+            placeholders: 0,
+            failed: 0,
+            skipped: 0,
+            bytes_written: 0,
+            times: Vec::new(),
+            started,
+        })
+    }
 
+    /// Warm one asset of a job at every size of the job: the outcome, the bytes written and the
+    /// render milliseconds of the thumbnails drawn.
+    fn warm_one(
+        &self,
+        reader: &CatalogReader,
+        roots: &Roots,
+        id: &str,
+        sizes: &[u32],
+        how: Serve,
+    ) -> (AssetOutcome, u64, Vec<f64>) {
+        let mut bytes = 0u64;
+        let mut times = Vec::new();
+        crate::analysis::job_event("prepare");
+        let p = match prepare(reader, id) {
+            Ok(p) => p,
+            Err(CatalogError::NotFound(_)) => return (AssetOutcome::Skipped, 0, times),
+            Err(e) => {
+                tracing::warn!("thumbs: {id}: {e}");
+                return (AssetOutcome::Failed, 0, times);
+            }
+        };
+        let (mut any_failed, mut any_rendered, mut any_cached, mut any_ph) =
+            (false, false, false, false);
+        for &size in sizes {
+            crate::analysis::job_event("thumb_lookup");
+            match self.serve(Some(roots), &p, size, how) {
+                Ok(Some((t, served))) => match served {
+                    Served::Cached => any_cached = true,
+                    Served::Rendered(ms) => {
+                        bytes += t.bytes.len() as u64;
+                        times.push(ms);
+                        any_rendered = true;
+                    }
+                    Served::Placeholder => any_ph = true,
+                    Served::Failed => any_failed = true,
+                },
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!("thumbs: {id}: {e}");
+                    any_failed = true;
+                }
+            }
+        }
+        let outcome = if any_failed {
+            AssetOutcome::Failed
+        } else if any_rendered {
+            AssetOutcome::Rendered
+        } else if any_ph {
+            AssetOutcome::Placeholder
+        } else if any_cached {
+            AssetOutcome::Cached
+        } else {
+            AssetOutcome::Failed
+        };
+        (outcome, bytes, times)
+    }
+
+    /// One budgeted step of a planned thumbnail job (contract v5 §19.24.1): resumes at the job's
+    /// cursor; `Progress.done` / `total` are cumulative over the whole job. A step after
+    /// completion is a no-op.
+    ///
+    /// Workers check the deadline before claiming the next plan index and always finish a
+    /// claimed one, so after the step every index below the new cursor has been processed.
+    pub fn warm_step(
+        &self,
+        reader: &CatalogReader,
+        job: &mut WarmJob,
+        budget: Option<Duration>,
+        progress: &(dyn Fn(&crate::analysis::Progress) + Sync),
+    ) -> Result<(), CatalogError> {
+        let total = job.ids.len();
+        if job.next >= total {
+            return Ok(());
+        }
+        let deadline = budget.map(|b| Instant::now() + b);
         let roots = reader.roots();
-        let total = ids.len();
-        let next = AtomicUsize::new(0);
-        let visited = AtomicUsize::new(0);
-        let (rendered, cached, placeholders, failed, bytes) = (
+        let base = job.next;
+        let next = AtomicUsize::new(base);
+        let finished = AtomicUsize::new(0);
+        let (rendered, cached, placeholders, failed, skipped, bytes) = (
+            AtomicU64::new(0),
             AtomicU64::new(0),
             AtomicU64::new(0),
             AtomicU64::new(0),
@@ -1025,16 +1150,18 @@ impl PreviewService {
         );
         let times: Mutex<Vec<f64>> = Mutex::new(Vec::new());
         let last_progress = Mutex::new(Instant::now());
-        let threads = if req.threads == 0 {
-            default_threads()
-        } else {
-            req.threads
-        }
-        .clamp(1, total.max(1));
-        let serve_how = Serve {
+        // Index of the last finished item (usize::MAX: none yet), for `Progress.pack`.
+        let last_item = AtomicUsize::new(usize::MAX);
+        let threads = job.threads.clamp(1, (total - base).max(1));
+        let how = Serve {
             render: true,
             bytes: false,
-            force: req.force,
+            force: job.force,
+        };
+        let (ids, sizes) = (&job.ids, &job.sizes);
+        let pack_name = |i: usize| -> Option<String> {
+            let p = *job.pack_of.get(i)? as usize;
+            job.packs.get(p).cloned()
         };
         let work = || {
             let _db = cache::Session::open(&self.cache);
@@ -1044,50 +1171,23 @@ impl PreviewService {
                 }
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some(id) = ids.get(i) else { break };
-                match prepare(reader, id) {
-                    Ok(p) => {
-                        let (mut any_failed, mut any_rendered, mut any_cached, mut any_ph) =
-                            (false, false, false, false);
-                        for &size in &sizes {
-                            match self.serve(Some(&roots), &p, size, serve_how) {
-                                Ok(Some((t, served))) => match served {
-                                    Served::Cached => any_cached = true,
-                                    Served::Rendered(ms) => {
-                                        bytes.fetch_add(t.bytes.len() as u64, Ordering::Relaxed);
-                                        if let Ok(mut g) = times.lock() {
-                                            g.push(ms);
-                                        }
-                                        any_rendered = true;
-                                    }
-                                    Served::Placeholder => any_ph = true,
-                                    Served::Failed => any_failed = true,
-                                },
-                                Ok(None) => {}
-                                Err(e) => {
-                                    tracing::warn!("thumbs: {id}: {e}");
-                                    any_failed = true;
-                                }
-                            }
-                        }
-                        let slot = if any_failed {
-                            &failed
-                        } else if any_rendered {
-                            &rendered
-                        } else if any_ph {
-                            &placeholders
-                        } else if any_cached {
-                            &cached
-                        } else {
-                            &failed
-                        };
-                        slot.fetch_add(1, Ordering::Relaxed);
-                    }
-                    Err(e) => {
-                        tracing::warn!("thumbs: {id}: {e}");
-                        failed.fetch_add(1, Ordering::Relaxed);
+                let (outcome, written, ms) = self.warm_one(reader, &roots, id, sizes, how);
+                bytes.fetch_add(written, Ordering::Relaxed);
+                if !ms.is_empty() {
+                    if let Ok(mut g) = times.lock() {
+                        g.extend(ms);
                     }
                 }
-                let done = visited.fetch_add(1, Ordering::SeqCst) + 1;
+                let slot = match outcome {
+                    AssetOutcome::Rendered => &rendered,
+                    AssetOutcome::Cached => &cached,
+                    AssetOutcome::Placeholder => &placeholders,
+                    AssetOutcome::Failed => &failed,
+                    AssetOutcome::Skipped => &skipped,
+                };
+                slot.fetch_add(1, Ordering::Relaxed);
+                last_item.store(i, Ordering::SeqCst);
+                let done = base + finished.fetch_add(1, Ordering::SeqCst) + 1;
                 let due = last_progress.lock().is_ok_and(|mut g| {
                     if g.elapsed() >= Duration::from_millis(100) {
                         *g = Instant::now();
@@ -1100,7 +1200,7 @@ impl PreviewService {
                     progress(&Progress {
                         job: "thumbs".into(),
                         stage: "render".into(),
-                        pack: None,
+                        pack: pack_name(i),
                         done: done as u64,
                         total: total as u64,
                     });
@@ -1115,35 +1215,44 @@ impl PreviewService {
             }
             work();
         });
-        let done = visited.load(Ordering::SeqCst);
+        // Every claimed index was finished, and claims are consecutive from `base`.
+        job.next = next.load(Ordering::SeqCst).min(total);
+        debug_assert_eq!(job.next - base, finished.load(Ordering::SeqCst));
+        job.rendered += rendered.into_inner();
+        job.cached += cached.into_inner();
+        job.placeholders += placeholders.into_inner();
+        job.failed += failed.into_inner();
+        job.skipped += skipped.into_inner();
+        job.bytes_written += bytes.into_inner();
+        job.times.extend(times.into_inner().unwrap_or_default());
+        let last = last_item.load(Ordering::SeqCst);
         progress(&Progress {
             job: "thumbs".into(),
             stage: "render".into(),
-            pack: None,
-            done: done as u64,
+            pack: pack_name(last),
+            done: job.next as u64,
             total: total as u64,
         });
-        let mut t = times.into_inner().unwrap_or_default();
-        t.sort_by(|a, b| a.total_cmp(b));
-        let pct = |q: f64| -> f64 {
-            if t.is_empty() {
-                0.0
-            } else {
-                t[((q * t.len() as f64).ceil() as usize).clamp(1, t.len()) - 1]
-            }
-        };
-        Ok(ThumbsReport {
-            complete: done >= total,
-            assets: done as u64,
-            rendered: rendered.load(Ordering::Relaxed),
-            cached: cached.load(Ordering::Relaxed),
-            placeholders: placeholders.load(Ordering::Relaxed),
-            failed: failed.load(Ordering::Relaxed),
-            skipped: 0,
-            bytes_written: bytes.load(Ordering::Relaxed),
-            p50_ms: pct(0.50),
-            p95_ms: pct(0.95),
-            elapsed_ms: started.elapsed().as_millis() as u64,
-        })
+        Ok(())
+    }
+
+    /// `thumbs`: warm the cache for whole packs (budgeted, resumable by construction).
+    ///
+    /// Counts are per (asset, size): `rendered` were drawn now, `cached` were already in the
+    /// cache, `placeholders` have no renderer (or no files on this machine), `failed` could not
+    /// be rendered (now, or remembered from an earlier run). `assets` is the number of assets
+    /// visited.
+    ///
+    /// Contract v5 §19.24.1: [`PreviewService::warm_plan`], then one
+    /// [`PreviewService::warm_step`] with `req.budget`.
+    pub fn warm(
+        &self,
+        reader: &CatalogReader,
+        req: &ThumbsRequest,
+        progress: &(dyn Fn(&crate::analysis::Progress) + Sync),
+    ) -> Result<ThumbsReport, CatalogError> {
+        let mut job = self.warm_plan(reader, req)?;
+        self.warm_step(reader, &mut job, req.budget, progress)?;
+        Ok(job.report())
     }
 }
