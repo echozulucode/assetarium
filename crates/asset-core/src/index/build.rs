@@ -287,8 +287,13 @@ pub fn pack_signature(catalog: &Path, slug: &str) -> Result<Option<String>, Core
     for n in &names {
         stat_into(&mut h, n, &dir.join(n))?;
     }
-    Ok(Some(h.finalize().to_hex().to_string()))
+    Ok(Some(format!("{}{FORMATS_MARKER}", h.finalize().to_hex())))
 }
+
+/// Display-format marker of the stat signature (contract v5 §19.25.1): index media and Tier-0
+/// kinds of the §19.25.1 extensions come from `asset_core::formats`, so an index built before it
+/// rebuilds every pack's rows once on the next sync. Change it when that table changes.
+pub const FORMATS_MARKER: &str = "+fmt2";
 
 /// `packs.catalog_sig` as stored: the stat signature of the catalog files plus, when any of the
 /// pack's reference-bearing files has cached references, a marker `+r<REFS_VERSION>.<n>` with the
@@ -319,6 +324,8 @@ pub fn full_signature_v5(base: &str, refs_cached: usize, analysis: (usize, i64))
 const ANALYZED_EXTS: &[&str] = &[
     "gltf", "glb", "obj", "mtl", "fbx", "png", "jpg", "jpeg", "webp", "gif", "bmp", "tga", "xml",
     "json", "atlas", "wav", "ogg", "mp3", "flac", "ttf", "otf", "fnt",
+    // Contract v5 §19.25.2 (WP-72).
+    "svg", "swf", "stl", "3ds", "dxf", "tmx", "tsx", "mat",
 ];
 
 /// Analysis rows (not `refs`) of one blob: `(analyzer, version, json, created_at)`. A cache error
@@ -406,7 +413,7 @@ pub fn count_cached_analysis(
 ) -> Result<(usize, i64), CoreError> {
     let mut st = index.prepare(
         "SELECT DISTINCT f.hash FROM files f JOIN packs p ON p.id = f.pack_id \
-         WHERE p.slug = ?1 AND f.hash LIKE 'b3:%' AND f.ext IN ('gltf','glb','obj','mtl','fbx','png','jpg','jpeg','webp','gif','bmp','tga','xml','json','atlas','wav','ogg','mp3','flac','ttf','otf','fnt')",
+         WHERE p.slug = ?1 AND f.hash LIKE 'b3:%' AND f.ext IN ('gltf','glb','obj','mtl','fbx','png','jpg','jpeg','webp','gif','bmp','tga','xml','json','atlas','wav','ogg','mp3','flac','ttf','otf','fnt','svg','swf','stl','3ds','dxf','tmx','tsx','mat')",
     )?;
     let hashes = st
         .query_map([slug], |r| r.get::<_, String>(0))?
@@ -813,7 +820,25 @@ pub fn load_pack_with(
     for le in &ledger.entries {
         let ai = rows.assets.len();
         let active = le.status == LedgerStatus::Active;
-        let mut kind = le.media.clone();
+        // Index media and Tier-0 kind (contract v5 §19.25.1): the display table applies only to
+        // ledger media `other` whose representations all share one table extension. Grouping,
+        // the ledger and the manifest keep `other`.
+        let display = if le.media == "other" {
+            let exts: Vec<String> = le
+                .reps
+                .values()
+                .map(|r| crate::formats::ext_of(&r.p).unwrap_or_default())
+                .collect();
+            let exts: Vec<&str> = exts.iter().map(String::as_str).collect();
+            crate::formats::index_media_kind(crate::types::Media::Other, &exts)
+        } else {
+            None
+        };
+        let media: String = display.map_or_else(
+            || le.media.clone(),
+            |(m, _)| crate::manifest::media_name(m).to_owned(),
+        );
+        let mut kind = display.map_or_else(|| le.media.clone(), |(_, k)| k.to_owned());
         if active && le.media == "model" {
             for (fmt, rep) in &le.reps {
                 let is_gltf = matches!(fmt.as_str(), "gltf" | "glb")
@@ -842,7 +867,7 @@ pub fn load_pack_with(
                         ContentHash::B3(b) => envelopes.get(&b.to_string()),
                         ContentHash::Sha256(_) => None,
                     };
-                    (fmt.as_str(), le.media.as_str(), env.and_then(gated_index))
+                    (fmt.as_str(), media.as_str(), env.and_then(gated_index))
                 })
                 .collect();
             let reps: Vec<RepFacts<'_>> = gated
@@ -853,11 +878,11 @@ pub fn load_pack_with(
                     facts: facts.as_ref(),
                 })
                 .collect();
-            let af = merge_asset_facts(&le.media, &reps);
+            let af = merge_asset_facts(&media, &reps);
             if af.rig.is_some() {
                 rig = af.rig.clone();
             }
-            if le.media == "model" && af.animated {
+            if media == "model" && af.animated {
                 kind = "animation".to_owned();
             }
             if le.media == "image"
@@ -883,7 +908,7 @@ pub fn load_pack_with(
             handle: le.handle.to_string(),
             name: le.name.clone(),
             logical_key: le.key.clone(),
-            media: le.media.clone(),
+            media,
             kind,
             category: None,
             active,
@@ -990,7 +1015,8 @@ pub fn load_pack_with(
                 continue;
             };
             if let Some(ai) = rows.files[fi].asset {
-                if rows.assets[ai].active && rows.assets[ai].media == "image" {
+                // `image` kind only: a vector or drawing (§19.25.1) is never a sheet.
+                if rows.assets[ai].active && rows.assets[ai].kind == "image" {
                     rows.assets[ai].kind = "sheet".to_owned();
                 }
             }

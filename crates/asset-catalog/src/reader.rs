@@ -41,9 +41,9 @@ use crate::config::Config;
 use crate::dto::{
     AssetDetail, AssetHit, CategoryDto, CompanionDto, DoctorPack, DoctorReport, DriftDto,
     DriftExamples, FacetDto, FacetValueDto, FileHit, FolderAssetDto, FolderListingDto,
-    FolderPathDto, Hit, KindDto, KitDto, KitMembership, KitsResponse, MatchDto, PackDto, Problem,
-    RelatedAsset, RelatedResponse, RepDto, ScanPack, ScanReport, SearchResponse, SubfolderDto,
-    TagCount, TagDto, TagsResponse, TaxonomyResponse,
+    FolderPathDto, FormatDto, Hit, KindDto, KitDto, KitMembership, KitsResponse, MatchDto, PackDto,
+    Problem, RelatedAsset, RelatedResponse, RepDto, ScanPack, ScanReport, SearchResponse,
+    SubfolderDto, TagCount, TagDto, TagsResponse, TaxonomyResponse,
 };
 use crate::CatalogError;
 
@@ -307,8 +307,8 @@ impl CatalogReader {
             next_cursor: page.next_cursor,
             hits,
             warnings,
-            hidden_excluded: 0,
-            hidden_formats: Vec::new(),
+            hidden_excluded: page.hidden_excluded as u64,
+            hidden_formats: effective_hidden(&req.filters.exclude_formats, &req.filters.formats),
         })
     }
 
@@ -380,7 +380,15 @@ impl CatalogReader {
                     truncated: f.truncated,
                 })
                 .collect(),
-            formats: Vec::new(),
+            formats: l
+                .formats
+                .into_iter()
+                .map(|f| FormatDto {
+                    hidden: self.cfg.hidden_formats().contains(&f.name.to_lowercase()),
+                    name: f.name,
+                    count: f.count,
+                })
+                .collect(),
         })
     }
 
@@ -695,6 +703,21 @@ impl CatalogReader {
             .map_err(map_core_key)?
             .ok_or_else(|| CatalogError::NotFound(format!("no asset {}", key.trim())))
     }
+}
+
+/// The hidden formats a search applies (contract v5 §19.25.6): `exclude` minus the formats named
+/// in `formats`, lowercased, deduplicated, in the §19.25.6 order. Empty: nothing hidden.
+pub fn effective_hidden(exclude: &[String], formats: &[String]) -> Vec<String> {
+    let named: Vec<String> = formats.iter().map(|f| f.trim().to_lowercase()).collect();
+    let mut out: Vec<String> = Vec::new();
+    for e in exclude {
+        let e = e.trim().to_lowercase();
+        if !e.is_empty() && !named.contains(&e) && !out.contains(&e) {
+            out.push(e);
+        }
+    }
+    asset_core::formats::sort_formats(&mut out);
+    out
 }
 
 pub(crate) fn hit_dto(h: CoreHit) -> Hit {

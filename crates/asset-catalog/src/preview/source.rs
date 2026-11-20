@@ -18,6 +18,13 @@ pub enum PreviewSource {
     Font {
         path: String,
     },
+    /// A §19.25.1 display format drawn by its own renderer (contract v5 §19.25.3): `svg`, `swf`,
+    /// `dxf`, `tmx`, `tsx`, `mat` (`stl` and `3ds` are [`PreviewSource::Model`]).
+    Format {
+        /// Lowercase extension.
+        ext: String,
+        path: String,
+    },
     /// FBX-only models, sources, documents, archives, other.
     Placeholder {
         media: String,
@@ -47,6 +54,84 @@ fn badge_of(format: &str) -> String {
     }
 }
 
+/// Model representations in preview order (contract v5 §19.25.3): glb > gltf > obj > 3ds > stl.
+const MODEL_ORDER: [&str; 5] = ["glb", "gltf", "obj", "3ds", "stl"];
+/// Other display formats (§19.25.1), in a fixed order for the rare multi-format asset.
+const FORMAT_ORDER: [&str; 6] = ["svg", "swf", "dxf", "tmx", "tsx", "mat"];
+
+/// Display formats whose render key covers fetched dependencies (`rk:`, §19.25.3).
+pub const DEP_FORMATS: [&str; 4] = ["tmx", "tsx", "3ds", "mat"];
+
+/// Display formats the `raster` viewer shows through the view sizes (§19.25.5).
+pub const RASTER_FORMATS: [&str; 5] = ["svg", "swf", "tmx", "dxf", "mat"];
+
+/// The lowercase extension of a representation path.
+fn rep_ext(path: &str) -> Option<String> {
+    asset_core::formats::ext_of(path)
+}
+
+/// A format source for an asset with a §19.25.1 representation, before the media rules
+/// (contract v5 §19.25.3).
+fn choose_display(detail: &AssetDetail) -> Option<PreviewSource> {
+    let exts: Vec<(String, &crate::dto::RepDto)> = detail
+        .reps
+        .iter()
+        .filter_map(|r| rep_ext(&r.path).map(|e| (e, r)))
+        .collect();
+    if !exts
+        .iter()
+        .any(|(e, _)| asset_core::formats::display_format(e).is_some())
+    {
+        return None;
+    }
+    let by_ext = |want: &str| exts.iter().find(|(e, _)| e == want).map(|(_, r)| *r);
+    for f in MODEL_ORDER {
+        if let Some(r) = by_ext(f) {
+            return Some(PreviewSource::Model {
+                // glTF and OBJ keep their representation format ID (a model's texture
+                // companions are keyed by it); STL and 3DS are named by extension.
+                format: if matches!(f, "3ds" | "stl") {
+                    f.to_owned()
+                } else {
+                    r.format.clone()
+                },
+                path: r.path.clone(),
+            });
+        }
+    }
+    FORMAT_ORDER.iter().find_map(|f| {
+        by_ext(f).map(|r| PreviewSource::Format {
+            ext: (*f).to_owned(),
+            path: r.path.clone(),
+        })
+    })
+}
+
+/// The extension whose render key covers dependencies (§19.25.3), if the source has one.
+pub fn dep_ext(source: &PreviewSource) -> Option<&str> {
+    match source {
+        PreviewSource::Model { format, .. } if format == "3ds" => Some("3ds"),
+        PreviewSource::Format { ext, .. } if DEP_FORMATS.contains(&ext.as_str()) => {
+            Some(ext.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// The source is shown by the `raster` viewer (§19.25.5): svg, swf, tmx, dxf, mat.
+pub fn is_raster(source: &PreviewSource) -> bool {
+    matches!(source, PreviewSource::Format { ext, .. } if RASTER_FORMATS.contains(&ext.as_str()))
+}
+
+/// `rk:` + BLAKE3(`<ext>\n` + source blob + `\n` + sorted dependency blobs joined by `\n`)
+/// (contract v5 §19.25.3).
+pub fn dep_key(ext: &str, source_hash: &str, dep_hashes: &[String]) -> String {
+    let mut parts: Vec<&str> = dep_hashes.iter().map(String::as_str).collect();
+    parts.sort_unstable();
+    let text = format!("{ext}\n{source_hash}\n{}", parts.join("\n"));
+    format!("rk:{}", blake3::hash(text.as_bytes()).to_hex())
+}
+
 /// Choose from an asset's representations (tombstoned assets: placeholder).
 pub fn choose(detail: &AssetDetail) -> PreviewSource {
     let first_badge = || {
@@ -63,6 +148,9 @@ pub fn choose(detail: &AssetDetail) -> PreviewSource {
     };
     if detail.status == "tombstoned" || detail.reps.is_empty() {
         return placeholder(first_badge());
+    }
+    if let Some(src) = choose_display(detail) {
+        return src;
     }
     let rep = |f: &str| detail.reps.iter().find(|r| r.format == f);
     let pick = |order: &[&str]| order.iter().find_map(|f| rep(f));
@@ -147,9 +235,20 @@ pub(crate) fn render_key_with(
                 _ => rep_hash(path),
             }
         }
+        // STL and the dependency-free display formats: the source blob (§19.25.3). 3DS, TMX,
+        // TSX and MAT here have no resolved dependencies (`PreviewService` passes them to
+        // [`dep_key`]).
+        PreviewSource::Model { format, path } if format == "stl" => rep_hash(path),
+        PreviewSource::Model { format, path } if format == "3ds" => {
+            dep_key("3ds", &rep_hash(path), &[])
+        }
         PreviewSource::Model { format, path } => {
             composite_key("model", &rep_hash(path), detail, format, companion_hash)
         }
+        PreviewSource::Format { ext, path } if DEP_FORMATS.contains(&ext.as_str()) => {
+            dep_key(ext, &rep_hash(path), &[])
+        }
+        PreviewSource::Format { path, .. } => rep_hash(path),
     }
 }
 
@@ -266,5 +365,54 @@ mod tests {
         let mut d = detail("image", &[("png", "a.png", "b3:aa")], &[]);
         d.status = "tombstoned".into();
         assert!(matches!(choose(&d), PreviewSource::Placeholder { .. }));
+    }
+
+    #[test]
+    fn display_formats_choose_before_media_rules() {
+        // an SVG whose index media is still `other` (before the fmt2 sync) gets its renderer
+        let d = detail("other", &[("svg", "a/x.svg", "b3:5f")], &[]);
+        let s = choose(&d);
+        assert_eq!(
+            s,
+            PreviewSource::Format {
+                ext: "svg".into(),
+                path: "a/x.svg".into()
+            }
+        );
+        assert!(is_raster(&s));
+        assert_eq!(render_key(&d, &s), "b3:5f");
+        // STL: a model, keyed by its blob; 3DS: an `rk:` key
+        let d = detail("model", &[("stl", "m.STL", "b3:57")], &[]);
+        let s = choose(&d);
+        assert!(matches!(s, PreviewSource::Model { ref format, .. } if format == "stl"));
+        assert_eq!(render_key(&d, &s), "b3:57");
+        assert!(!is_raster(&s));
+        let d = detail("model", &[("3ds", "m.3ds", "b3:3d")], &[]);
+        let s = choose(&d);
+        assert_eq!(dep_ext(&s), Some("3ds"));
+        assert!(render_key(&d, &s).starts_with("rk:"));
+        // glb beats 3ds and stl
+        let d = detail(
+            "model",
+            &[("stl", "m.stl", "b3:57"), ("glb", "m.glb", "b3:0b")],
+            &[],
+        );
+        assert!(matches!(choose(&d), PreviewSource::Model { ref format, .. } if format == "glb"));
+        // TSX: a format source (sheet viewer, not raster); MAT: raster
+        let d = detail("other", &[("tsx", "t.tsx", "b3:75")], &[]);
+        let s = choose(&d);
+        assert!(!is_raster(&s) && dep_ext(&s) == Some("tsx"));
+        let d = detail("other", &[("mat", "m.mat", "b3:4a")], &[]);
+        assert!(is_raster(&choose(&d)));
+        // dependency keys: order-independent, change with any dependency blob
+        let k1 = dep_key("tmx", "b3:01", &["b3:bb".into(), "b3:aa".into()]);
+        let k2 = dep_key("tmx", "b3:01", &["b3:aa".into(), "b3:bb".into()]);
+        let k3 = dep_key("tmx", "b3:01", &["b3:aa".into(), "b3:cc".into()]);
+        assert_eq!(k1, k2);
+        assert_ne!(k1, k3);
+        assert_ne!(
+            k1,
+            dep_key("tsx", "b3:01", &["b3:aa".into(), "b3:bb".into()])
+        );
     }
 }

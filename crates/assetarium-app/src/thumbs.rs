@@ -46,6 +46,25 @@ pub trait ThumbSource: Send + Sync {
         req: &ThumbsRequest,
         progress: &(dyn Fn(&asset_catalog::analysis::Progress) + Sync),
     ) -> Result<ThumbsReport, CatalogError>;
+    /// A view size (1024 / 2048 PNG) of a `raster`-viewer asset from the cache only (contract v5
+    /// §19.25.3); `NotFound` for any other asset. Never reads asset files.
+    fn cached_view(
+        &self,
+        _reader: &CatalogReader,
+        _asset: &str,
+        _size: u32,
+    ) -> Result<Option<Thumb>, CatalogError> {
+        Err(CatalogError::NotFound("no view sizes here".into()))
+    }
+    /// A view size rendered on demand (never by `thumbs` jobs, §19.25.3).
+    fn view(
+        &self,
+        _reader: &CatalogReader,
+        _asset: &str,
+        _size: u32,
+    ) -> Result<Thumb, CatalogError> {
+        Err(CatalogError::NotFound("no view sizes here".into()))
+    }
 }
 
 /// [`ThumbSource`] over `PreviewService`, created on first use so that starting the app never
@@ -98,6 +117,17 @@ impl ThumbSource for PreviewThumbs {
         progress: &(dyn Fn(&asset_catalog::analysis::Progress) + Sync),
     ) -> Result<ThumbsReport, CatalogError> {
         self.svc()?.warm(reader, req, progress)
+    }
+    fn cached_view(
+        &self,
+        reader: &CatalogReader,
+        asset: &str,
+        size: u32,
+    ) -> Result<Option<Thumb>, CatalogError> {
+        self.svc()?.cached_view(reader, asset, size)
+    }
+    fn view(&self, reader: &CatalogReader, asset: &str, size: u32) -> Result<Thumb, CatalogError> {
+        self.svc()?.view(reader, asset, size)
     }
 }
 
