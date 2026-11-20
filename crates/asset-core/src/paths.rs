@@ -358,6 +358,10 @@ fn mime_for_ext(ext: &str) -> Option<&'static str> {
         "woff" => "font/woff",
         "woff2" => "font/woff2",
         "fnt" | "xml" | "json" | "atlas" => "text/plain; charset=utf-8",
+        // Contract v5 §19.25 (WP-72): the 3D viewer loads STL and 3DS bytes. SVG, SWF, TMX, TSX,
+        // MAT and DXF are never served (415); viewers show their rasterizations.
+        "stl" => "model/stl",
+        "3ds" => "application/octet-stream",
         _ => return None,
     })
 }

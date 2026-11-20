@@ -6,6 +6,9 @@
 //!   Cached thumbs answer at once; misses go to the thumbnail pool and answer when rendered.
 //!   `Cache-Control: max-age=31536000, immutable` (the `v` token changes with the content).
 //!
+//!   View sizes 1024 and 2048 (contract v5 §19.25.3) answer PNG for `raster`-viewer assets only
+//!   (any other asset: 404); they are rendered on demand, never by `thumbs` jobs.
+//!
 //! The `v` token is [`thumb_token`]: a digest of the render key and the served bytes, so it is
 //! content-addressed and also changes when the renderer version changes (the key does not carry
 //! it). A request whose `v` is not the token of what is served (an empty `v` from a card whose
@@ -25,6 +28,19 @@ use crate::AppCore;
 pub const THUMB_SIZES: [u32; 4] = [64, 128, 256, 512];
 
 pub const IMMUTABLE: &str = "max-age=31536000, immutable";
+
+/// View sizes of the `raster` viewer (`asset_render::VIEW_SIZES`, contract v5 §19.25.3): exact
+/// values only, never snapped to.
+pub const VIEW_SIZES: [u32; 2] = asset_catalog::preview::VIEW_SIZES;
+
+/// A request size: a view size as it is, anything else snapped to a thumbnail size.
+pub fn request_size(px: u32) -> u32 {
+    if VIEW_SIZES.contains(&px) {
+        px
+    } else {
+        snap_size(px)
+    }
+}
 
 pub fn snap_size(px: u32) -> u32 {
     THUMB_SIZES
@@ -144,7 +160,7 @@ fn parse_thumb(req: &Request<Vec<u8>>) -> Option<(String, u32, Option<String>)> 
         .query()
         .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("v=")))
         .map(str::to_owned);
-    Some((id.to_owned(), snap_size(size), v))
+    Some((id.to_owned(), request_size(size), v))
 }
 
 pub(crate) fn thumb_response(t: &Thumb, v: Option<&str>, head: bool) -> Response<Vec<u8>> {
@@ -203,14 +219,20 @@ pub fn serve_thumb(
     if s.reader.snapshot().row_of(&id).is_none() {
         return respond(plain(StatusCode::NOT_FOUND, "unknown asset"));
     }
+    let view = VIEW_SIZES.contains(&size);
     let cached = crate::commands::guarded("thumbnail cache", || {
-        s.thumbs
-            .cached(&s.reader, &id, size)
-            .map_err(crate::commands::cat_err)
+        if view {
+            s.thumbs.cached_view(&s.reader, &id, size)
+        } else {
+            s.thumbs.cached(&s.reader, &id, size)
+        }
+        .map_err(crate::commands::cat_err)
     });
     match cached {
         Ok(Some(t)) => {
-            core.inner.remember_token(&id, &t);
+            if !view {
+                core.inner.remember_token(&id, &t);
+            }
             respond(thumb_response(&t, v.as_deref(), head))
         }
         Ok(None) => core.inner.pool.request(
@@ -239,6 +261,15 @@ mod tests {
         assert_eq!(snap_size(65), 128);
         assert_eq!(snap_size(200), 256);
         assert_eq!(snap_size(4000), 512);
+    }
+
+    #[test]
+    fn view_sizes_pass_unsnapped() {
+        assert_eq!(request_size(1024), 1024);
+        assert_eq!(request_size(2048), 2048);
+        assert_eq!(request_size(1000), 512);
+        assert_eq!(request_size(4096), 512);
+        assert_eq!(request_size(100), 128);
     }
 
     #[test]

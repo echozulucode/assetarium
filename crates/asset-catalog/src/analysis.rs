@@ -285,6 +285,46 @@ pub(crate) struct PackView<'a> {
     roots: &'a Roots,
     pack: &'a PackId,
     by_key: Cow<'a, HashMap<String, FileEntry>>,
+    /// `unity-guid:` lookups per MAT folder (contract v5 §19.25.4), shared by every fetcher of
+    /// this view (and, for the preview service, by every view of one manifest).
+    guids: Arc<GuidMemo>,
+}
+
+/// URI prefix of a Unity texture reference in a `.mat` (contract v5 §19.25.2).
+pub(crate) const UNITY_GUID: &str = "unity-guid:";
+/// `.meta` files scanned per MAT folder for a GUID (§19.25.4).
+pub(crate) const MAX_META_FILES: usize = 512;
+/// Largest `.meta` file read (§19.25.4).
+pub(crate) const MAX_META_BYTES: u64 = 64 * 1024;
+/// Bytes of a `.meta` file searched for `guid:` (§19.25.4).
+const META_SCAN_BYTES: usize = 4 * 1024;
+
+/// GUID -> target file key per MAT folder key, built once from the `.meta` files (§19.25.4).
+#[derive(Debug, Default)]
+pub(crate) struct GuidMemo {
+    by_dir: parking_lot::Mutex<HashMap<String, Arc<HashMap<String, String>>>>,
+}
+
+/// The folder part of a key or path (`""` at the pack root).
+fn folder_of(p: &str) -> &str {
+    p.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+/// The `guid:` value in the first [`META_SCAN_BYTES`] of a Unity `.meta` file: 32 hex digits,
+/// lowercased.
+fn meta_guid(bytes: &[u8]) -> Option<String> {
+    let head = &bytes[..bytes.len().min(META_SCAN_BYTES)];
+    let text = String::from_utf8_lossy(head);
+    for line in text.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("guid:") else {
+            continue;
+        };
+        let g = rest.trim();
+        if g.len() == 32 && g.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Some(g.to_ascii_lowercase());
+        }
+    }
+    None
 }
 
 /// Entries by `RelPath::key()`, as a [`PackView`] looks them up.
@@ -302,6 +342,7 @@ impl<'a> PackView<'a> {
             roots,
             pack,
             by_key: Cow::Owned(by_key(entries)),
+            guids: Arc::default(),
         }
     }
 
@@ -311,7 +352,136 @@ impl<'a> PackView<'a> {
             roots,
             pack,
             by_key: Cow::Borrowed(map),
+            guids: Arc::default(),
         }
+    }
+
+    /// A view over a whole manifest that is kept between calls, with its GUID memo (the preview
+    /// service keeps one per pack release, contract v5 §19.25.4).
+    pub(crate) fn shared(
+        roots: &'a Roots,
+        pack: &'a PackId,
+        map: &'a HashMap<String, FileEntry>,
+        guids: Arc<GuidMemo>,
+    ) -> Self {
+        PackView {
+            roots,
+            pack,
+            by_key: Cow::Borrowed(map),
+            guids,
+        }
+    }
+
+    /// The manifest file a dependency URI of `source` names (contract v5 §19.25.4), without
+    /// reading it: relative to the source file, `..` only while inside the pack, a file of this
+    /// view by `RelPath::key()`. `unity-guid:<hex>` resolves for a `.mat` source only, through the
+    /// `.meta` files of the MAT's folder, its parent and the parent's direct subfolders (which
+    /// are read, bounded, once per folder). `Err` carries a fixed reason; `transient` is set when
+    /// a `.meta` file could not be read for a passing reason (nothing is memoized then).
+    pub(crate) fn resolve_dep(
+        &self,
+        source: &RelPath,
+        uri: &str,
+        mode: UriMode,
+        transient: &Cell<bool>,
+    ) -> Result<FileEntry, String> {
+        if let Some(guid) = uri.strip_prefix(UNITY_GUID) {
+            return self.resolve_guid(source, guid, transient);
+        }
+        let text = normalize_uri(uri, mode)?;
+        let find = |k: &str| self.by_key.get(k).map(|e| e.rel.clone());
+        let rel = refs::resolve_target(source, &text, &find)
+            .map_err(|u| format!("unresolved:{}", u.as_str()))?;
+        self.by_key
+            .get(&rel.key())
+            .cloned()
+            .ok_or_else(|| "not in the manifest".to_owned())
+    }
+
+    /// `unity-guid:` references of `source` resolve without reading (its folder's `.meta`
+    /// files were scanned already through this view's memo).
+    pub(crate) fn guid_ready(&self, source: &RelPath) -> bool {
+        let dir = folder_of(&source.key()).to_owned();
+        self.guids.by_dir.lock().contains_key(&dir)
+    }
+
+    fn resolve_guid(
+        &self,
+        source: &RelPath,
+        guid: &str,
+        transient: &Cell<bool>,
+    ) -> Result<FileEntry, String> {
+        if source.ext_lower().as_deref() != Some("mat") {
+            return Err("unresolved:unity_guid_outside_mat".into());
+        }
+        let guid = guid.trim().to_ascii_lowercase();
+        if guid.len() != 32 || !guid.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("unresolved:bad_guid".into());
+        }
+        let dir = folder_of(&source.key()).to_owned();
+        let memo = self.guids.by_dir.lock().get(&dir).cloned();
+        let map = match memo {
+            Some(m) => m,
+            None => {
+                let (m, passing) = self.scan_metas(&dir);
+                let m = Arc::new(m);
+                if passing {
+                    transient.set(true);
+                } else {
+                    self.guids.by_dir.lock().insert(dir, m.clone());
+                }
+                m
+            }
+        };
+        let target = map
+            .get(&guid)
+            .ok_or_else(|| "unresolved:guid_not_found".to_owned())?;
+        self.by_key
+            .get(target)
+            .cloned()
+            .ok_or_else(|| "not in the manifest".to_owned())
+    }
+
+    /// GUID -> target key from the `.meta` files around `dir` (§19.25.4): the folder itself
+    /// first, then its parent, then the parent's other direct subfolders; at most
+    /// [`MAX_META_FILES`] files of at most [`MAX_META_BYTES`]. The flag is true when a file could
+    /// not be read for a passing reason.
+    fn scan_metas(&self, dir: &str) -> (HashMap<String, String>, bool) {
+        let parent = folder_of(dir);
+        let rank = |k: &str| -> Option<u8> {
+            let f = folder_of(k);
+            if f == dir {
+                Some(0)
+            } else if f == parent {
+                Some(1)
+            } else if !f.is_empty() && folder_of(f) == parent {
+                Some(2)
+            } else {
+                None
+            }
+        };
+        let mut metas: Vec<(u8, &String, &FileEntry)> = self
+            .by_key
+            .iter()
+            .filter(|(k, e)| k.ends_with(".meta") && e.size <= MAX_META_BYTES)
+            .filter_map(|(k, e)| rank(k).map(|r| (r, k, e)))
+            .collect();
+        metas.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+        metas.truncate(MAX_META_FILES);
+        let mut out: HashMap<String, String> = HashMap::new();
+        let mut passing = false;
+        for (_, k, e) in metas {
+            match self.read(e, MAX_META_BYTES) {
+                Ok(bytes) => {
+                    if let Some(g) = meta_guid(&bytes) {
+                        let target = k[..k.len() - ".meta".len()].to_owned();
+                        out.entry(g).or_insert(target);
+                    }
+                }
+                Err(err) => passing |= err.is_transient(),
+            }
+        }
+        (out, passing)
     }
 
     pub(crate) fn read(&self, e: &FileEntry, max: u64) -> Result<Vec<u8>, ReadFail> {
@@ -377,25 +547,19 @@ impl Fetcher<'_> {
         if n > MAX_FETCH_CALLS {
             return Err("limit:fetch_calls".into());
         }
-        let text = normalize_uri(uri, self.mode)?;
-        let find = |k: &str| self.view.by_key.get(k).map(|e| e.rel.clone());
-        let rel = refs::resolve_target(self.source, &text, &find)
-            .map_err(|u| format!("unresolved:{}", u.as_str()))?;
-        let key = rel.key();
+        let entry = self
+            .view
+            .resolve_dep(self.source, uri, self.mode, &self.transient)?;
+        let key = entry.rel.key();
         if let Some(b) = self.memo.borrow().get(&key) {
             return Ok(b.clone());
         }
-        let entry = self
-            .view
-            .by_key
-            .get(&key)
-            .ok_or_else(|| "not in the manifest".to_owned())?;
         let before = self.used.get();
         if before.saturating_add(entry.size) > self.limit {
             return Err("limit:fetch_bytes".into());
         }
         self.used.set(before + entry.size);
-        match self.view.read(entry, self.limit) {
+        match self.view.read(&entry, self.limit) {
             Ok(bytes) => {
                 if self.memo_bytes.get() + entry.size <= MEMO_BYTES {
                     self.memo_bytes.set(self.memo_bytes.get() + entry.size);

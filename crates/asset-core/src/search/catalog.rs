@@ -88,6 +88,9 @@ pub struct SearchPage<H> {
     pub total: usize,
     pub hits: Vec<H>,
     pub next_cursor: Option<String>,
+    /// Asset level: matching assets left out because every representation format is in
+    /// `Filters::exclude_formats` (contract v5 §19.25.6); not counted in `total`.
+    pub hidden_excluded: usize,
 }
 
 pub const DEFAULT_LIMIT: usize = 20;
@@ -195,7 +198,21 @@ impl KindTree {
         for k in ["sprite", "tile", "sheet", "texture", "ui", "icon"] {
             parent.insert(k.to_owned(), "image".to_owned());
         }
-        Self { parent }
+        let mut t = Self { parent };
+        t.add_builtins();
+        t
+    }
+
+    /// The built-in Tier-0 kinds of the display formats (contract v5 §19.25.1): `vector` and
+    /// `drawing` under `image`, unless the taxonomy places them itself.
+    fn add_builtins(&mut self) {
+        for (name, _, parent) in crate::formats::BUILTIN_KINDS {
+            if let Some(p) = parent {
+                self.parent
+                    .entry(name.to_owned())
+                    .or_insert_with(|| p.to_owned());
+            }
+        }
     }
 
     /// Read the `kinds` map of a `taxonomy.yaml`; `taxonomy_v1()` when it cannot be read.
@@ -211,7 +228,9 @@ impl KindTree {
                 }
             }
         }
-        Self { parent }
+        let mut t = Self { parent };
+        t.add_builtins();
+        t
     }
 
     /// `kind` and every kind below it.
@@ -1126,6 +1145,16 @@ impl Catalog {
             r.formats = Some(fm);
             r.format_exts = Some(ex);
         }
+        // Hidden formats (contract v5 §19.25.6): the effective set is the exclusion minus the
+        // formats asked for by name. Unknown formats exclude nothing.
+        let shown = lower(&f.formats);
+        r.excluded = lower(&f.exclude_formats)
+            .iter()
+            .filter(|x| !shown.contains(x))
+            .filter_map(|x| self.dict.formats.get(x))
+            .collect();
+        r.excluded.sort_unstable();
+        r.excluded.dedup();
         if let Some(folder) = &f.folder {
             let n = key_of(folder.replace('\\', "/").trim_matches('/'));
             if !n.is_empty() {
@@ -1199,6 +1228,14 @@ impl Catalog {
             }
         }
         self.asset_props_ok(r, a)
+    }
+
+    /// Every representation format of `a` is excluded (contract v5 §19.25.6). An asset without
+    /// formats is never hidden.
+    fn hidden(r: &Resolved, a: &AssetMeta) -> bool {
+        !r.excluded.is_empty()
+            && !a.formats.is_empty()
+            && a.formats.iter().all(|f| r.excluded.contains(f))
     }
 
     fn asset_props_ok(&self, r: &Resolved, a: &AssetMeta) -> bool {
@@ -1301,6 +1338,7 @@ impl Catalog {
         let resolved = self.resolve(&req.filters);
 
         let mut hits: Vec<(i64, u32)> = Vec::new();
+        let mut hidden_excluded = 0usize;
         if !resolved.nothing {
             match req.level {
                 Level::Assets => {
@@ -1308,7 +1346,14 @@ impl Catalog {
                         if !self.asset_ok(&resolved, a, e) {
                             continue;
                         }
-                        push_score(&compiled, e, i, &mut hits);
+                        let Some(sc) = score_of(&compiled, e) else {
+                            continue;
+                        };
+                        if Self::hidden(&resolved, a) {
+                            hidden_excluded += 1;
+                            continue;
+                        }
+                        hits.push((sc, i as u32));
                     }
                 }
                 Level::Files => {
@@ -1342,6 +1387,7 @@ impl Catalog {
             total,
             hits: out,
             next_cursor,
+            hidden_excluded,
         })
     }
 
@@ -1424,7 +1470,7 @@ impl Catalog {
                     .iter()
                     .map(|&f| self.dict.formats.val(f).to_owned())
                     .collect();
-                v.sort();
+                crate::formats::sort_formats(&mut v);
                 v
             },
             status: if a.active {
@@ -1454,6 +1500,15 @@ impl Catalog {
             },
             matched: self.matched(e, cq, name, &f.path),
         }
+    }
+}
+
+/// The score of an entry under the compiled query (`0` with no query), `None` when it does not
+/// match.
+fn score_of(compiled: &Option<CompiledQuery>, e: &Entry) -> Option<i64> {
+    match compiled {
+        Some(cq) => cq.score(&e.fields(), i64::from(e.penalty)),
+        None => Some(0),
     }
 }
 
@@ -1501,6 +1556,8 @@ struct Resolved {
     tile: Option<u32>,
     facets: Vec<(u32, Vec<u32>)>,
     status: StatusFilter,
+    /// Effective hidden formats (sorted format IDs, §19.25.6); empty: nothing hidden.
+    excluded: Vec<u32>,
 }
 
 impl Resolved {
@@ -1549,6 +1606,13 @@ fn query_hash(q: &str, f: &Filters, level: Level) -> String {
         format!("{:?}", f.status),
     ]
     .join("\u{1e}");
+    // Hidden formats (contract v5 §19.25.6) bind the cursor only when there are some, so a
+    // search without them keeps the cursors it always had (CLI scripts and oracles).
+    let canon = if f.exclude_formats.is_empty() {
+        canon
+    } else {
+        format!("{canon}\u{1e}hide={}", sorted(&f.exclude_formats))
+    };
     blake3::hash(canon.as_bytes()).to_hex()[..8].to_owned()
 }
 
@@ -1634,6 +1698,9 @@ pub struct RankedRows {
     pub epoch: String,
     pub generation: i64,
     pub rows: Vec<u32>,
+    /// Matching assets left out because every representation format is in
+    /// `Filters::exclude_formats` (contract v5 §19.25.6).
+    pub hidden_excluded: usize,
 }
 
 /// Counts of the current result set per facet value (WP-44). `values` sorted by count desc, then
@@ -1646,7 +1713,13 @@ pub struct FacetCounts {
     pub facets: Vec<(String, Vec<(String, usize)>)>,
     /// Values beyond `max_values`, per facet.
     pub other: Vec<(String, usize)>,
+    /// Matching assets left out because every representation format is in
+    /// `Filters::exclude_formats` (contract v5 §19.25.6): counted in the `format` group only.
+    pub hidden_excluded: usize,
 }
+
+/// The `format` facet group is never cut below this many values (contract v5 §19.25.6).
+pub const MIN_FORMAT_VALUES: usize = 200;
 
 impl Catalog {
     /// Asset level only, no limit or cursor; same grammar, filters, ranking and ties as
@@ -1661,34 +1734,53 @@ impl Catalog {
         let q = normalize_query(query);
         let parsed = parse(&q);
         let compiled = CompiledQuery::compile(&parsed)?;
-        let hits = self.matching_assets(&compiled, filters);
-        let mut hits = hits;
+        let (mut hits, hidden) = self.matching_assets(&compiled, filters);
         hits.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         Ok(RankedRows {
             epoch: self.epoch.clone(),
             generation: self.generation,
             rows: hits.into_iter().map(|(_, i)| i).collect(),
+            hidden_excluded: hidden.len(),
         })
     }
 
-    /// `(score, row)` of every asset that passes `filters` and the compiled query, unsorted.
+    /// `(score, row)` of every asset that passes `filters` and the compiled query, unsorted, and
+    /// the rows of those among them whose formats are all hidden (contract v5 §19.25.6), which
+    /// the first list leaves out. Matching runs once, without the exclusion.
     fn matching_assets(
         &self,
         compiled: &Option<CompiledQuery>,
         filters: &Filters,
-    ) -> Vec<(i64, u32)> {
+    ) -> (Vec<(i64, u32)>, Vec<u32>) {
         let resolved = self.resolve(filters);
         let mut hits: Vec<(i64, u32)> = Vec::new();
+        let mut hidden: Vec<u32> = Vec::new();
         if resolved.nothing {
-            return hits;
+            return (hits, hidden);
+        }
+        if resolved.excluded.is_empty() {
+            for (i, (a, e)) in self.assets.iter().zip(&self.asset_entries).enumerate() {
+                if !self.asset_ok(&resolved, a, e) {
+                    continue;
+                }
+                push_score(compiled, e, i, &mut hits);
+            }
+            return (hits, hidden);
         }
         for (i, (a, e)) in self.assets.iter().zip(&self.asset_entries).enumerate() {
             if !self.asset_ok(&resolved, a, e) {
                 continue;
             }
-            push_score(compiled, e, i, &mut hits);
+            let Some(sc) = score_of(compiled, e) else {
+                continue;
+            };
+            if Self::hidden(&resolved, a) {
+                hidden.push(i as u32);
+            } else {
+                hits.push((sc, i as u32));
+            }
         }
-        hits
+        (hits, hidden)
     }
 
     /// Hits for rows of this snapshot, in the given order; `None` for an out-of-range row.
@@ -1732,7 +1824,7 @@ impl Catalog {
         }
         let q = normalize_query(query);
         let compiled = CompiledQuery::compile(&parse(&q))?;
-        let rows = self.matching_assets(&compiled, filters);
+        let (rows, hidden) = self.matching_assets(&compiled, filters);
 
         const FIXED: [&str; 10] = [
             "pack",
@@ -1812,6 +1904,13 @@ impl Catalog {
                 add(self.dict.facet_names.val(n), self.dict.facet_values.val(v));
             }
         }
+        // Fully hidden rows count in the `format` group only, so hidden formats still list
+        // with their counts (contract v5 §19.25.6).
+        for &i in &hidden {
+            for &f in self.assets[i as usize].formats.iter() {
+                add("format", self.dict.formats.val(f));
+            }
+        }
 
         let mut facets: Vec<(String, Vec<(String, usize)>)> = Vec::new();
         let mut other: Vec<(String, usize)> = Vec::new();
@@ -1831,10 +1930,18 @@ impl Catalog {
                 continue;
             }
             let mut v: Vec<(String, usize)> = m.into_iter().collect();
-            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            if v.len() > max_values {
-                other.push((name.clone(), v.len() - max_values));
-                v.truncate(max_values);
+            // Formats are listed alphabetically and never cut below MIN_FORMAT_VALUES
+            // (contract v5 §19.25.6); every other group by count.
+            let cap = if name == "format" {
+                v.sort_by(|a, b| crate::formats::format_order(&a.0, &b.0));
+                max_values.max(MIN_FORMAT_VALUES)
+            } else {
+                v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                max_values
+            };
+            if v.len() > cap {
+                other.push((name.clone(), v.len() - cap));
+                v.truncate(cap);
             }
             facets.push((name, v));
         }
@@ -1842,6 +1949,7 @@ impl Catalog {
             total: rows.len(),
             facets,
             other,
+            hidden_excluded: hidden.len(),
         })
     }
 }
