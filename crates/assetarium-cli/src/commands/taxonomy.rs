@@ -1,4 +1,5 @@
-//! `taxonomy` command. Owner: WP-21. Contract: implementation-plan §9, §10 (`list_taxonomy`).
+//! `taxonomy` command. Owner: WP-21. Contract: implementation-plan §9, §10 (`list_taxonomy`),
+//! §19.25.6 (formats with `hidden`).
 //! This file owns its own `Args`; `main.rs` only dispatches.
 
 use std::process::ExitCode;
@@ -44,6 +45,15 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
                     c.kinds.join(","),
                     c.count,
                     if c.unlisted { "  not in taxonomy" } else { "" }
+                );
+            }
+            // contract v5 §19.25.6: alphabetical as the reader returns them, hidden ones marked
+            for f in &t.formats {
+                println!(
+                    "format {}  {}{}",
+                    f.name,
+                    f.count,
+                    if f.hidden { "  hidden" } else { "" }
                 );
             }
             for f in &t.facets {

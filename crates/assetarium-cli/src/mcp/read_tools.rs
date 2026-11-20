@@ -38,7 +38,7 @@ pub struct SearchParams {
     /// Every one of these tags must be present.
     #[serde(default)]
     pub tags: Vec<String>,
-    /// Only assets that have one of these representation formats (gltf, glb, fbx, obj, png, ...).
+    /// Only assets that have one of these representation formats (gltf, glb, fbx, obj, png, ...). A format named here is shown even when it is hidden on this machine.
     #[serde(default)]
     pub formats: Vec<String>,
     /// Pack-relative folder prefix, e.g. "Dungeon/gltf".
@@ -56,6 +56,9 @@ pub struct SearchParams {
     /// nextCursor from a previous call, for the next page.
     #[serde(default)]
     pub cursor: Option<String>,
+    /// Also return assets whose only formats are hidden on this machine (by default url and xml); default false. list_taxonomy marks the hidden formats.
+    #[serde(default)]
+    pub include_hidden_formats: bool,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -146,6 +149,43 @@ fn text_of_asset(a: &asset_catalog::dto::AssetHit) -> String {
             format!(" ({})", a.status)
         }
     )
+}
+
+/// The formats `search_assets` hides (contract v5 §19.25.6): this machine's hidden formats (read at
+/// start-up) minus the formats named in `formats`; none with `include_hidden_formats`.
+pub(crate) fn exclude_formats(hidden: &[String], formats: &[String], include: bool) -> Vec<String> {
+    if include {
+        Vec::new()
+    } else {
+        asset_catalog::reader::effective_hidden(hidden, formats)
+    }
+}
+
+/// The `search_assets` note about assets left out by hidden formats (contract v5 §19.25.6).
+pub(crate) fn hidden_note(excluded: u64, hidden: &[String]) -> Option<String> {
+    (excluded > 0).then(|| {
+        format!(
+            "{excluded} more assets are in formats hidden on this machine ({}); name the format in formats or pass include_hidden_formats: true.",
+            hidden.join(", ")
+        )
+    })
+}
+
+/// The `formats:` line of `list_taxonomy` (contract v5 §19.25.6): alphabetical as the reader
+/// returns them, hidden ones marked.
+pub(crate) fn formats_text(formats: &[asset_catalog::dto::FormatDto]) -> String {
+    formats
+        .iter()
+        .map(|f| {
+            format!(
+                "{} {}{}",
+                f.name,
+                f.count,
+                if f.hidden { " (hidden)" } else { "" }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn notes(text: &mut String, warnings: &[String]) {
@@ -248,7 +288,7 @@ fn with_hint(e: String, hint: &str) -> String {
 
 #[tool_router(router = read_tool_router, vis = "pub(super)")]
 impl Server {
-    /// Search the user's game asset packs by name, path, tags, kind and category. Returns ranked logical assets (one per model or image, however many formats it has) with ID, handle, kind, pack and formats. Follow up with get_asset for details.
+    /// Search the user's game asset packs by name, path, tags, kind and category. Returns ranked logical assets (one per model or image, however many formats it has) with ID, handle, kind, pack and formats. Assets whose only formats are hidden on this machine are left out and counted unless a format is named in formats or include_hidden_formats is true. Follow up with get_asset for details.
     #[tool(
         output_schema = schema_for_type::<SearchResponse>(),
         annotations(title = "Search assets", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
@@ -262,6 +302,11 @@ impl Server {
             Err(e) => return Ok(fail(e)),
         };
         tracing::info!(tool = "search_assets", query = %p.query, "call");
+        let exclude = exclude_formats(
+            self.state.cfg.hidden_formats(),
+            &p.formats,
+            p.include_hidden_formats,
+        );
         let req = SearchRequest {
             query: p.query,
             filters: Filters {
@@ -274,6 +319,7 @@ impl Server {
                 rigged: p.rigged,
                 animated: p.animated,
                 status: StatusFilter::Active,
+                exclude_formats: exclude,
                 ..Filters::default()
             },
             level: Level::Assets,
@@ -296,6 +342,10 @@ impl Server {
                     }
                     (None, t) => format!("{t} total"),
                 });
+                if let Some(n) = hidden_note(res.hidden_excluded, &res.hidden_formats) {
+                    text.push('\n');
+                    text.push_str(&n);
+                }
                 notes(&mut text, &res.warnings);
                 structured(&res, text)
             }
@@ -447,7 +497,7 @@ impl Server {
         )
     }
 
-    /// The catalog's vocabulary: kinds and categories with asset counts, and facet values (theme, style, colour, ...). Use it to pick filter values for search_assets.
+    /// The catalog's vocabulary: kinds and categories with asset counts, formats in alphabetical order with the ones hidden on this machine marked, and facet values (theme, style, colour, ...). Use it to pick filter values for search_assets.
     #[tool(
         output_schema = schema_for_type::<TaxonomyResponse>(),
         annotations(title = "List taxonomy", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
@@ -485,6 +535,9 @@ impl Server {
                                 .collect::<Vec<_>>()
                                 .join(", ")
                         ));
+                    }
+                    if !t.formats.is_empty() {
+                        text.push_str(&format!("formats: {}\n", formats_text(&t.formats)));
                     }
                     for f in &t.facets {
                         text.push_str(&format!(
