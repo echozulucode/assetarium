@@ -351,6 +351,9 @@ Phases 1 to 3 deliver your stated top priority without any UI work. Phase 6 can 
 | 19 | How KayKit first enters Eric's real catalog | v5 first, from the OKF listing with references borrowed from the v6.1 folder, then `pack update` to 6.1.0, so IDs and `first_seen` carry the history. KayKit is not in the real catalog yet, which has not been created (Eric, 2026-11-17 22:30). Done after the Phase 3 gate, on Windows or through the VM with resumable hashing |
 | 20 | Revival of a removed asset that returns | Contract §18.5 as proposed: same sub-pack and key, else same primary hash. Eric: either rule is fine (2026-11-17 22:30) |
 | 21 | Work through Phases 4-6 while Eric is away | Eric, 2026-11-17 22:41: "Keep working through the next phases since I am away. I want to try a fully featured prototype when I get back." Phase gates stay (QA and fresh-eyes review per phase) but no longer stop for Eric; paid API jobs (Haiku batch) are built and tested offline, not submitted |
+| 22 | Catalog location | Eric keeps his real catalog at `C:\resources\asset-index` (machine-local `config.toml`), on purpose (2026-11-19 20:58). It is a separate folder from the retiring `C:\resources\game-assets\asset-index`. The `C:\Projects\assetarium-catalog` name above is the example in the runbooks, not a rule |
+| 23 | WP-71/72 open questions (contract §19.25) | Q1 (a) STL/3DS stay standalone assets; Q2 (a) Tiled maps only reference their tilesets in analysis facts, never as grouping companions; Q3 (a) new Tier-0 kinds `vector`, `drawing`, `tilemap`, `tileset`, `material`. All three are the reversible defaults; told to Eric 2026-11-20, no objection |
+| 24 | Rig compatibility | A rig with fewer joints is `compatible` with a larger one when its joints are a strict subset and it has at least max(2, ⌈n/2⌉) of them (§19.24.2). Identity (`rig_signature`) unchanged |
 
 ## Errors encountered
 

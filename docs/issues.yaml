@@ -403,3 +403,27 @@ issues:
         outcome: "8 Rust and 10 UI tests; ci-core and ci-ui green"
     resolution: "WP-69 (contract §19.23)"
     lesson: "When the user says the GUI is their only tool, every catalog operation the runbook needs must have a GUI path."
+  - id: 30
+    date: 2026-11-20
+    title: "Timing-sensitive tests fail under heavy machine load"
+    status: open
+    description: |
+      `assetarium-app wp65_app::job_refreshes_once_not_per_commit` ("refresher did not resume", 5 s wait) fails about
+      1 run in 5-8 when several worktrees build at once on the 2-vCPU container; it fails the same way on main's
+      sources before WP-71. `asset-catalog wp34_resume::d10_slow_stats_do_not_overshoot_the_budget...` (150 ms budget)
+      failed twice under load. Both pass alone 3/3.
+    attempts: []
+    resolution: null
+    lesson: null
+  - id: 31
+    date: 2026-11-20
+    title: "Formats WP-72 does not draw fully"
+    status: open
+    description: |
+      Accepted limits (WP-72A): LZMA SWF (ZWS) gives header facts only; SWF masks, text and buttons are not drawn;
+      isometric/staggered/hex TMX and binary DXF give a labelled placeholder; SVG with a DOCTYPE internal subset
+      is refused (`refused:dtd`), which may hit old Illustrator exports (Kenney's SVGs are Flash exports without one).
+      Check on Eric's packs (W-72) before relaxing anything.
+    attempts: []
+    resolution: null
+    lesson: null

@@ -213,3 +213,13 @@ lessons:
       not scratch. Deleting it during cleanup broke every later device shell call until the session restarts.
       Clean only the folders this session created by name, never a generic `tmp`.
     applied: true
+
+  - id: 24
+    date: 2026-11-20
+    source: "session"
+    category: tooling
+    lesson: |
+      Each container worktree with its own Cargo target dir costs 8-12 GB; three parallel engineers filled the
+      volume twice in one afternoon. Point worktree builds at one shared CARGO_TARGET_DIR (cargo serializes on its
+      lock) and remove finished worktrees' targets as soon as their branch is merged.
+    applied: true

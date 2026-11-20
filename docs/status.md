@@ -1,6 +1,6 @@
 ---
 type: status
-updated: 2026-11-18
+updated: 2026-11-20
 current_phase: "6 — Desktop app passed its container gate; Windows checks (W1-W12) pending"
 blockers:
   - "Windows-only checks (W1-W12) need Eric's laptop: computer use is off there, so the build scripts cannot be started remotely yet"
@@ -14,6 +14,21 @@ next_actions:
 # Status Log
 
 Newest session first.
+
+## WP-71 and WP-72: fixes and formats from Eric's first trial (2026-11-20)
+
+Eric's first Windows run (KayKit in the GUI, MCP in an agent) found: thumbnail jobs slowing from 2,568 to ~70 a minute; `Mannequin_Medium` reported as a different rig from the `Rig_Medium` animations; no licence recorded; no hint that `import_assets` needs `--allow-import`. He also asked for SVG, SWF, STL, MAT, 3DS, TMX and DXF previews, `url`/`xml` hidden by default, and formats in A-Z order. Contracts §19.24 and §19.25 (v5 amendments); evidence in `docs/evidence/phase6/wp-71-72/`.
+
+| WP | Delivered |
+|---|---|
+| 71C core | Jobs plan once and resume at a cursor (a debug-build 5,000-asset job keeps 6-12k assets/min in every window); dev builds optimize asset-render, -analyze and -catalog; rig relation exact/compatible/incompatible with missing joints (Medium vs `Rig_Medium`: compatible, missing `handslot.l/r`); licence detection in preflights; `set_license` |
+| 71S CLI/MCP | `pack license`, licence hints, `--license-file`; MCP instructions built from the flags (say how to enable import and tagging); `license: not recorded`; rig line and `find_related` mode `rig` |
+| 71U UI | Rig block, rig related mode, compatible clip labels, licence pre-fill with "detected from … — check", Packs → Edit… |
+| 72A analyzers | SVG (resvg 0.48.1), SWF frame 1, STL, 3DS, DXF, Tiled TMX/TSX, Unity MAT: facts, thumbnails, 57 hostile files. Real Kenney Jumper SVG/SWF and a Mini Car Kit `.mat` render correctly |
+| 72C core | Index-only media/kind table (no ID, manifest or grouping change; replays unchanged), hidden formats (`url`, `xml`), A-Z formats, 1024/2048 views, pack-only dependency resolution |
+| 72S, 72U | MCP hidden-format option and taxonomy formats; STL/3DS 3D viewer, raster viewer, MAT table, hidden-formats dialog |
+
+Decisions 22-24 in `plan.md`; issues 30-31; lesson 24.
 
 ## Phases 3-6: the prototype (2026-11-18, overnight)
 
