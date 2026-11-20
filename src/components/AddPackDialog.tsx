@@ -1,6 +1,8 @@
 // Add pack (WP-68): choose a folder, a bounded preflight (file count, nested repositories, the
 // runbook's warnings and refusals), then the `pack add` form. The add runs as the `pack` job; its
-// progress shows in the status bar and the jobs menu.
+// progress shows in the status bar and the jobs menu. WP-71U: the license and its file are
+// pre-filled from the backend's detection with a "detected from <file> — check" note; pressing Add
+// is the confirmation, and an ambiguous detection fills in nothing.
 import { CircleAlert, FolderOpen, FolderSearch, LoaderCircle, PackagePlus, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../api/errors";
@@ -13,6 +15,7 @@ import { useApp } from "../stores/appStore";
 import { toast } from "../stores/uiStore";
 import { ListingDialog } from "./AddListingForm";
 import { btnGhost, btnOutline, btnPrimary, inputCls, labelCls, Modal } from "./Modal";
+import { DetectedNote, LicenseFiles, licenseFileProblem, licensePrefill } from "./PackLicenseDialog";
 
 export const RULE_LABEL: Record<string, string> = { default: "Default", kaykit: "KayKit", kenney: "Kenney", limezu: "LimeZu" };
 
@@ -30,13 +33,15 @@ interface Form {
   version: string;
   title: string;
   license: string;
+  /** Pack-relative license file, recorded with the license. */
+  licenseFile: string;
   rules: string;
   sha256: boolean;
   ignore: string;
   chain: boolean;
 }
 
-const EMPTY: Form = { pack: "", version: "", title: "", license: "", rules: "default", sha256: false, ignore: "", chain: true };
+const EMPTY: Form = { pack: "", version: "", title: "", license: "", licenseFile: "", rules: "default", sha256: false, ignore: "", chain: true };
 
 function Dialog({ initialDir }: { initialDir: string }) {
   const close = useDialogs((s) => s.closeAddPack);
@@ -64,7 +69,8 @@ function Dialog({ initialDir }: { initialDir: string }) {
       const r = await backend().preflightPack(p);
       if (mine !== seq.current) return;
       setPf(r);
-      setForm((f) => ({ ...EMPTY, sha256: f.sha256, chain: f.chain, pack: r.suggestedPack, version: r.suggestedVersion ?? "", title: r.suggestedTitle, rules: r.suggestedRules }));
+      const lic = licensePrefill(r.license);
+      setForm((f) => ({ ...EMPTY, sha256: f.sha256, chain: f.chain, pack: r.suggestedPack, version: r.suggestedVersion ?? "", title: r.suggestedTitle, rules: r.suggestedRules, license: lic?.id ?? "", licenseFile: lic?.file ?? "" }));
     } catch (e) {
       if (mine === seq.current) setCheckError(errorMessage(e));
     } finally {
@@ -100,11 +106,13 @@ function Dialog({ initialDir }: { initialDir: string }) {
       pack: packIdProblem(form.pack, taken),
       version: versionProblem(form.version),
       license: licenseProblem(form.license),
+      licenseFile: licenseFileProblem(form.licenseFile) ?? (form.licenseFile.trim() && !form.license.trim() ? "Enter the license to record its file." : null),
       ignore: ignoreProblem(form.ignore),
     }),
     [form, taken],
   );
-  const valid = !problems.pack && !problems.version && !problems.license && !problems.ignore;
+  const valid = !problems.pack && !problems.version && !problems.license && !problems.licenseFile && !problems.ignore;
+  const prefill = useMemo(() => licensePrefill(pf?.license), [pf]);
   const canAdd = !!pf && !pf.blocked && valid && !busy && !checking;
 
   const submit = async () => {
@@ -118,6 +126,7 @@ function Dialog({ initialDir }: { initialDir: string }) {
         version: form.version.trim(),
         title: form.title.trim() || null,
         license: form.license.trim() || null,
+        licenseFile: (form.license.trim() && form.licenseFile.trim()) || null,
         rules: form.rules,
         sha256: form.sha256,
         ignore: splitIgnore(form.ignore),
@@ -208,9 +217,6 @@ function Dialog({ initialDir }: { initialDir: string }) {
               <Field label="Title">
                 <input aria-label="Title" value={form.title} onChange={(e) => set("title", e.target.value)} className={inputCls} />
               </Field>
-              <Field label="License (SPDX, optional)" problem={problems.license}>
-                <input aria-label="License" value={form.license} onChange={(e) => set("license", e.target.value)} placeholder="CC0-1.0" spellCheck={false} className={`${inputCls} font-mono`} />
-              </Field>
               <Field label="Rule pack" hint={form.rules === pf.suggestedRules && pf.suggestedRules !== "default" ? "Suggested from the folder name." : undefined}>
                 <select aria-label="Rule pack" value={form.rules} onChange={(e) => set("rules", e.target.value)} className={inputCls}>
                   {pf.rulePacks.map((r) => (
@@ -220,9 +226,23 @@ function Dialog({ initialDir }: { initialDir: string }) {
                   ))}
                 </select>
               </Field>
-              <Field label="Ignore (one pattern per line)" problem={problems.ignore}>
-                <textarea aria-label="Ignore patterns" value={form.ignore} onChange={(e) => set("ignore", e.target.value)} rows={2} placeholder="*.url" spellCheck={false} className={`${inputCls} h-auto resize-y py-1.5 font-mono`} />
+              <Field label="License (SPDX, optional)" problem={problems.license}>
+                <input aria-label="License" value={form.license} onChange={(e) => set("license", e.target.value)} placeholder="CC0-1.0" spellCheck={false} className={`${inputCls} font-mono`} />
               </Field>
+              <Field label="License file (in the pack, optional)" problem={problems.licenseFile}>
+                <input aria-label="License file" value={form.licenseFile} onChange={(e) => set("licenseFile", e.target.value)} placeholder="License.txt" spellCheck={false} className={`${inputCls} font-mono`} />
+              </Field>
+              {(prefill || (pf.license && pf.license.candidates.length > 0)) && (
+                <div className="col-span-2 -mt-1 space-y-1.5" data-testid="add-pack-license">
+                  <DetectedNote prefill={prefill} id={form.license} file={form.licenseFile} />
+                  <LicenseFiles det={pf.license} onUseFile={(path) => set("licenseFile", path)} />
+                </div>
+              )}
+              <div className="col-span-2">
+                <Field label="Ignore (one pattern per line)" problem={problems.ignore}>
+                  <textarea aria-label="Ignore patterns" value={form.ignore} onChange={(e) => set("ignore", e.target.value)} rows={2} placeholder="*.url" spellCheck={false} className={`${inputCls} h-auto resize-y py-1.5 font-mono`} />
+                </Field>
+              </div>
               <label className="col-span-2 flex items-center gap-2 text-[12.5px] text-fg">
                 <input type="checkbox" checked={form.sha256} onChange={(e) => set("sha256", e.target.checked)} className="accent-[var(--accent)]" />
                 Also record SHA-256 for every file

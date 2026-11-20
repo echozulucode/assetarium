@@ -4,6 +4,7 @@
 // tombstone gate on one sub-pack; a listing name with "bad" has a format error on line 17.
 import type { ListingPreflight, ListingPreflightRequest, PreflightNote, StagedUpdate, UpdatePreflight } from "../types";
 import { compareVersions } from "../../lib/packForm";
+import { mockDetect } from "./license";
 import { suggestFor, versionIn } from "./packs";
 
 export { compareVersions };
@@ -16,7 +17,7 @@ function hashOf(s: string): number {
   return h;
 }
 
-export function mockUpdatePreflight(pack: { pack: string; title: string; release: string; assets: number }, dir: string, ctx: { catalog: string; roots: Map<string, string> }): UpdatePreflight {
+export function mockUpdatePreflight(pack: { pack: string; title: string; release: string; assets: number; license?: string }, dir: string, ctx: { catalog: string; roots: Map<string, string> }): UpdatePreflight {
   const folder = dir.trim().replace(/[\\/]+$/, "");
   const lower = folder.toLowerCase();
   const name = folder.split(/[\\/]/).pop() ?? folder;
@@ -29,6 +30,9 @@ export function mockUpdatePreflight(pack: { pack: string; title: string; release
     else if (r === lower) notes.push(note("already_registered", true, `This folder is already the folder of pack ${p}. For a new release of it use Update pack.`));
     else if (lower.startsWith(r + "\\") || lower.startsWith(r + "/")) notes.push(note("inside_pack_root", true, `This folder is inside the folder of pack ${p}; its files are already in the catalog.`));
   }
+  const license = mockDetect(folder) ?? { candidates: [], ambiguous: false, complete: true };
+  if (license.suggested && license.suggested !== pack.license)
+    notes.push(note("license_changed", false, pack.license ? `The license file ${license.suggestedFile} looks like ${license.suggested}; the pack records ${pack.license}.` : `The license file ${license.suggestedFile} looks like ${license.suggested}; the pack records no license.`));
   const h = hashOf(folder);
   const files = Math.max(40, Math.round(pack.assets * 2.6) + (h % 40));
   const names = folder.split(/[\\/]/).filter(Boolean).reverse().slice(0, 4);
@@ -51,6 +55,7 @@ export function mockUpdatePreflight(pack: { pack: string; title: string; release
     nestedRepos: [],
     notes,
     blocked: notes.some((n) => n.blocking),
+    license,
   };
 }
 

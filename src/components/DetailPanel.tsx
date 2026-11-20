@@ -1,6 +1,6 @@
-import { Bone, Check, Copy, Download, FolderSearch, Hand, Layers, Link2, Package, Play, X } from "lucide-react";
+import { Bone, Check, Copy, Download, FolderSearch, Hand, Layers, Link2, ListTree, Package, Play, X } from "lucide-react";
 import { useEffect } from "react";
-import type { AssetView } from "../api/types";
+import type { AssetView, RigMatch, RigSummary } from "../api/types";
 import { backend } from "../app/backendRef";
 import { copyPaths, copyText, revealAsset } from "../app/commands";
 import { useDialogs } from "../app/dialogs";
@@ -84,6 +84,7 @@ function Single() {
       <Header view={view} />
       <Actions ids={[view.detail.id]} view={view} />
       <Properties view={view} />
+      {view.detail.rig && <RigBlock rig={view.detail.rig} />}
       <Files view={view} />
       <TagEditor ids={[view.detail.id]} tags={view.detail.tags} category={view.detail.category ?? null} kind={view.detail.kind} />
       {view.detail.kits.length > 0 && (
@@ -214,7 +215,8 @@ function Properties({ view }: { view: AssetView }) {
   const rows: [string, string | undefined][] = [
     ["Pack", d.pack],
     ["Sub-pack", d.subpack],
-    ["License", d.license],
+    // §19.24.4: say so instead of leaving the row out.
+    ["License", d.license ?? "not recorded"],
     ["First seen", d.firstSeen?.slice(0, 10)],
     ["Last seen", d.lastSeen?.slice(0, 10)],
   ];
@@ -226,7 +228,7 @@ function Properties({ view }: { view: AssetView }) {
           .map(([k, v]) => (
             <div key={k} className="contents">
               <dt className="text-fg-subtle">{k}</dt>
-              <dd className="truncate text-fg select-text" title={clipTitle(v)}>
+              <dd className={`truncate select-text ${k === "License" && !d.license ? "text-warning" : "text-fg"}`} title={clipTitle(v)}>
                 {clipText(v)}
               </dd>
             </div>
@@ -302,18 +304,114 @@ function Analysis({ view }: { view: AssetView }) {
   );
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** The analyzer's facts: the cache row is an envelope `{facts, index}` (real backend); the mock
+ *  gives the facts directly. Empty lists are left out. */
+export function factEntries(raw: unknown): [string, unknown][] {
+  const f = isRecord(raw) && isRecord(raw.facts) ? raw.facts : raw;
+  if (!isRecord(f)) return [];
+  return Object.entries(f).filter(([, v]) => !(Array.isArray(v) && v.length === 0) && v !== null && v !== undefined);
+}
+
+/** One fact as text: numbers counted, bounds as a size, short lists joined, the rest as JSON. */
+export function factText(k: string, v: unknown): string {
+  if (typeof v === "number") return formatCount(v);
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (k === "bounds" && Array.isArray(v) && v.length === 2 && v.every((p) => Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === "number"))) {
+    const [a, b] = v as number[][];
+    return a.map((n, i) => +(b[i] - n).toFixed(2)).join(" × ");
+  }
+  if (Array.isArray(v) && v.every((x) => typeof x === "string" || typeof x === "number")) return `${v.length}: ${v.map((x) => clipText(String(x), 64)).join(", ")}`;
+  if (typeof v === "string") return clipText(v);
+  return clipText(JSON.stringify(v));
+}
+
 function Facts({ facts }: { facts: unknown }) {
-  if (!facts || typeof facts !== "object") return null;
-  const entries = Object.entries(facts as Record<string, unknown>).slice(0, 14);
+  const entries = factEntries(facts).slice(0, 14);
   if (entries.length === 0) return null;
   return (
     <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-0.5 border-t border-line px-2.5 py-1.5 text-[12px]">
       {entries.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="truncate text-fg-subtle">{k.replace(/([A-Z])/g, " $1").toLowerCase()}</dt>
-          <dd className="truncate text-fg tnum select-text">{typeof v === "number" ? formatCount(v) : typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
+          <dd className="truncate text-fg tnum select-text" title={clipTitle(factText(k, v))}>
+            {factText(k, v)}
+          </dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+// ---- rig (WP-71U, contract v5 §19.24.2) ----------------------------------------------------------
+
+/** Joint names are untrusted data: each is clipped, and the list is shown as text. */
+const jointList = (names: string[], truncated?: boolean) => `${names.map((n) => clipText(n, 128)).join(", ")}${truncated ? ", …" : ""}`;
+
+/** The asset's rig and the rigs whose clips play on it: exact, or compatible with the joints each
+ *  side lacks. Computed by the backend from analysis facts; the panel only shows it. */
+export function RigBlock({ rig }: { rig: RigSummary }) {
+  return (
+    <Block title="Rig" aside={<span className="text-[11.5px] text-fg-subtle tnum">{rig.joints} joints</span>}>
+      <div data-testid="rig-block" data-rig={rig.signature} data-complete={rig.complete || undefined}>
+        <div className="flex items-center gap-1.5 text-[12px]">
+          <Bone size={12} className="shrink-0 text-fg-subtle" />
+          <span className="truncate font-mono text-fg select-text" title={clipTitle(rig.signature)}>
+            {clipText(rig.signature, 80)}
+          </span>
+        </div>
+        {!rig.complete && <div className="mt-1 text-[11.5px] text-warning">The joint list is incomplete (too many names), so only the same rig is matched.</div>}
+        {rig.matches.length === 0 ? (
+          <div className="mt-1.5 text-[12px] text-fg-subtle">No other asset uses this rig or a compatible one.</div>
+        ) : (
+          <ul className="mt-1.5 divide-y divide-line overflow-hidden rounded-[8px] border border-line">
+            {rig.matches.map((m) => (
+              <RigMatchRow key={m.signature} m={m} />
+            ))}
+          </ul>
+        )}
+        {rig.matchesTruncated && <div className="mt-1 text-[11.5px] text-fg-subtle">Only the first {rig.matches.length} matches are shown.</div>}
+      </div>
+    </Block>
+  );
+}
+
+function RigMatchRow({ m }: { m: RigMatch }) {
+  const compatible = m.relation === "compatible";
+  return (
+    <li className="px-2.5 py-1.5 text-[12px]" data-relation={m.relation} data-signature={m.signature}>
+      <div className="flex items-center gap-1.5">
+        <span className={["shrink-0 rounded-[4px] px-1.5 py-px text-[10.5px] font-semibold tracking-wide uppercase", compatible ? "bg-[color-mix(in_srgb,var(--warning)_16%,transparent)] text-warning" : "bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-success"].join(" ")}>
+          {compatible ? "compatible" : "exact"}
+        </span>
+        <span className="min-w-0 truncate font-mono text-[11.5px] text-fg" title={clipTitle(m.signature)}>
+          {clipText(m.signature, 80)}
+        </span>
+        <span className="ml-auto shrink-0 text-[11px] text-fg-subtle tnum">{m.joints} joints</span>
+      </div>
+      <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-fg-muted tnum">
+        <span>
+          {formatCount(m.assets)} {m.assets === 1 ? "asset" : "assets"} · {formatCount(m.animations)} {m.animations === 1 ? "animation" : "animations"}
+        </span>
+        <button type="button" onClick={() => useDetail.getState().setRelatedMode("rig")} title="List them under Related" className="focus-ring ml-auto flex items-center gap-1 rounded-[4px] px-1 text-[11px] text-accent hover:underline">
+          <ListTree size={11} /> List
+        </button>
+      </div>
+      {compatible && (
+        <dl className="mt-1 space-y-0.5 text-[11.5px]">
+          <div data-testid="missing-here">
+            <dt className="inline text-fg-subtle">Missing on this asset: </dt>
+            <dd className="inline font-mono break-words text-fg select-text">{m.missingHere.length ? jointList(m.missingHere, m.missingTruncated) : "none"}</dd>
+            {m.missingHere.length > 0 && <span className="text-fg-subtle"> (their tracks are dropped)</span>}
+          </div>
+          <div data-testid="missing-there">
+            <dt className="inline text-fg-subtle">Missing on that rig: </dt>
+            <dd className="inline font-mono break-words text-fg select-text">{m.missingThere.length ? jointList(m.missingThere, m.missingTruncated) : "none"}</dd>
+            {m.missingThere.length > 0 && <span className="text-fg-subtle"> (they stay in bind pose)</span>}
+          </div>
+        </dl>
+      )}
+    </li>
   );
 }

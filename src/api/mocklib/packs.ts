@@ -2,6 +2,7 @@
 // path alone (no file system in the browser), and the suggestion rules of
 // crates/assetarium-app/src/commands/catalog_admin.rs.
 import type { PackPreflight, PreflightNote } from "../types";
+import { mockDetect } from "./license";
 
 const RULE_PACKS = ["default", "kaykit", "kenney", "limezu"];
 
@@ -113,5 +114,6 @@ export function mockPreflight(path: string, opts: { catalog: string; roots: Map<
     nestedRepos: nested,
     notes,
     blocked: notes.some((n) => n.blocking),
+    license: mockDetect(folder) ?? { candidates: [], ambiguous: false, complete: true },
   };
 }

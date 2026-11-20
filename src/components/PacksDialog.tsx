@@ -1,5 +1,6 @@
 // Packs (WP-68): every pack with release, asset count and its folder on this machine; a missing
 // folder can be located again (`pack locate`: a sample of files is checked by size and hash first).
+// WP-71U: each pack's license with Edit… (PackLicenseDialog, shown in place of this list).
 import { CircleCheck, ClipboardList, FolderOpen, FolderSearch, Layers, LoaderCircle, PackagePlus, RefreshCcwDot } from "lucide-react";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api/errors";
@@ -11,6 +12,7 @@ import { useApp } from "../stores/appStore";
 import { toast } from "../stores/uiStore";
 import { Alert } from "./AddPackDialog";
 import { btnGhost, btnOutline, btnPrimary, inputCls, Modal } from "./Modal";
+import { PackLicenseDialog } from "./PackLicenseDialog";
 
 export function PacksDialog() {
   const open = useDialogs((s) => s.packsOpen);
@@ -30,6 +32,9 @@ function Dialog() {
   const [packs, setPacks] = useState<PackInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [locating, setLocating] = useState<string | null>(null);
+  // Packs → Edit…: the license dialog replaces this one while open (one modal at a time), and
+  // closing it comes back here.
+  const [editing, setEditing] = useState<PackInfo | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -43,6 +48,7 @@ function Dialog() {
   }, [generation]);
 
   const missing = packs?.filter((p) => p.rootStatus !== "available").length ?? 0;
+  if (editing) return <PackLicenseDialog pack={editing.pack} title={editing.title} onClose={() => setEditing(null)} />;
   return (
     <Modal
       label="Packs"
@@ -85,7 +91,7 @@ function Dialog() {
           </thead>
           <tbody>
             {packs.map((p) => (
-              <Row key={p.pack} p={p} open={locating === p.pack} onLocate={() => setLocating(locating === p.pack ? null : p.pack)} onDone={() => setLocating(null)} />
+              <Row key={p.pack} p={p} open={locating === p.pack} onLocate={() => setLocating(locating === p.pack ? null : p.pack)} onDone={() => setLocating(null)} onEdit={() => setEditing(p)} />
             ))}
           </tbody>
         </table>
@@ -94,7 +100,7 @@ function Dialog() {
   );
 }
 
-function Row({ p, open, onLocate, onDone }: { p: PackInfo; open: boolean; onLocate: () => void; onDone: () => void }) {
+function Row({ p, open, onLocate, onDone, onEdit }: { p: PackInfo; open: boolean; onLocate: () => void; onDone: () => void; onEdit: () => void }) {
   const st = STATUS[p.rootStatus];
   return (
     <>
@@ -103,9 +109,21 @@ function Row({ p, open, onLocate, onDone }: { p: PackInfo; open: boolean; onLoca
           <div className="truncate font-medium text-fg" title={p.title}>
             {clipText(p.title, 120)}
           </div>
-          <div className="truncate font-mono text-[11px] text-fg-subtle">
-            {p.pack}
-            {p.license ? ` · ${p.license}` : ""}
+          <div className="flex min-w-0 items-center gap-1 font-mono text-[11px] text-fg-subtle">
+            <span className="truncate">{p.pack}</span>
+            <span className="shrink-0">·</span>
+            {p.license ? (
+              <span className="truncate" data-testid={`license-of-${p.pack}`}>
+                {clipText(p.license, 64)}
+              </span>
+            ) : (
+              <span className="shrink-0 font-sans text-warning" data-testid={`license-of-${p.pack}`}>
+                no license
+              </span>
+            )}
+            <button type="button" onClick={onEdit} aria-label={`Edit the license of ${p.pack}`} title="Show the license files and set or change the license" className="focus-ring shrink-0 rounded-[4px] px-1 font-sans text-accent hover:underline" data-testid={`edit-${p.pack}`}>
+              Edit…
+            </button>
           </div>
         </td>
         <td className="py-2 font-mono text-[12px] text-fg-muted">

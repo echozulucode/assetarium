@@ -4,10 +4,13 @@
 // gate to accept per sub-pack, impact on registered projects), and Apply (with the accepted
 // slugs, optionally pointing the pack at the new folder, then analyze, thumbnails and classify)
 // or Discard. Everything goes through the backend's pack-update commands; no CLI subprocess.
+// WP-71U: the preflight's license detection pre-fills a license (and its file) to record with the
+// update, with the "detected from <file> — check" note; it is sent only after Apply, with
+// `setPackLicense` once the new release is committed (the file must be in the applied release).
 import { CircleAlert, ClipboardList, FolderOpen, FolderSearch, LoaderCircle, RefreshCcwDot, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../api/errors";
-import type { JobStatus, StagedUpdate, UpdatePreflight } from "../api/types";
+import type { JobStatus, SetLicenseResult, StagedUpdate, UpdatePreflight } from "../api/types";
 import { backend } from "../app/backendRef";
 import { useDialogs } from "../app/dialogs";
 import { clipText, formatCount } from "../lib/format";
@@ -16,6 +19,16 @@ import { useApp } from "../stores/appStore";
 import { toast } from "../stores/uiStore";
 import { Alert } from "./AddPackDialog";
 import { btnGhost, btnOutline, btnPrimary, inputCls, labelCls, Modal } from "./Modal";
+import { DetectedNote, LicenseFiles, licenseFileProblem, licenseIdProblem, licensePrefill, type LicensePrefill } from "./PackLicenseDialog";
+
+/** A license to record after Apply (chosen at the preflight). */
+interface PendingLicense {
+  id: string;
+  file: string;
+  prefill: LicensePrefill | null;
+  /** Still wanted (the report's checkbox). */
+  record: boolean;
+}
 
 export function UpdatePackDialog() {
   const open = useDialogs((s) => s.update);
@@ -35,7 +48,12 @@ function Dialog({ initialPack, initialDir }: { initialPack: string | null; initi
   const [loadingStaged, setLoadingStaged] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [license, setLicense] = useState<PendingLicense | null>(null);
+  const [licenseResult, setLicenseResult] = useState<SetLicenseResult | null>(null);
+  const [licenseError, setLicenseError] = useState<string | null>(null);
   const prevJob = useRef<JobStatus | undefined>(job);
+  const licenseRef = useRef(license);
+  licenseRef.current = license;
 
   const loadStaged = useCallback(async (p: string) => {
     if (!p) return null;
@@ -77,6 +95,17 @@ function Dialog({ initialPack, initialDir }: { initialPack: string | null; initi
       setResult(msg);
       setStaged(null);
       setPhase("done");
+      // Apply was the confirmation: record the license now that the new release is committed.
+      const l = licenseRef.current;
+      if (l?.record && l.id.trim()) {
+        backend()
+          .setPackLicense({ pack, license: { id: l.id.trim(), ...(l.file.trim() ? { file: l.file.trim() } : {}) } })
+          .then((r) => {
+            setLicenseResult(r);
+            if (r.changed) void useApp.getState().refresh();
+          })
+          .catch((e) => setLicenseError(errorMessage(e)));
+      }
     } else {
       setError(msg || (job.state === "canceled" ? "Canceled." : "The update failed."));
       void loadStaged(pack).then((r) => setPhase(r ? "report" : "choose"));
@@ -105,12 +134,14 @@ function Dialog({ initialPack, initialDir }: { initialPack: string | null; initi
       )}
       {error && <Alert tone="danger">{error}</Alert>}
       {loadingStaged && <div className="skeleton mt-3 h-16 rounded-[8px] bg-tile" />}
-      {!loadingStaged && pack && phase === "choose" && <Choose pack={pack} initialDir={initialDir} onStarted={() => (setError(null), setPhase("staging"))} onClose={close} />}
+      {!loadingStaged && pack && phase === "choose" && <Choose pack={pack} recorded={packInfo?.license ?? null} initialDir={initialDir} onStarted={(l) => (setError(null), setLicense(l), setPhase("staging"))} onClose={close} />}
       {phase === "staging" && <Running job={job} verb="Staging" note="The catalog does not change while staging. You can close this window and keep browsing; the report waits under Packs → Review." onClose={close} />}
       {phase === "applying" && <Running job={job} verb="Applying" note="The new release is committed first; analysis, thumbnails and classification follow and the gallery updates once more at the end." onClose={close} />}
       {phase === "report" && staged && (
         <Report
           r={staged}
+          license={license}
+          onLicense={setLicense}
           onApplied={() => (setError(null), setPhase("applying"))}
           onDiscarded={() => {
             setStaged(null);
@@ -122,6 +153,17 @@ function Dialog({ initialPack, initialDir }: { initialPack: string | null; initi
       {phase === "done" && (
         <div data-testid="update-done">
           <div className="rounded-[8px] border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-fg">{result}</div>
+          {licenseResult && (
+            <div className="mt-2 rounded-[8px] border border-line px-3 py-2 text-[12.5px] text-fg" data-testid="update-license-result">
+              {licenseResult.changed ? `License ${licenseResult.after?.id ?? ""} recorded${licenseResult.after?.file ? ` (file ${licenseResult.after.file})` : ""}.` : `License ${licenseResult.after?.id ?? ""} was already recorded.`}
+              {licenseResult.warnings.map((w, i) => (
+                <div key={i} className="mt-1 text-[12px] text-warning">
+                  {clipText(w, 400)}
+                </div>
+              ))}
+            </div>
+          )}
+          {licenseError && <Alert tone="danger">The update was applied, but the license was not recorded: {licenseError} Set it under Packs → Edit….</Alert>}
           <Footer>
             <button type="button" onClick={close} className={btnPrimary}>
               Close
@@ -145,7 +187,7 @@ function Footer({ children, left }: { children: React.ReactNode; left?: React.Re
 
 // ---- choose the folder and version -----------------------------------------------------------
 
-function Choose({ pack, initialDir, onStarted, onClose }: { pack: string; initialDir: string; onStarted: () => void; onClose: () => void }) {
+function Choose({ pack, recorded, initialDir, onStarted, onClose }: { pack: string; recorded: string | null; initialDir: string; onStarted: (license: PendingLicense | null) => void; onClose: () => void }) {
   const desktop = backend().kind === "tauri";
   const [dir, setDir] = useState(initialDir);
   const [pf, setPf] = useState<UpdatePreflight | null>(null);
@@ -157,6 +199,7 @@ function Choose({ pack, initialDir, onStarted, onClose }: { pack: string; initia
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lic, setLic] = useState({ id: "", file: "" });
   const n = useRef(0);
 
   const check = useCallback(
@@ -173,6 +216,8 @@ function Choose({ pack, initialDir, onStarted, onClose }: { pack: string; initia
         if (mine !== n.current) return;
         setPf(r);
         setVersion(r.suggestedVersion ?? "");
+        const pre = licensePrefill(r.license);
+        setLic({ id: pre?.id ?? "", file: pre?.file ?? "" });
         if (r.suggestedVersion && !r.suggestedAfterCurrent) setAdvanced(true);
       } catch (e) {
         if (mine === n.current) setCheckError(errorMessage(e));
@@ -201,7 +246,10 @@ function Choose({ pack, initialDir, onStarted, onClose }: { pack: string; initia
 
   const vProblem = pf ? updateVersionProblem(version, pf.currentRelease, seq) : null;
   const sProblem = pf ? seqProblem(seq, pf.currentSeq) : null;
-  const canStage = !!pf && !pf.blocked && !vProblem && !sProblem && !busy && !checking;
+  const prefill = useMemo(() => licensePrefill(pf?.license), [pf]);
+  const licProblem = lic.id.trim() ? licenseIdProblem(lic.id) : null;
+  const fileProblem = licenseFileProblem(lic.file) ?? (lic.file.trim() && !lic.id.trim() ? "Enter the license to record its file." : null);
+  const canStage = !!pf && !pf.blocked && !vProblem && !sProblem && !licProblem && !fileProblem && !busy && !checking;
 
   const stage = async () => {
     if (!pf || !canStage) return;
@@ -209,7 +257,10 @@ function Choose({ pack, initialDir, onStarted, onClose }: { pack: string; initia
     setError(null);
     try {
       await backend().stageUpdate({ pack, dir: pf.folder, version: version.trim(), seq: seq.trim() ? Number(seq.trim()) : null, rescan });
-      onStarted();
+      // Only a license that changes something is carried to Apply.
+      const id = lic.id.trim();
+      const wanted = !!id && (id !== recorded || !!lic.file.trim());
+      onStarted(wanted ? { id, file: lic.file.trim(), prefill, record: true } : null);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -285,6 +336,24 @@ function Choose({ pack, initialDir, onStarted, onClose }: { pack: string; initia
                   {advanced ? "Hide advanced" : "Advanced…"}
                 </button>
               </div>
+              {(prefill || (pf.license && pf.license.candidates.length > 0)) && (
+                <div className="col-span-2 space-y-2" data-testid="update-license">
+                  <LicenseFiles det={pf.license} onUseFile={(path) => setLic((l) => ({ ...l, file: path }))} />
+                  <div className="grid grid-cols-2 gap-x-3">
+                    <div>
+                      <div className={labelCls}>License to record with this release (optional)</div>
+                      <input aria-label="License" value={lic.id} onChange={(e) => setLic((l) => ({ ...l, id: e.target.value }))} placeholder={recorded ?? "CC0-1.0"} spellCheck={false} className={`${inputCls} mt-1 font-mono`} />
+                      {licProblem ? <div className="mt-1 text-[11.5px] text-danger">{licProblem}</div> : <div className="mt-1 text-[11.5px] text-fg-subtle">{recorded ? `Recorded now: ${recorded}.` : "No license is recorded for this pack."} Recorded when you apply.</div>}
+                    </div>
+                    <div>
+                      <div className={labelCls}>License file (in the new release)</div>
+                      <input aria-label="License file" value={lic.file} onChange={(e) => setLic((l) => ({ ...l, file: e.target.value }))} placeholder="License.txt" spellCheck={false} className={`${inputCls} mt-1 font-mono`} />
+                      {fileProblem && <div className="mt-1 text-[11.5px] text-danger">{fileProblem}</div>}
+                    </div>
+                  </div>
+                  <DetectedNote prefill={prefill} id={lic.id} file={lic.file} />
+                </div>
+              )}
               {advanced && (
                 <>
                   <div>
@@ -378,7 +447,7 @@ function signalText(s: string): string {
   return s;
 }
 
-function Report({ r, onApplied, onDiscarded, onClose }: { r: StagedUpdate; onApplied: () => void; onDiscarded: () => void; onClose: () => void }) {
+function Report({ r, license, onLicense, onApplied, onDiscarded, onClose }: { r: StagedUpdate; license: PendingLicense | null; onLicense: (l: PendingLicense | null) => void; onApplied: () => void; onDiscarded: () => void; onClose: () => void }) {
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
   const canRelink = r.sourceKind === "folder" && r.sourcePath !== r.currentRoot;
   const [relink, setRelink] = useState(canRelink);
@@ -564,6 +633,24 @@ function Report({ r, onApplied, onDiscarded, onClose }: { r: StagedUpdate; onApp
               <span className="block text-[11.5px] text-fg-subtle">{r.currentRoot ? `Now: ${clipText(r.currentRoot, 120)}. Previews and imports read the files of the current release from the pack's folder.` : "The pack has no folder on this machine yet; without one its assets cannot be previewed or imported."}</span>
             </span>
           </label>
+        )}
+        {license && (
+          <div className="space-y-1.5" data-testid="update-report-license">
+            <label className="flex items-start gap-2 text-[12.5px] text-fg">
+              <input type="checkbox" aria-label="Record the license" checked={license.record} onChange={(e) => onLicense({ ...license, record: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" />
+              <span>
+                Record the license <span className="font-mono">{clipText(license.id, 64)}</span>
+                {license.file && (
+                  <>
+                    {" "}
+                    (file <span className="font-mono">{clipText(license.file, 120)}</span>)
+                  </>
+                )}{" "}
+                once the release is applied
+              </span>
+            </label>
+            {license.record && <DetectedNote prefill={license.prefill} id={license.id} file={license.file} />}
+          </div>
         )}
         <label className="flex items-center gap-2 text-[12.5px] text-fg">
           <input type="checkbox" aria-label="Then analyze, render thumbnails and classify" checked={chain} onChange={(e) => setChain(e.target.checked)} className="accent-[var(--accent)]" />

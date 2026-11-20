@@ -11,7 +11,9 @@ import { decodeRows, type Backend, type Unlisten } from "./backend";
 import { BackendFault } from "./errors";
 import { generateCatalog, KIND_PARENTS, type MockAsset, type MockCatalog } from "./mocklib/generate";
 import { buildIndex, countFacets, matchAsset, parseQuery, searchMock, type SearchIndex } from "./mocklib/search";
+import { mockListingLicense, mockPackDetect } from "./mocklib/license";
 import { mockPreflight } from "./mocklib/packs";
+import { mockRigMatch, mockRigOf, mockRigSummary, RIG_FULL, RIG_MEDIUM, rigWhy } from "./mocklib/rig";
 import { compareVersions, mockListingPreflight, mockStaged, mockUpdatePreflight } from "./mocklib/update";
 import { thumbDataUri, thumbVersionFor } from "./mocklib/thumbs";
 import type {
@@ -35,6 +37,7 @@ import type {
   PackDto,
   PackFile,
   PackInfo,
+  LicenseInfo,
   PackLicenseReport,
   ProjectDto,
   RelatedAsset,
@@ -111,6 +114,8 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
   // Pack update (WP-69): committed releases after an update, staged updates waiting for review.
   const releases = new Map<string, string>();
   const staged = new Map<string, StagedUpdate>();
+  // Licences (WP-71U): set or changed in this session (null = cleared), with the recorded file.
+  const licenses = new Map<string, LicenseInfo | null>();
   const load = () => {
     cat = generateCatalog(count);
     ix = buildIndex(cat.assets, cat.packs);
@@ -119,6 +124,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     missing.clear();
     releases.clear();
     staged.clear();
+    licenses.clear();
     added = [];
     for (const p of cat.packs) roots.set(p.pack, `${MOCK_ROOT}\\${p.pack}`);
     const last = cat.packs[cat.packs.length - 1];
@@ -136,7 +142,11 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     added = [];
   };
   const packList = (): PackDto[] =>
-    [...(cat?.packs ?? []).map(({ kinds: _k, subpacks: _s, theme: _t, ...p }) => ({ ...p, available: !missing.has(p.pack) && roots.has(p.pack) })), ...added].map((p) => ({ ...p, release: releases.get(p.pack) ?? p.release, available: roots.has(p.pack) && !missing.has(p.pack) }));
+    [...(cat?.packs ?? []).map(({ kinds: _k, subpacks: _s, theme: _t, ...p }) => ({ ...p, available: !missing.has(p.pack) && roots.has(p.pack) })), ...added].map((p) => {
+      const l = licenses.get(p.pack);
+      const lic = l === undefined ? {} : { license: l?.id, commitToRepo: l ? l.commitToRepo === "allowed" : p.commitToRepo };
+      return { ...p, ...lic, release: releases.get(p.pack) ?? p.release, available: roots.has(p.pack) && !missing.has(p.pack) };
+    });
   if (options.mode !== "empty") load();
 
   const pause = async () => {
@@ -220,7 +230,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     const base: ViewerSource = { kind: "none", format: fmt, main, files: [main], rig: null, clips: [], width: null, height: null, grid: null, durationMs: null, problem: null };
     if (a.media === "model") {
       const files = fmt === "gltf" ? [main, packFile(a, `${dir}/${a.name}.bin`), packFile(a, `textures/${a.pack}_atlas.png`)] : [main];
-      return { ...base, kind: "model", files, rig: a.rigged ? "humanoid-v1" : null, clips: a.animated ? ["idle", "walk", "run", "attack", "hit", "death"] : [] };
+      return { ...base, kind: "model", files, rig: mockRigOf(a)?.signature ?? null, clips: a.animated ? ["idle", "walk", "run", "attack", "hit", "death"] : [] };
     }
     if (a.media === "image") {
       const sheet = a.kind === "sheet";
@@ -251,7 +261,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       category: a.category,
       pack: a.pack,
       subpack: a.subpack ?? undefined,
-      license: need().ix.packs.get(a.pack)?.license,
+      license: licenses.has(a.pack) ? licenses.get(a.pack)?.id : need().ix.packs.get(a.pack)?.license,
       status: a.active ? "active" : "tombstoned",
       firstSeen: "2026-11-02T09:14:00Z",
       lastSeen: "2026-11-17T08:00:00Z",
@@ -281,6 +291,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
 
   const relatedOf = (a: MockAsset, mode: RelatedResponse["mode"], limit: number): RelatedAsset[] => {
     const { cat } = need();
+    if (mode === "rig") return rigRelated(a, cat.assets, limit);
     const out: RelatedAsset[] = [];
     const base = a.name.split("_")[0];
     for (let d = 1; d < 4000 && out.length < limit; d++) {
@@ -293,6 +304,22 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       }
     }
     return out;
+  };
+
+  /** Mode rig (§19.24.2): exact, then compatible; animations first, then name, then ID. */
+  const rigRelated = (a: MockAsset, assets: MockAsset[], limit: number): RelatedAsset[] => {
+    if (!mockRigOf(a)) return [];
+    const match = new Map([RIG_FULL, RIG_MEDIUM].map((r) => [r.signature, mockRigMatch(a, r, assets)]));
+    const out: (RelatedAsset & { rig: NonNullable<RelatedAsset["rig"]> })[] = [];
+    for (const b of assets) {
+      const sig = b !== a && b.active ? mockRigOf(b)?.signature : undefined;
+      const m = sig ? match.get(sig) : null;
+      if (!m) continue;
+      out.push({ id: b.id, handle: b.handle, name: b.name, kind: b.kind, pack: b.pack, formats: b.formats, rig: m, why: rigWhy(m) });
+    }
+    const rank = (r: (typeof out)[number]) => (r.rig.relation === "exact" ? 0 : 2) + (r.kind === "animation" ? 0 : 1);
+    out.sort((x, y) => rank(x) - rank(y) || (x.name < y.name ? -1 : x.name > y.name ? 1 : x.id < y.id ? -1 : 1));
+    return out.slice(0, limit);
   };
 
   const folderListing = (pack: string, folder?: string): FolderListing => {
@@ -371,6 +398,11 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     return p;
   };
   const isAbs = (d: string) => /^([A-Za-z]:[\\/]|\\\\|\/)/.test(d.trim());
+  const licenseInfoOf = (p: PackDto): LicenseInfo | undefined => {
+    const l = licenses.get(p.pack);
+    if (l !== undefined) return l ?? undefined;
+    return p.license ? { id: p.license, commitToRepo: p.commitToRepo ? "allowed" : "forbidden" } : undefined;
+  };
 
   const backend: Backend & { __bump(): void } = {
     kind: "mock",
@@ -424,7 +456,8 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       const a = byId(id);
       const detail = detailFor(a);
       const analysis = analysisFor(a, detail);
-      return { detail: { ...detail, analysis }, analysis, viewer: viewerFor(a), formats: a.formats, available: true };
+      const rig = mockRigSummary(a, need().cat.assets);
+      return { detail: { ...detail, analysis, ...(rig ? { rig } : {}) }, analysis, viewer: viewerFor(a), formats: a.formats, available: true };
     },
     async listRelated(id, mode, limit = 24): Promise<RelatedResponse> {
       await pause();
@@ -434,10 +467,13 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       await pause();
       const a = byId(id);
       if (!a.rigged) return [];
-      return relatedOf(a, "rig", 3).map((r) => {
+      // Two clip files per relation (exact first), like compatible_clips with both relations.
+      const rel = relatedOf(a, "rig", 400).filter((r) => r.kind === "animation");
+      const pick = [...rel.filter((r) => r.rig?.relation === "exact").slice(0, 2), ...rel.filter((r) => r.rig?.relation === "compatible").slice(0, 2)];
+      return pick.map((r) => {
         const b = byId(r.id);
         const v = viewerFor(b);
-        return { assetId: b.id, name: b.name, format: v.format ?? "glb", main: v.main!, files: v.files, clips: ["idle", "walk", "run", "wave"], relation: "exact", missingOnModel: [] };
+        return { assetId: b.id, name: b.name, format: v.format ?? "glb", main: v.main!, files: v.files, clips: ["idle", "walk", "run", "wave"], relation: r.rig!.relation, missingOnModel: r.rig!.missingHere };
       });
     },
     async listTaxonomy() {
@@ -576,6 +612,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
             const wasEmpty = (cat?.assets.length ?? 0) === 0 && added.length === 0;
             if (wasEmpty) load();
             added.push({ pack: req.pack, title: req.title || req.pack, license: req.license || undefined, commitToRepo: false, release: req.version, assets, available: true });
+            if (req.license) licenses.set(req.pack, { id: req.license, ...(req.licenseFile ? { file: req.licenseFile } : {}), commitToRepo: "forbidden" });
             roots.set(req.pack, req.dir);
             backend.__bump();
           }
@@ -724,7 +761,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       need();
       if (!isAbs(req.file)) throw new BackendFault("invalid", "the listing must be an absolute path");
       if (req.refsFrom && req.refsFrom.trim() && !isAbs(req.refsFrom)) throw new BackendFault("invalid", "the references folder must be an absolute path");
-      return mockListingPreflight(req, packList().map((p) => p.pack));
+      return { ...mockListingPreflight(req, packList().map((p) => p.pack)), license: mockListingLicense(req.file, req.refsFrom?.trim() || null) };
     },
     async addPackListing(req: AddListingRequest) {
       await pause();
@@ -766,26 +803,46 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       };
     },
 
-    // Licence and hidden formats (contract v5 §19.24.3, §19.25.6): fixture data until WP-71U/72U.
+    // Licence (contract v5 §19.24.3, WP-71U) and hidden formats (§19.25.6).
     async getPackLicense(pack): Promise<PackLicenseReport> {
       await pause();
+      need();
       const p = packList().find((x) => x.pack === pack);
       if (!p) throw new BackendFault("not_found", `no pack ${pack} in the catalog`);
-      return {
-        pack,
-        current: p.license ? { id: p.license, commitToRepo: p.commitToRepo ? "allowed" : "forbidden" } : undefined,
-        detection: p.available
-          ? { candidates: [{ path: "License.txt", bytes: 1204, kind: "license", suggested: "CC0-1.0", evidence: "creative commons zero, cc0" }], suggested: "CC0-1.0", suggestedFile: "License.txt", ambiguous: false, complete: true }
-          : undefined,
-      };
+      const current = licenseInfoOf(p);
+      const root = roots.get(pack);
+      return { pack, ...(current ? { current } : {}), ...(p.available && root ? { detection: mockPackDetect(root, p.license) } : {}) };
     },
     async setPackLicense(req: SetLicenseRequest): Promise<SetLicenseResult> {
       await pause();
+      need();
       const p = packList().find((x) => x.pack === req.pack);
       if (!p) throw new BackendFault("not_found", `no pack ${req.pack} in the catalog`);
-      const before = p.license ? { id: p.license, commitToRepo: p.commitToRepo ? ("allowed" as const) : ("forbidden" as const) } : undefined;
-      const after = req.license ? { id: req.license.id, file: req.license.file, commitToRepo: req.license.commitToRepo ?? before?.commitToRepo ?? "forbidden" } : undefined;
-      return { pack: req.pack, before, after, changed: JSON.stringify(before) !== JSON.stringify(after), stagedUpdates: [], warnings: [] };
+      if (jobs.some((j) => (j.job === "pack" || j.job === "update") && j.state === "running")) throw new BackendFault("unavailable", "the catalog is locked by a running pack job; try again when it finishes");
+      const l = req.license;
+      if (l && !/^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$/.test(l.id) && !/^LicenseRef-[A-Za-z0-9.-]{1,64}$/.test(l.id)) throw new BackendFault("invalid", `licence id ${JSON.stringify(l.id)} is not an SPDX-style identifier`);
+      if (l?.file && (/^[\\/]|\\|(^|\/)\.\.(\/|$)|^[A-Za-z]:/.test(l.file) || /missing/i.test(l.file))) throw new BackendFault("invalid", `${l.file} is not a file of the current release of ${req.pack}`);
+      const before = licenseInfoOf(p);
+      const after: LicenseInfo | undefined = l ? { id: l.id, ...(l.file ? { file: l.file } : {}), commitToRepo: l.commitToRepo ?? before?.commitToRepo ?? "forbidden" } : undefined;
+      const changed = JSON.stringify(before ?? null) !== JSON.stringify(after ?? null);
+      const st = staged.get(req.pack);
+      const stagedUpdates = changed && st ? [st.to] : [];
+      if (changed) {
+        licenses.set(req.pack, after ?? null);
+        backend.__bump();
+      }
+      return {
+        pack: req.pack,
+        ...(before ? { before } : {}),
+        ...(after ? { after } : {}),
+        changed,
+        stagedUpdates,
+        // The texts of asset_catalog::ingest::set_license.
+        warnings: [
+          ...(changed ? [`the catalog has an uncommitted change (packs/${req.pack}/pack.yaml); commit it with git`] : []),
+          ...(stagedUpdates.length ? [`staged update(s) ${stagedUpdates.join(", ")} of pack ${req.pack} were staged with the old pack.yaml; stage again before applying`] : []),
+        ],
+      };
     },
     async setHiddenFormats(formats) {
       await pause();

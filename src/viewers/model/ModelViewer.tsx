@@ -6,7 +6,7 @@ import { useElementSize } from "../../hooks/useElementSize";
 import { useApp } from "../../stores/appStore";
 import { Notice, ToolButton } from "../ui";
 import { modelFormat, viewerUrl } from "../urls";
-import { buildClipChoices } from "./clips";
+import { buildClipChoices, clipOptionLabel, missingOnModelText } from "./clips";
 import { ModelEngine } from "./engine";
 import { SupersededError, type ModelInfo } from "./session";
 
@@ -167,7 +167,10 @@ export function ModelViewer({ view }: { view: AssetView }) {
   };
 
   const own = choices.filter((c) => c.origin === "own");
-  const shared = choices.filter((c) => c.origin === "shared");
+  const exact = choices.filter((c) => c.origin === "shared" && c.relation === "exact");
+  const compatible = choices.filter((c) => c.origin === "shared" && c.relation === "compatible");
+  const current = choices.find((c) => c.key === clipKey);
+  const dropped = current?.relation === "compatible" && current.missingOnModel.length > 0;
 
   return (
     <div ref={hostRef} className="absolute inset-0" data-viewer="model" data-azimuth={azimuth.toFixed(4)} data-clip-time={clipTime.toFixed(4)} data-tris={info?.triangles ?? ""} data-loading={loading ? "1" : "0"} data-clip={clipKey}>
@@ -179,7 +182,12 @@ export function ModelViewer({ view }: { view: AssetView }) {
       </div>
       <div className="absolute right-2 bottom-2 left-2 flex flex-col gap-1">
         {problem && <Notice>{problem}</Notice>}
-        {unbound > 0 && <Notice>{unbound} animation track(s) do not match this model's skeleton.</Notice>}
+        {dropped && (
+          <Notice>
+            <span data-testid="clip-missing">Compatible rig, {missingOnModelText(current!.missingOnModel)}: {unbound > 0 ? `${unbound} track(s) for those joints are dropped.` : "their tracks are dropped."}</span>
+          </Notice>
+        )}
+        {unbound > 0 && !dropped && <Notice>{unbound} animation track(s) do not match this model's skeleton.</Notice>}
         <div className="flex items-end justify-between gap-2">
           <div className="min-w-0 rounded-[6px] bg-bg/75 px-2 py-1 text-[10.5px] leading-tight text-fg-muted backdrop-blur-sm" data-testid="bounds">
             {loading ? "Loading..." : info ? `${fmt(info.size[0])} x ${fmt(info.size[1])} x ${fmt(info.size[2])} · ${info.triangles.toLocaleString()} tris${info.joints ? ` · ${info.joints} joints` : ""}` : ""}
@@ -187,16 +195,21 @@ export function ModelViewer({ view }: { view: AssetView }) {
           {choices.length > 0 && (
             <div className="flex shrink-0 items-center gap-0.5 rounded-[7px] bg-bg/75 p-0.5 backdrop-blur-sm">
               <ToolButton label={playing ? "Pause clip" : "Play clip"} disabled={!clipKey} onClick={togglePlay}>{playing ? <Pause size={12} /> : <Play size={12} />}</ToolButton>
-              <select aria-label="Animation clip" value={clipKey} onChange={(e) => void choose(e.target.value)} className="focus-ring h-6 max-w-[132px] rounded-[5px] bg-transparent text-[11px] text-fg-muted">
+              <select aria-label="Animation clip" value={clipKey} onChange={(e) => void choose(e.target.value)} title={current ? clipOptionLabel(current) : undefined} className="focus-ring h-6 max-w-[132px] rounded-[5px] bg-transparent text-[11px] text-fg-muted">
                 <option value="">No clip</option>
                 {own.length > 0 && (
                   <optgroup label="This model">
                     {own.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
                   </optgroup>
                 )}
-                {shared.length > 0 && (
+                {exact.length > 0 && (
+                  <optgroup label="Same rig">
+                    {exact.map((c) => <option key={c.key} value={c.key}>{clipOptionLabel(c)}</option>)}
+                  </optgroup>
+                )}
+                {compatible.length > 0 && (
                   <optgroup label="Compatible rig">
-                    {shared.map((c) => <option key={c.key} value={c.key}>{`${c.label} (${c.sourceName})`}</option>)}
+                    {compatible.map((c) => <option key={c.key} value={c.key} data-relation="compatible">{clipOptionLabel(c)}</option>)}
                   </optgroup>
                 )}
               </select>
