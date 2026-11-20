@@ -1,0 +1,69 @@
+$ assetarium-cli pack license qa
+exit=0
+pack qa
+license: not recorded
+  License.txt (license, 106 bytes) looks like CC0-1.0
+suggested: CC0-1.0; check the file, then record it with 'assetarium-cli pack license qa --set CC0-1.0 --file License.txt'
+
+
+$ assetarium-cli pack license qa --json
+exit=0
+{"pack":"qa","detection":{"candidates":[{"path":"License.txt","bytes":106,"kind":"license","suggested":"CC0-1.0","evidence":"kenney-like pack license: (creative commons zero, cc0) http://creativecommons.org/publicdomain/zero/1.0/"}],"suggested":"CC0-1.0","suggestedFile":"License.txt","ambiguous":false,"complete":true}}
+
+
+$ assetarium-cli pack license qa --set CC0-1.0 --file License.txt --json
+exit=0
+{"pack":"qa","after":{"id":"CC0-1.0","file":"License.txt","commitToRepo":"forbidden"},"changed":true,"stagedUpdates":[],"warnings":["the catalog has an uncommitted change (packs/qa/pack.yaml); commit it with git"]}
+
+
+assetarium: 1
+hashes:
+- blake3
+license:
+  commit_to_repo: forbidden
+  file: License.txt
+  id: CC0-1.0
+pack: qa
+$ assetarium-cli pack license qa --set bad id!
+exit=2
+
+error: invalid: licence id "bad id!": use an SPDX id such as CC0-1.0 or LicenseRef-<name>
+
+$ assetarium-cli pack license qa --set MIT --file Nope.txt
+exit=2
+
+error: invalid: licence file Nope.txt is not a file of the pack's current release
+
+$ assetarium-cli pack license nosuch --set MIT
+exit=3
+
+error: not found: no pack nosuch in the catalog
+
+$ assetarium-cli pack license qa --set MIT --clear
+exit=2
+
+error: the argument '--set <ID>' cannot be used with '--clear'
+
+Usage: assetarium-cli pack license --set <ID> --catalog <CATALOG> --index <INDEX> --roots <ROOTS> <PACK>
+
+For more information, try '--help'.
+
+$ assetarium-cli pack license qa --set MIT
+exit=5
+
+error: denied: catalog is locked by another writer
+
+$ assetarium-cli pack license qa --set LicenseRef-Kenney.1 --commit-to-repo allowed --json
+exit=0
+{"pack":"qa","before":{"id":"CC0-1.0","file":"License.txt","commitToRepo":"forbidden"},"after":{"id":"LicenseRef-Kenney.1","commitToRepo":"allowed"},"changed":true,"stagedUpdates":[],"warnings":["the catalog has an uncommitted change (packs/qa/pack.yaml); commit it with git"]}
+
+
+$ assetarium-cli pack license qa --clear --json
+exit=0
+{"pack":"qa","before":{"id":"LicenseRef-Kenney.1","commitToRepo":"allowed"},"changed":true,"stagedUpdates":[],"warnings":["the catalog has an uncommitted change (packs/qa/pack.yaml); commit it with git"]}
+
+
+assetarium: 1
+hashes:
+- blake3
+pack: qa

@@ -1,0 +1,20 @@
+   Compiling assetarium-app v0.1.0 (/work/assetarium/crates/assetarium-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.36s
+     Running tests/wp71_jobs.rs (target/debug/deps/wp71_jobs-63966f453ae376d5)
+
+running 1 test
+window 1 (assets 0..1021): 11850 assets/min
+window 2 (assets 1021..2019): 11501 assets/min
+window 3 (assets 2019..3015): 11990 assets/min
+window 4 (assets 3015..4015): 10662 assets/min
+window 5 (assets 4015..5000): 11497 assets/min
+median 11501/min; last/first 0.970; min/median 0.927; job 26.1 s
+test thumbs_job_rate_does_not_decay ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 29.35s
+
+
+real	0m34.795s
+user	0m31.046s
+sys	0m3.872s
+EXIT=0
