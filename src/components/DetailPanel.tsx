@@ -6,6 +6,7 @@ import { copyPaths, copyText, revealAsset } from "../app/commands";
 import { useDialogs } from "../app/dialogs";
 import { DISPLAY_MAX, clipText, clipTitle, formatBytes, formatCount, modKey } from "../lib/format";
 import { useDetail } from "../stores/detailStore";
+import { sortFormats } from "../stores/hiddenFormats";
 import { cardCache } from "../stores/cardCache";
 import { useSelection } from "../stores/selectionStore";
 import { useUi } from "../stores/uiStore";
@@ -241,11 +242,13 @@ function Properties({ view }: { view: AssetView }) {
 function Files({ view }: { view: AssetView }) {
   const d = view.detail;
   const companions = Object.entries(d.companions);
+  // Chips alphabetical (§19.25.6); `d.reps` keeps preference order for the viewer.
+  const reps = sortFormats(d.reps, (r) => r.format);
   return (
     <Block title="Files" aside={<span className="text-[11.5px] text-fg-subtle">{d.reps.length} format{d.reps.length === 1 ? "" : "s"}</span>}>
       <ul className="divide-y divide-line overflow-hidden rounded-[8px] border border-line">
-        {d.reps.map((r) => (
-          <li key={r.format} className="group flex items-center gap-2 px-2.5 py-1.5">
+        {reps.map((r) => (
+          <li key={r.format} className="group flex items-center gap-2 px-2.5 py-1.5" data-format={r.format}>
             <span className="w-[38px] shrink-0 rounded-[4px] bg-surface-2 py-px text-center text-[10.5px] font-semibold tracking-wide text-fg-muted uppercase">{r.format}</span>
             <PathText path={r.path} />
             <span className="shrink-0 text-[11px] text-fg-subtle tnum">{r.size !== undefined ? formatBytes(r.size) : ""}</span>

@@ -477,8 +477,15 @@ export function countFacets(ix: SearchIndex, rows: Uint32Array, maxValues = 50):
   for (const name of order) {
     const m = maps.get(name)!;
     if (m.size === 0) continue;
-    const vals = [...m].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
-    groups.push({ name, values: vals.slice(0, maxValues), other: Math.max(0, vals.length - maxValues) });
+    // §19.25.6: formats alphabetical (lowercase, then byte order), never cut below 200 values.
+    const byFormat = (a: { value: string }, b: { value: string }) => {
+      const x = a.value.toLowerCase();
+      const y = b.value.toLowerCase();
+      return x < y ? -1 : x > y ? 1 : a.value < b.value ? -1 : a.value > b.value ? 1 : 0;
+    };
+    const vals = [...m].map(([value, count]) => ({ value, count })).sort(name === "format" ? byFormat : (a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
+    const max = name === "format" ? Math.max(200, maxValues) : maxValues;
+    groups.push({ name, values: vals.slice(0, max), other: Math.max(0, vals.length - max) });
   }
   return groups;
 }

@@ -43,6 +43,9 @@ interface SearchState {
   refresh(): void;
   /** A `get_cards` call answered `stale`: re-search once. */
   handleStale(): void;
+  /** The hidden formats changed (§19.25.6): same generation, other rows and counts. Drops the
+   *  cached facet counts and searches again, keeping the scroll position. */
+  rerun(): void;
   reset(): void;
 }
 
@@ -213,6 +216,11 @@ export const useSearch = create<SearchState>((set, get) => ({
       .finally(() => {
         staleRun = null;
       });
+  },
+
+  rerun() {
+    facetCache.clear();
+    void get().runNow({ keepScroll: true });
   },
 
   reset() {

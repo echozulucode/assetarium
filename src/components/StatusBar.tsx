@@ -3,8 +3,10 @@ import type { JobStatus } from "../api/types";
 import { formatCount, plural } from "../lib/format";
 import { packStage } from "../lib/packForm";
 import { useApp } from "../stores/appStore";
+import { formatListText, useHiddenFormats } from "../stores/hiddenFormats";
 import { useSearch } from "../stores/searchStore";
 import { useSelection } from "../stores/selectionStore";
+import { HiddenFormatsDialog } from "./HiddenFormatsDialog";
 import { JobsMenu } from "./JobsMenu";
 
 const JOB_LABEL: Record<JobStatus["job"], string> = { analyze: "Analyzing", thumbs: "Rendering thumbnails", pack: "Adding", update: "Updating" };
@@ -23,6 +25,8 @@ export function StatusBar() {
   const hasFilter = useSearch((s) => s.resultsQuery.trim().length > 0 || Object.keys(s.filters).length > 0);
   const ms = useSearch((s) => s.lastMs);
   const selected = useSelection((s) => s.selected.size);
+  const hiddenExcluded = useSearch((s) => s.facets?.hiddenExcluded ?? 0);
+  const hiddenFormats = useSearch((s) => s.facets?.hiddenFormats);
 
   if (!catalog) return <footer className="h-7 shrink-0 border-t border-line bg-surface" />;
   const running = jobs.filter((j) => j.state === "running");
@@ -40,6 +44,8 @@ export function StatusBar() {
         ) : (
           <span className="truncate">{plural(catalog.assets, "asset")} in {plural(catalog.packs.length, "pack")}</span>
         )}
+        {hiddenExcluded > 0 && <HiddenNote count={hiddenExcluded} formats={hiddenFormats ?? []} />}
+        <HiddenFormatsDialog />
       </div>
       <div className="flex items-center justify-center gap-3" role="status" aria-live="polite">
         {running.length === 0 ? (
@@ -79,5 +85,21 @@ export function StatusBar() {
         <span className="text-fg-subtle">gen {catalog.generation}</span>
       </div>
     </footer>
+  );
+}
+
+/** "N assets hidden (url, xml) — change" (§19.25.6): matching assets left out by the hidden formats. */
+export function HiddenNote({ count, formats }: { count: number; formats: string[] }) {
+  return (
+    <span className="flex min-w-0 shrink items-center gap-1 truncate text-fg-subtle" data-testid="hidden-note">
+      <span aria-hidden>·</span>
+      <span className="truncate">
+        {plural(count, "asset")} hidden{formats.length ? ` (${formatListText(formats)})` : ""}
+      </span>
+      <span aria-hidden>—</span>
+      <button type="button" onClick={() => useHiddenFormats.getState().openDialog()} className="focus-ring shrink-0 rounded-[4px] px-0.5 text-accent hover:underline">
+        change
+      </button>
+    </span>
   );
 }

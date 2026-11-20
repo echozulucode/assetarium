@@ -71,21 +71,31 @@ function audio(shape: number, h: number): string {
   return s;
 }
 
-/** Data URI for a `thumbVersion` such as `m3-210` (media letter, shape, hue). */
+/** A file with a folded corner and a format label (url, xml: formats without a preview). */
+function doc(label: string, h: number): string {
+  return `<path d="M28 12H60L74 26V88H28Z" fill="${hsl(h, 12, 30)}"/><path d="M60 12V26H74" fill="${hsl(h, 12, 44)}"/>` +
+    [40, 48, 56].map((y) => `<rect x="36" y="${y}" width="${y === 56 ? 20 : 30}" height="3" rx="1.5" fill="${hsl(h, 10, 55)}"/>`).join("") +
+    `<text x="51" y="80" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="700" fill="${hsl(h, 30, 75)}">${label}</text>`;
+}
+
+/** Data URI for a `thumbVersion` such as `m3-210` (media letter, shape, hue), or `oxml-210`. */
 export function thumbDataUri(thumbVersion: string): string {
   let uri = cache.get(thumbVersion);
   if (uri) return uri;
+  const o = /^o([a-z0-9]{1,8})-(\d+)$/.exec(thumbVersion);
   const m = /^([mia])(\d+)-(\d+)$/.exec(thumbVersion) ?? ["", "m", "0", "200"];
   const shape = Number(m[2]);
   const hue = Number(m[3]);
-  const body = m[1] === "m" ? model(shape, hue) : m[1] === "a" ? audio(shape, hue) : shape === 99 ? sheet(shape, hue) : image(shape, hue);
+  const body = o ? doc(o[1].toUpperCase(), Number(o[2])) : m[1] === "m" ? model(shape, hue) : m[1] === "a" ? audio(shape, hue) : shape === 99 ? sheet(shape, hue) : image(shape, hue);
   uri = "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`);
   cache.set(thumbVersion, uri);
   return uri;
 }
 
-/** `thumbVersion` string for an asset (the mock encodes its drawing parameters here). */
-export function thumbVersionFor(a: { media: string; kind: string; shape: number; hue: number }): string {
+/** `thumbVersion` string for an asset (the mock encodes its drawing parameters here). Format
+ *  samples rendered by `raster.ts` use `rasterVersion` instead (mock.ts). */
+export function thumbVersionFor(a: { media: string; kind: string; shape: number; hue: number; formats?: string[] }): string {
+  if (a.media === "other") return `o${(a.formats?.[0] ?? "file").replace(/[^a-z0-9]/g, "").slice(0, 8) || "file"}-${a.hue}`;
   const letter = a.media === "model" ? "m" : a.media === "audio" ? "a" : "i";
   return `${letter}${a.kind === "sheet" ? 99 : a.shape}-${a.hue}`;
 }
