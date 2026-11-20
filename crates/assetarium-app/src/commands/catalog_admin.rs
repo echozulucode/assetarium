@@ -465,7 +465,8 @@ pub fn preflight_pack(core: &AppCore, dir: &str) -> Result<PackPreflight, AppErr
         nested_repos: nested,
         notes,
         blocked,
-        license: None,
+        // Licence files in the folder and the id they suggest (contract v5 §19.24.3); never set.
+        license: Some(asset_catalog::license::detect(&folder)),
     })
 }
 
@@ -475,6 +476,9 @@ pub fn preflight_pack(core: &AppCore, dir: &str) -> Result<PackPreflight, AppErr
 struct AddPlan {
     req: PackAddRequest,
     chain: bool,
+    /// `AddPackRequest.licenseFile` (contract v5 §19.24.3): recorded with the licence once the
+    /// release is committed (`ingest::set_license` checks it is a file of that release).
+    license_file: Option<String>,
 }
 
 fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
@@ -520,6 +524,20 @@ fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
         {
             return Err(invalid(format!(
                 "license {l:?}: use an SPDX expression such as CC0-1.0"
+            )));
+        }
+    }
+    let license_file = opt(&r.license_file, 1024);
+    if let Some(f) = &license_file {
+        if license.is_none() {
+            return Err(invalid(
+                "a licence file is recorded with a licence id: fill in the licence too",
+            ));
+        }
+        if asset_core::RelPath::parse(f).is_err() {
+            return Err(invalid(format!(
+                "licence file {:?}: use a path inside the pack folder with / between folders",
+                clip(f, 64)
             )));
         }
     }
@@ -569,6 +587,7 @@ fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
             ignore,
         },
         chain: r.chain,
+        license_file,
     })
 }
 
@@ -679,88 +698,81 @@ fn run_add(
             clip(&added.warnings[0], 160)
         ));
     }
+    // The licence file goes into pack.yaml with the licence (contract v5 §19.24.3).
+    if let (Some(file), Some(id)) = (&plan.license_file, &plan.req.license) {
+        let set = guarded("licence", || {
+            ingest::set_license(
+                &s.cfg,
+                &asset_catalog::dto::SetLicenseRequest {
+                    pack: pack.clone(),
+                    license: Some(asset_catalog::dto::LicenseSpec {
+                        id: id.clone(),
+                        file: Some(file.clone()),
+                        commit_to_repo: None,
+                    }),
+                },
+            )
+            .map_err(cat_err)
+        });
+        if let Err(e) = set {
+            msg.push_str(&format!(
+                "; licence file not recorded: {}",
+                clip(&e.message, 160)
+            ));
+        }
+    }
     // The pack appears in the gallery now (one refresh), before the slower steps.
     refresh_reader(core);
     if !plan.chain {
         return Ok(Some(msg));
     }
-    Ok(Some(run_chain(&s, &pack, chunk, ctx, msg)))
+    Ok(Some(run_chain(core, &s, &pack, ctx, msg)))
 }
 
-/// After a pack was added or updated: analyze, render thumbnails and classify (rules) that pack,
-/// each in chunks with a cancel check between them. All three skip finished work (analysis and
+/// After a pack was added or updated: analyze, render thumbnails and classify (rules) that pack.
+/// Analysis and thumbnails each plan once and step in chunks ([`super::job_chunk`]) with a cancel
+/// check between them (contract v5 §19.24.1). All three skip finished work (analysis and
 /// thumbnails are keyed by content), so after an update only new and changed assets cost time.
 /// Returns the job message, `msg` extended with each step's outcome.
 pub(super) fn run_chain(
+    core: &AppCore,
     s: &super::Session,
     pack: &str,
-    chunk: Duration,
     ctx: &JobCtx,
     mut msg: String,
 ) -> String {
-    let threads = crate::thumbs::default_workers();
+    let chunk = super::job_chunk(core);
     let packs = vec![pack.to_owned()];
-    // Analyze (chunked, cancellable).
-    let analyzed = loop {
-        if ctx.canceled() {
-            return format!("{msg}; analysis canceled");
-        }
-        let rep = guarded("analysis", || {
-            asset_catalog::analysis::analyze(
-                &s.cfg,
-                &asset_catalog::analysis::AnalyzeRequest {
-                    packs: packs.clone(),
-                    budget: Some(chunk),
-                    threads,
-                    force: false,
-                    limits: Default::default(),
-                },
-                &|p: &Progress| progress(ctx, pack, "analyze", p.done, p.total),
-            )
-            .map_err(cat_err)
-        });
-        match rep {
-            Ok(r) if r.complete => break Ok(r.packs.iter().map(|p| p.analyzed).sum::<u64>()),
-            Ok(_) => {}
-            Err(e) => break Err(e),
-        }
-    };
+    let canceled = || ctx.canceled();
+    if canceled() {
+        return format!("{msg}; analysis canceled");
+    }
+    // Analyze (one plan, chunked steps, cancellable; the index syncs once at its end).
+    let analyzed = super::analysis_job(s, packs.clone(), chunk, &canceled, &|p: &Progress| {
+        progress(ctx, pack, "analyze", p.done, p.total)
+    });
     match analyzed {
-        Ok(n) => msg.push_str(&format!("; {n} analyzed")),
+        Ok(r) if !r.complete => return format!("{msg}; analysis canceled"),
+        Ok(r) => msg.push_str(&format!(
+            "; {} analyzed",
+            r.packs.iter().map(|p| p.analyzed).sum::<u64>()
+        )),
         Err(e) => {
             msg.push_str(&format!("; analysis failed: {}", clip(&e.message, 160)));
         }
     }
     // No refresh here: the job's end refreshes once (WP-65: few generation moves while a job runs).
 
-    // Thumbnails (chunked, cancellable).
-    let thumbs = loop {
-        if ctx.canceled() {
-            return format!("{msg}; thumbnails canceled");
-        }
-        let rep = guarded("thumbnails", || {
-            s.thumbs
-                .warm(
-                    &s.reader,
-                    &asset_catalog::preview::ThumbsRequest {
-                        packs: packs.clone(),
-                        sizes: Vec::new(),
-                        budget: Some(chunk),
-                        threads,
-                        force: false,
-                    },
-                    &|p: &Progress| progress(ctx, pack, "thumbs", p.done, p.total),
-                )
-                .map_err(cat_err)
-        });
-        match rep {
-            Ok(r) if r.complete => break Ok(r.rendered + r.cached),
-            Ok(_) => {}
-            Err(e) => break Err(e),
-        }
-    };
+    // Thumbnails (one plan, chunked steps, cancellable).
+    if canceled() {
+        return format!("{msg}; thumbnails canceled");
+    }
+    let thumbs = super::thumbs_job(core, s, packs.clone(), chunk, &canceled, &|p: &Progress| {
+        progress(ctx, pack, "thumbs", p.done, p.total)
+    });
     match thumbs {
-        Ok(n) => msg.push_str(&format!("; {n} thumbnails")),
+        Ok(r) if !r.complete => return format!("{msg}; thumbnails canceled"),
+        Ok(r) => msg.push_str(&format!("; {} thumbnails", r.rendered + r.cached)),
         Err(e) => msg.push_str(&format!("; thumbnails failed: {}", clip(&e.message, 160))),
     }
 

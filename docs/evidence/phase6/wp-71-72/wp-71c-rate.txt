@@ -1,0 +1,49 @@
+WP-71C rate gate: thumbs_job_rate_does_not_decay (contract v5 §19.24.1; architect proposal "WP-71C acceptance")
+
+Test:    crates/assetarium-app/tests/wp71_jobs.rs :: thumbs_job_rate_does_not_decay (#[ignore]: about 30-60 s and timing-sensitive)
+Command: cargo test -p assetarium-app --test wp71_jobs -- --ignored --nocapture thumbs_job_rate_does_not_decay
+Build:   debug (`cargo test`, dev profile; asset-render, asset-analyze, asset-catalog at opt-level 2 per §19.24.5; the test asserts cfg!(debug_assertions))
+Toolchain: RUSTUP_TOOLCHAIN=stable (rustc 1.97.0)
+Machine: Linux build container, 2 vCPU, 7 GB RAM, shared with other worktrees' builds (load average 1.8-2.4 during the runs)
+Pack:    5,000 synthetic assets, one pack (`bulk`): 4,000 distinct PNGs 16-64 px and 1,000 glTF cubes with data-URI buffers;
+         every fifth asset (by name) is a cube, so each 1,000-asset window has the same mix. Sizes 128 and 256 (the job's default).
+Job:     the app's `thumbs` job (start_job), default chunk 2 s (no job_chunk hook), real PreviewService (no fakes).
+Windows: window k ends at the first JobProgress event with done >= 1000 k (events are throttled to 4/s); rate = assets / time * 60.
+Gate:    last window >= 0.8 x first; no window < 0.7 x median.
+
+Run A (about 16:49Z, load average 2.35 with another worktree active)
+window 1 (assets 0..1006): 7375 assets/min
+window 2 (assets 1006..2001): 6235 assets/min
+window 3 (assets 2001..3037): 7365 assets/min
+window 4 (assets 3037..4004): 6041 assets/min
+window 5 (assets 4004..5000): 6453 assets/min
+median 6453/min; last/first 0.875; min/median 0.936; job 45.1 s
+test thumbs_job_rate_does_not_decay ... ok
+
+Run B (16:51:07Z, load 2.13 1.40 1.81)
+window 1 (assets 0..1029): 8872 assets/min
+window 2 (assets 1029..2017): 9460 assets/min
+window 3 (assets 2017..3026): 11175 assets/min
+window 4 (assets 3026..4037): 10846 assets/min
+window 5 (assets 4037..5000): 12352 assets/min
+median 10846/min; last/first 1.392; min/median 0.818; job 28.9 s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 33.02s
+
+Run C (16:51:41Z, load 1.83 1.39 1.80)
+window 1 (assets 0..1027): 9548 assets/min
+window 2 (assets 1027..2036): 10200 assets/min
+window 3 (assets 2036..3000): 11187 assets/min
+window 4 (assets 3000..4025): 10534 assets/min
+window 5 (assets 4025..5000): 11527 assets/min
+median 10534/min; last/first 1.207; min/median 0.906; job 28.5 s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 32.42s
+
+All three runs pass. No decay: the per-window rate is flat or rising (the first window includes the plan's 50 search pages).
+Run A's lower absolute rate and its 0.875 ratio coincide with CPU contention from another worktree on the same 2 vCPUs;
+its windows do not fall monotonically (6,235 then 7,365 then 6,041 then 6,453).
+
+Companion check in the normal suite: warm_resumes_without_rescan (same pack, 200 ms chunks): prepare called 5,000 times,
+thumbnail cache lookups 10,000 (5,000 x 2 sizes), 50 search pages (one plan), progress monotone ending at 5,000/5,000;
+job 25.1 s, "5000 rendered, 0 cached, 0 failed".
+
+Not measured here: the old (pre-WP-71) chunked warm on this pack, and Eric's Windows `just dev` run on KayKit (W-71a).

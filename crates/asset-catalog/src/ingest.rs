@@ -1233,14 +1233,214 @@ pub fn pack_locate(
     })
 }
 
+/// The committed manifest of `pack` (`NotFound` when the pack has no committed release).
+fn committed_manifest(catalog: &Path, pack: &PackId) -> Result<Manifest, CatalogError> {
+    let pack_dir = build::packs_dir(catalog).join(pack.as_str());
+    let (release, _seq) = committed_release(&pack_dir.join(build::LEDGER_NAME))
+        .map_err(map_data)?
+        .ok_or_else(|| CatalogError::NotFound(format!("no pack {pack} in the catalog")))?;
+    Manifest::read(&manifest_path(&pack_dir, &release)).map_err(map_data)
+}
+
+/// A pack ID from user input; a malformed one is `Invalid`.
+fn pack_arg(pack: &str) -> Result<PackId, CatalogError> {
+    pack.trim()
+        .parse()
+        .map_err(|_| CatalogError::Invalid(format!("pack ID {:?} is not valid", pack.trim())))
+}
+
+/// `^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$` or `^LicenseRef-[A-Za-z0-9.-]{1,64}$` (§19.24.3).
+pub fn valid_license_id(id: &str) -> bool {
+    if let Some(rest) = id.strip_prefix("LicenseRef-") {
+        if (1..=64).contains(&rest.len())
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        {
+            return true;
+        }
+    }
+    let b = id.as_bytes();
+    !b.is_empty()
+        && b.len() <= 64
+        && b[0].is_ascii_alphanumeric()
+        && b[1..]
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'+' | b'-'))
+}
+
+fn commit_name(c: CommitToRepo) -> &'static str {
+    match c {
+        CommitToRepo::Allowed => "allowed",
+        CommitToRepo::Forbidden => "forbidden",
+    }
+}
+
+fn license_info(l: &License) -> crate::dto::LicenseInfo {
+    crate::dto::LicenseInfo {
+        id: l.id.clone(),
+        file: l.file.clone(),
+        commit_to_repo: commit_name(l.commit_to_repo).to_owned(),
+    }
+}
+
+/// Versions of this machine's staged updates of `pack` (a staging folder with a report), sorted.
+fn staged_versions(cfg: &Config, pack: &PackId) -> Vec<String> {
+    let dir = crate::update::stage::staging_root(cfg).join(pack.as_str());
+    let Ok(rd) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut v: Vec<String> = rd
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_str()?.to_owned();
+            name.parse::<ReleaseVersion>().ok()?;
+            e.path()
+                .join(crate::update::stage::STAGED_REPORT)
+                .is_file()
+                .then_some(name)
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// `pack license <PACK>` without `--set` / `--clear`, and the app's `get_pack_license`
+/// (contract v5 §19.24.3): the licence recorded in `pack.yaml` and, when this machine has the
+/// pack's folder, what [`crate::license::detect`] finds there. Reads only.
+pub fn license_report(
+    cfg: &Config,
+    pack: &str,
+) -> Result<crate::dto::PackLicenseReport, CatalogError> {
+    let catalog = cfg.catalog()?.to_path_buf();
+    let pack = pack_arg(pack)?;
+    committed_manifest(&catalog, &pack)?;
+    let py = PackYaml::load(&PackYaml::path_in(&catalog, &pack)).map_err(map_data)?;
+    let roots = Roots::load(&cfg.roots).map_err(map_data)?;
+    let detection = roots
+        .root(&pack)
+        .ok()
+        .filter(|r| r.is_dir())
+        .map(crate::license::detect);
+    Ok(crate::dto::PackLicenseReport {
+        pack: pack.to_string(),
+        current: py.license.as_ref().map(license_info),
+        detection,
+    })
+}
+
 /// Set, change or clear the licence of a pack (contract v5 §19.24.3): validates the id and the
 /// file, writes `pack.yaml` through the structured writer under the catalog lock, then syncs the
 /// index (a failure is a warning). Never runs git.
+///
+/// Errors: a malformed pack ID, licence id, `commitToRepo` value, or a file that is not in the
+/// current manifest is `Invalid`; an unknown pack is `NotFound`; a held catalog lock is `Denied`.
 pub fn set_license(
-    _cfg: &Config,
-    _req: &SetLicenseRequest,
+    cfg: &Config,
+    req: &SetLicenseRequest,
 ) -> Result<SetLicenseResult, CatalogError> {
-    todo!("WP-71C: §19.24.3 ingest::set_license")
+    let catalog = cfg.catalog()?.to_path_buf();
+    let pack = pack_arg(&req.pack)?;
+    let manifest = committed_manifest(&catalog, &pack)?;
+    // What the request asks for, validated before the lock: (id, file, commit_to_repo or keep).
+    let wanted = match &req.license {
+        None => None,
+        Some(spec) => {
+            let id = spec.id.trim();
+            if !valid_license_id(id) {
+                return Err(CatalogError::Invalid(format!(
+                    "licence id {:?}: use an SPDX id such as CC0-1.0 or LicenseRef-<name>",
+                    id.chars().take(80).collect::<String>()
+                )));
+            }
+            let file = match spec
+                .file
+                .as_deref()
+                .map(str::trim)
+                .filter(|f| !f.is_empty())
+            {
+                None => None,
+                Some(f) => {
+                    let rel = RelPath::parse(f).map_err(|_| {
+                        CatalogError::Invalid(format!(
+                            "licence file {:?} is not a pack-relative path",
+                            f.chars().take(200).collect::<String>()
+                        ))
+                    })?;
+                    let key = rel.key();
+                    let entry = manifest
+                        .entries
+                        .iter()
+                        .find(|e| e.path.key() == key)
+                        .ok_or_else(|| {
+                            CatalogError::Invalid(format!(
+                                "licence file {rel} is not a file of the pack's current release"
+                            ))
+                        })?;
+                    Some(entry.path.to_string())
+                }
+            };
+            let commit = match spec.commit_to_repo.as_deref().map(str::trim) {
+                None => None,
+                Some("allowed") => Some(CommitToRepo::Allowed),
+                Some("forbidden") => Some(CommitToRepo::Forbidden),
+                Some(other) => {
+                    return Err(CatalogError::Invalid(format!(
+                        "commitToRepo {:?}: use allowed or forbidden",
+                        other.chars().take(32).collect::<String>()
+                    )))
+                }
+            };
+            Some((id.to_owned(), file, commit))
+        }
+    };
+    let yaml_path = PackYaml::path_in(&catalog, &pack);
+    let lock = CatalogLock::acquire_default(&catalog).map_err(map_core)?;
+    let before_yaml = PackYaml::load(&yaml_path).map_err(map_data)?;
+    let before = before_yaml.license.clone();
+    let after: Option<License> = wanted.map(|(id, file, commit)| License {
+        id,
+        file,
+        commit_to_repo: commit
+            .or(before.as_ref().map(|l| l.commit_to_repo))
+            .unwrap_or(CommitToRepo::Forbidden),
+        // Unknown keys of the licence block survive the change.
+        extra: before.as_ref().map(|l| l.extra.clone()).unwrap_or_default(),
+    });
+    let changed = before != after;
+    if changed {
+        let new = after.clone();
+        PackYaml::update(&yaml_path, move |p| p.license = new).map_err(map_core)?;
+    }
+    drop(lock);
+
+    let mut warnings = Vec::new();
+    if changed {
+        let roots = Roots::load(&cfg.roots).unwrap_or_else(|_| Roots::from_map([]));
+        if let Err(e) = crate::reader::sync_index(&catalog, cfg, roots) {
+            warnings.push(format!(
+                "the index sync after the licence change failed: {e}"
+            ));
+        }
+        warnings.push(format!(
+            "the catalog has an uncommitted change (packs/{pack}/pack.yaml); commit it with git"
+        ));
+    }
+    let staged = staged_versions(cfg, &pack);
+    if changed && !staged.is_empty() {
+        warnings.push(format!(
+            "staged update(s) {} of pack {pack} were staged with the old pack.yaml; stage again before applying",
+            staged.join(", ")
+        ));
+    }
+    Ok(SetLicenseResult {
+        pack: pack.to_string(),
+        before: before.as_ref().map(license_info),
+        after: after.as_ref().map(license_info),
+        changed,
+        staged_updates: staged,
+        warnings,
+    })
 }
 
 #[cfg(test)]

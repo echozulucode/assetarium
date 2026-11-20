@@ -156,6 +156,27 @@ pub fn preflight_update(
     let suggested_after_current = suggested_version.as_deref().is_some_and(|v| {
         stage::compare_versions(v, &current_release) == std::cmp::Ordering::Greater
     });
+    // Licence files in the new release (contract v5 §19.24.3): a suggestion that differs from the
+    // recorded id is a non-blocking note; nothing is ever set from here.
+    let license = asset_catalog::license::detect(&folder);
+    let recorded = s
+        .reader
+        .packs()
+        .ok()
+        .and_then(|v| v.into_iter().find(|p| p.pack == id.as_str()))
+        .and_then(|p| p.license);
+    if let (Some(sug), Some(rec)) = (&license.suggested, &recorded) {
+        if sug != rec {
+            notes.push(note(
+                "license_changed",
+                false,
+                format!(
+                    "The licence file {} looks like {sug}, but the pack records {rec}. Check it; Packs > Edit changes the recorded licence.",
+                    license.suggested_file.as_deref().unwrap_or("?")
+                ),
+            ));
+        }
+    }
     let mut top = w.top;
     top.sort();
     top.truncate(64);
@@ -180,7 +201,7 @@ pub fn preflight_update(
         nested_repos: nested,
         notes,
         blocked,
-        license: None,
+        license: Some(license),
     })
 }
 
@@ -529,22 +550,16 @@ pub fn apply_update(core: &AppCore, r: &ApplyUpdateRequest) -> Result<JobStatus,
         chain: r.chain,
     });
     let w = core.inner.me.clone();
-    let chunk = core.inner.hooks.pack_chunk.unwrap_or(JOB_CHUNK);
     let runner: JobRunner = Arc::new(move |_job: &str, ctx: &JobCtx| {
         let core = w
             .upgrade()
             .ok_or_else(|| AppError::new("unavailable", "shutting down"))?;
-        run_apply(&core, &plan, chunk, ctx)
+        run_apply(&core, &plan, ctx)
     });
     launch_job(core, UPDATE_JOB, runner)
 }
 
-fn run_apply(
-    core: &AppCore,
-    plan: &ApplyPlan,
-    chunk: Duration,
-    ctx: &JobCtx,
-) -> Result<Option<String>, AppError> {
+fn run_apply(core: &AppCore, plan: &ApplyPlan, ctx: &JobCtx) -> Result<Option<String>, AppError> {
     let s = need_open(core)?;
     let pack = plan.pack.to_string();
     progress(ctx, &pack, "apply", 0, 0);
@@ -596,7 +611,7 @@ fn run_apply(
     if !plan.chain || !r.applied {
         return Ok(Some(msg));
     }
-    Ok(Some(run_chain(&s, &pack, chunk, ctx, msg)))
+    Ok(Some(run_chain(core, &s, &pack, ctx, msg)))
 }
 
 // ------------------------------------------------------------------------------- listings
@@ -823,6 +838,10 @@ pub fn preflight_listing(
         }
     };
     out.kept = manifest.entries.len() as u64;
+    // Licence files by name from the listing only; never a suggestion (contract v5 §19.24.3).
+    out.license = Some(asset_catalog::license::detect_names(
+        manifest.entries.iter().map(|e| (e.path.as_str(), e.size)),
+    ));
     out.ignored = skips.ignored as u64;
     out.unindexable = skips.unindexable.len() as u64;
     out.key_collisions = skips.key_collision as u64;

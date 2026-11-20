@@ -351,8 +351,24 @@ pub struct RigRow {
 }
 
 /// Active assets whose `rig` is not null (contract v5 §19.24.2), for `asset_catalog::rig`.
-pub fn rig_rows(_conn: &Connection) -> Result<Vec<RigRow>, CoreError> {
-    todo!("WP-71C: §19.24.2 index::read::rig_rows")
+/// Ordered by `rig`, then ID.
+pub fn rig_rows(conn: &Connection) -> Result<Vec<RigRow>, CoreError> {
+    let mut st = conn.prepare(
+        "SELECT id, rig, kind FROM assets WHERE status = 'active' AND rig IS NOT NULL \
+         ORDER BY rig, id",
+    )?;
+    let rows = st.query_map([], |r| {
+        Ok(RigRow {
+            id: r.get(0)?,
+            rig: r.get(1)?,
+            kind: r.get(2)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
 }
 
 /// Asset-level hits (no match info) for `ids`, in the order given; unknown IDs are skipped.
