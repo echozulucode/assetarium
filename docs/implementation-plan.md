@@ -1949,3 +1949,21 @@ hidden_formats = ["url", "xml"]
 - The lock carries `usvg 0.48.1`, `fontdb 0.24.0`, `roxmltree 0.21.x`, `lzma-rs 0.3.0` and `simple_asn1 0.6.4` (ISC). The lead verifies with `cargo tree -i`.
 - resvg MSRV 1.85 ≤ toolchain 1.97.
 - No zstd crate (`ruzstd =0.9.1` is the drop-in later). No XML or YAML crate: TMX/TSX use the existing scanner, and STL, 3DS, DXF and Unity MAT use hand-written parsers.
+
+#### 19.25.8 Post-bridge amendments (lead, 2026-11-20, WP-73)
+
+Found in the WP-72U bridge run on a synthetic pack:
+
+1. **DOS 8.3 texture names.** A dependency URI whose final segment matches `^([^~./\\]{1,6})~([1-9][0-9]?)(\.[^.]{0,3})?$` (case-insensitive) and does not resolve by `key()` resolves as follows:
+   - Candidates are files of the current manifest in the same folder.
+   - A candidate qualifies when both of these hold:
+     - its stem, uppercased with spaces and `.`/`+,;=[]` removed, starts with the prefix;
+     - its extension, uppercased, starts with the given extension.
+   - Qualifying candidates are sorted by Windows rule order (byte order of the original name). `~N` picks the N-th.
+   - If there is no N-th candidate, the dependency is unresolved (`found: false`).
+
+   This applies to 3DS textures and MTL maps through the catalog fetcher (§19.25.4). Nothing outside the folder is considered. Render keys use the resolved blob.
+2. **DXF line width.** Lines are drawn `max(1, round(max_side / 512))` px wide, so the 1024 and 2048 views stay legible when fitted. Thumbnails ≤ 512 keep 1 px. The renderer version is unchanged; old 1024/2048 views are replaced because the view cache key gains `-w2`.
+3. **Unity `.meta` files.** The default hidden formats become `["meta", "url", "xml"]`, applied only when `config.toml` has no `[search] hidden_formats` key. Grouping is unchanged: `.meta` files stay assets and in manifests, because the GUID resolver needs them.
+4. **`thumbVersion` on cards.** A card's `thumbVersion` must be non-empty whenever the card has a thumbnail key. Use the render key's 12-hex version, as `RasterViewDto.version` does, rather than only a cached-token lookup.
+5. **Viewer badge.** When `viewer.format` is null, the UI shows the format of the asset's main file.
