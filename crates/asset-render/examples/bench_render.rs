@@ -1,11 +1,13 @@
-//! `just bench-render DIR [--out OUT] [--size 256] [--iters 3]`: render every glTF/GLB/OBJ (and a
-//! sample of images) under DIR, report p50/p95 of parse+render+encode per format, panics, and the
-//! time to compose a 48-cell contact sheet. With `--out`, writes the sheets as PNGs (not part of
-//! the repo). Owner: WP-42.
+//! `just bench-render DIR [--out OUT] [--size 256] [--iters 3]`: render every glTF/GLB/OBJ/STL/3DS
+//! and SVG/SWF/DXF (and a sample of images) under DIR, report p50/p95 of parse+render+encode per
+//! format, panics, and the time to compose a 48-cell contact sheet. With `--out`, writes the
+//! sheets as PNGs (not part of the repo). Owner: WP-42; STL/3DS/SVG/SWF/DXF added by WP-72A.
 
 use asset_render::encode::{decode_thumb, encode_thumb};
 use asset_render::model::{render_gltf, render_obj, ModelOptions};
 use asset_render::sheet::{compose, Background, SheetCell, SheetOptions};
+use asset_render::vector::{render_svg, SvgFonts};
+use asset_render::{drawing, mesh, swf};
 use asset_render::{image2d, Raster};
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -87,12 +89,13 @@ fn main() {
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
-        let is_model = matches!(ext.as_str(), "glb" | "gltf" | "obj");
+        let is_model = matches!(ext.as_str(), "glb" | "gltf" | "obj" | "stl" | "3ds");
+        let is_vector = matches!(ext.as_str(), "svg" | "swf" | "dxf");
         let is_image = matches!(
             ext.as_str(),
             "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp"
         );
-        if !is_model && !(is_image && image_thumbs.len() < 400) {
+        if !is_model && !is_vector && !(is_image && image_thumbs.len() < 400) {
             continue;
         }
         let base = f.parent().unwrap().to_path_buf();
@@ -119,6 +122,11 @@ fn main() {
                 let raster = match ext.as_str() {
                     "glb" | "gltf" => render_gltf(&bytes, &fetch, &opts),
                     "obj" => render_obj(&bytes, &fetch, &opts),
+                    "stl" => mesh::render_stl(&bytes, &opts),
+                    "3ds" => mesh::render_3ds(&bytes, &fetch, &opts),
+                    "svg" => render_svg(&bytes, size, &SvgFonts::system()),
+                    "swf" => swf::render_swf(&bytes, size),
+                    "dxf" => drawing::render_dxf(&bytes, size),
                     _ => image2d::thumb_image(&bytes, &ext, size, 64 * 1024 * 1024),
                 }
                 .map_err(|e| e.to_string())?;
@@ -153,7 +161,7 @@ fn main() {
             samples.sort_by(|a, b| a.total_cmp(b));
             slow.push((samples[0], b.len(), f.to_string_lossy().to_string()));
             times.entry(ext.clone()).or_default().push(samples[0]);
-            if is_model {
+            if is_model || is_vector {
                 model_thumbs.push((name, b));
             } else {
                 image_thumbs.push((name, b));
