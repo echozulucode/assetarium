@@ -502,11 +502,6 @@ async fn problems_are_tool_errors_with_helpful_messages() {
         ),
         ("list_folders", json!({"pack": "nope"}), "list_packs"),
         ("list_kits", json!({"pack": "nope"}), "unknown pack"),
-        (
-            "find_related",
-            json!({"id": banner["id"], "mode": "rig"}),
-            "Phase 4",
-        ),
         ("find_related", json!({"id": "ast_zzzzzzzz"}), "no asset"),
         ("list_taxonomy", json!({"facet": "nope"}), "unknown facet"),
         (
@@ -525,6 +520,23 @@ async fn problems_are_tool_errors_with_helpful_messages() {
         );
         assert!(r.structured_content.is_none());
     }
+    // contract v5 §19.24.2: mode rig is served now (no longer refused); an asset without a rig
+    // has no relatives.
+    let r = call(
+        &c,
+        "find_related",
+        json!({"id": banner["id"], "mode": "rig"}),
+    )
+    .await;
+    assert_ne!(r.is_error, Some(true), "{}", text(&r));
+    assert!(!text(&r).contains("Phase 4"), "{}", text(&r));
+    assert_schema_valid(&c, "find_related", &r).await;
+    let sc = r.structured_content.clone().unwrap();
+    assert_eq!(
+        (sc["mode"].as_str(), sc["total"].as_u64()),
+        (Some("rig"), Some(0)),
+        "{sc}"
+    );
     // Wrong argument shapes are protocol errors, not panics.
     let r = c
         .call_tool(

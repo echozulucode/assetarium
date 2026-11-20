@@ -1,4 +1,4 @@
-//! `show` command. Owner: WP-16. Contract: implementation-plan §9.
+//! `show` command. Owner: WP-16, WP-71S (rig). Contract: implementation-plan §9, §19.24.2.
 //! This file owns its own `Args`; `main.rs` only dispatches.
 
 use std::process::ExitCode;
@@ -24,6 +24,8 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
     support::run(global, |cfg| {
         let reader = CatalogReader::open(cfg)?;
         let mut d = reader.asset(&args.id)?;
+        // contract v5 §19.24.2: the rig and its matches, as MCP get_asset
+        d.rig = reader.asset_rig(&d.id)?;
         if args.analysis {
             d.analysis = Some(asset_catalog::analysis::asset_analysis(&reader, &d.id)?);
         }
@@ -69,6 +71,9 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
                     .collect::<Vec<_>>()
                     .join(", ")
             );
+            if let Some(rig) = &d.rig {
+                println!("  {}", crate::mcp::read_tools::rig_line(rig));
+            }
             if !d.tags.is_empty() {
                 println!(
                     "  tags: {}",

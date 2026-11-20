@@ -111,9 +111,11 @@ fn related_modes_and_exit_codes() {
     // A standalone asset with no relatives: nothing found.
     let lic = e.id_of("License");
     assert_eq!(e.run(&["related", &lic, "--mode", "kit"]).code, 3);
+    // contract v5 §19.24.2: mode rig is served; an asset without a rig has no relatives (3).
     let o = e.run(&["related", &blue, "--mode", "rig"]);
-    assert_eq!(o.code, 1);
-    assert!(o.stderr.contains("Phase 4"), "{}", o.stderr);
+    assert_eq!(o.code, 3, "{}", o.stderr);
+    assert!(o.stdout.contains("0 of 0"), "{}", o.stdout);
+    assert!(!o.stderr.contains("Phase 4"), "{}", o.stderr);
     assert_eq!(e.run(&["related", "ast_zzzzzzzz"]).code, 2);
     assert_eq!(e.run(&["related", &blue, "--limit", "0"]).code, 2);
 }

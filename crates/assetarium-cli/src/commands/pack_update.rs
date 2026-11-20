@@ -1,4 +1,5 @@
-//! `pack update` command. Owner: WP-32. Contract: implementation-plan §5.7, §9, §18 (contract v4).
+//! `pack update` command. Owner: WP-32, WP-71S (the licence hint). Contract: implementation-plan
+//! §5.7, §9, §18 (contract v4), §19.24.3.
 //! This file owns its own `Args`; `main.rs` only dispatches.
 //!
 //! Modes (exactly one): `--from DIR` and `--from-manifest FILE` stage a release (exit 0 with the
@@ -215,6 +216,7 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
         let clock = clock_from_env();
         let mut minter = minter_from_env()?;
         let budget = budget_secs.map(Duration::from_secs);
+        let folder = from.clone();
         let input = if let Some(dir) = from {
             ReleaseInput::Folder {
                 dir,
@@ -265,6 +267,9 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
                 Ok(exit::INCOMPLETE)
             }
             StageOutcome::Staged(staged) => {
+                if let Some(dir) = &folder {
+                    license_hint(global, cfg, &staged.report.pack, dir);
+                }
                 if global.json {
                     support::print_json(&staged.report);
                 } else {
@@ -276,4 +281,36 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             }
         }
     })
+}
+
+/// The one hint line when a licence file in the staged folder suggests a licence other than the
+/// recorded one (contract v5 §19.24.3). Printed on stderr; never sets anything. The licence file
+/// can be recorded once the release is applied, because `--file` names a file of the current
+/// release.
+fn license_hint(
+    global: &Global,
+    cfg: &asset_catalog::config::Config,
+    pack: &str,
+    dir: &std::path::Path,
+) {
+    if global.quiet || !dir.is_dir() {
+        return;
+    }
+    let d = asset_catalog::license::detect(dir);
+    let Some(suggested) = d.suggested.as_deref() else {
+        return;
+    };
+    let recorded = asset_catalog::ingest::license_report(cfg, pack)
+        .ok()
+        .and_then(|r| r.current)
+        .map(|c| c.id);
+    if recorded.as_deref() == Some(suggested) {
+        return;
+    }
+    let how = format!(
+        "record it after applying with 'assetarium-cli pack license {pack} --set {{id}} --file {{file}}'"
+    );
+    if let Some(line) = crate::commands::pack_license::hint_line(&d, &how) {
+        eprintln!("{line}");
+    }
 }

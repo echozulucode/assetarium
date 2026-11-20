@@ -115,7 +115,7 @@ pub enum RelatedModeParam {
     Kit,
     /// The rest of its sub-pack.
     Subpack,
-    /// Not available before Phase 4.
+    /// Models and animations whose rig matches this one exactly or is compatible (one skeleton has extra joints; the missing joints are listed), animations first.
     Rig,
 }
 
@@ -152,6 +152,89 @@ fn notes(text: &mut String, warnings: &[String]) {
     for w in warnings {
         text.push_str(&format!("\nnote: {w}"));
     }
+}
+
+/// The licence as the text output prints it (contract v5 §19.24.4).
+fn license_text(id: Option<&str>) -> &str {
+    id.unwrap_or("not recorded")
+}
+
+/// Most matches and joint names the `get_asset` rig line shows (the structured `rig` has them all).
+const RIG_LINE_MATCHES: usize = 5;
+const RIG_LINE_NAMES: usize = 8;
+
+/// Up to [`RIG_LINE_NAMES`] names, then `…` when more were cut here or by the 64-name cap.
+fn names_text(names: &[String], cut: bool) -> String {
+    let mut shown: Vec<&str> = names
+        .iter()
+        .take(RIG_LINE_NAMES)
+        .map(String::as_str)
+        .collect();
+    if names.len() > RIG_LINE_NAMES || cut {
+        shown.push("…");
+    }
+    shown.join(", ")
+}
+
+/// The one rig line of `get_asset` (contract v5 §19.24.4), e.g. `rig rig:… (21 joints):
+/// compatible with rig:aa3d… (99 assets, 97 animations; missing here: handslot.l, handslot.r)`.
+/// Joint names are untrusted data, cut to a few.
+pub(crate) fn rig_line(rig: &asset_catalog::dto::RigSummary) -> String {
+    let mut line = format!("rig {} ({} joints", rig.signature, rig.joints);
+    if !rig.complete {
+        line.push_str(", joint list incomplete");
+    }
+    line.push(')');
+    if rig.matches.is_empty() {
+        line.push_str(": no other asset shares or fits this rig");
+        return line;
+    }
+    let parts: Vec<String> = rig
+        .matches
+        .iter()
+        .take(RIG_LINE_MATCHES)
+        .map(|m| {
+            let mut p = format!(
+                "{} with {} ({} assets, {} animations",
+                m.relation, m.signature, m.assets, m.animations
+            );
+            if !m.missing_here.is_empty() {
+                p.push_str(&format!(
+                    "; missing here: {}",
+                    names_text(
+                        &m.missing_here,
+                        m.missing_truncated && m.missing_here.len() >= 64
+                    )
+                ));
+            }
+            if !m.missing_there.is_empty() {
+                p.push_str(&format!(
+                    "; missing there: {}",
+                    names_text(
+                        &m.missing_there,
+                        m.missing_truncated && m.missing_there.len() >= 64
+                    )
+                ));
+            }
+            p.push(')');
+            p
+        })
+        .collect();
+    line.push_str(": ");
+    line.push_str(&parts.join("; "));
+    let more = rig.matches.len().saturating_sub(RIG_LINE_MATCHES);
+    if more > 0 || rig.matches_truncated {
+        line.push_str(&format!(
+            "; {} more{}",
+            more,
+            if rig.matches_truncated {
+                " (list cut)"
+            } else {
+                ""
+            }
+        ));
+    }
+    line
 }
 
 /// Which hint to add to a "not found" tool error.
@@ -220,7 +303,7 @@ impl Server {
         })
     }
 
-    /// Everything the catalog holds for one asset: representations (format, pack-relative path, size, hash), companion files, licence, tags, facets, kits and status. Pass an ID or a handle.
+    /// Everything the catalog holds for one asset: representations (format, pack-relative path, size, hash), companion files, license, tags, facets, kits and status, and for a rigged model or animation its rig with the rigs it shares animations with (exact or compatible, with the missing joints). Pass an ID or a handle.
     #[tool(
         output_schema = schema_for_type::<AssetDetail>(),
         annotations(title = "Get asset", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
@@ -238,6 +321,8 @@ impl Server {
         let want_analysis = p.include_analysis;
         let read = move || {
             let mut d = reader.asset(&id)?;
+            // contract v5 §19.24.2: always, not only with include_analysis
+            d.rig = reader.asset_rig(&d.id)?;
             if want_analysis {
                 d.analysis = Some(asset_catalog::analysis::asset_analysis(&reader, &d.id)?);
             }
@@ -246,20 +331,24 @@ impl Server {
         Ok(match blocking(read).await {
             Ok(d) => {
                 let mut text = format!(
-                    "{} ({}) {} {} pack {} {}\nlicence {}\nformats: {}",
+                    "{} ({}) {} {} pack {} {}\nlicense: {}\nformats: {}",
                     d.name,
                     d.kind,
                     d.id,
                     d.handle,
                     d.pack,
                     d.status,
-                    d.license.as_deref().unwrap_or("unknown"),
+                    license_text(d.license.as_deref()),
                     d.reps
                         .iter()
                         .map(|r| r.format.as_str())
                         .collect::<Vec<_>>()
                         .join(", ")
                 );
+                if let Some(rig) = &d.rig {
+                    text.push('\n');
+                    text.push_str(&rig_line(rig));
+                }
                 if let Some(old) = &d.redirected_from {
                     text.push_str(&format!("\nnote: {old} is an old handle; use {}", d.handle));
                 }
@@ -280,7 +369,7 @@ impl Server {
         })
     }
 
-    /// The files of one asset in one format, with absolute paths on this machine (every path lies inside the pack's folder), their sizes, whether each exists and, with verify, whether its content matches the catalog. Use it to hand the exact files to a project.
+    /// The files of one asset in one format, with absolute paths on this machine (every path lies inside the pack's folder), their sizes, whether each exists and, with verify, whether its content matches the catalog. Use it to hand the exact files to a project. If import_assets is not listed, importing is disabled; the user can restart the server with --allow-import.
     #[tool(
         output_schema = schema_for_type::<ResolvedFiles>(),
         annotations(title = "Resolve asset files", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
@@ -315,7 +404,7 @@ impl Server {
         )
     }
 
-    /// The asset packs in the catalog: title, publisher, licence, release, active asset count, whether the pack folder is on this machine, and whether its files may be committed to a repository.
+    /// The asset packs in the catalog: title, publisher, license, release, active asset count, whether the pack folder is on this machine, and whether its files may be committed to a repository.
     #[tool(
         output_schema = schema_for_type::<PacksResponse>(),
         annotations(title = "List packs", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
@@ -334,12 +423,12 @@ impl Server {
                     let mut text = String::new();
                     for p in &packs {
                         text.push_str(&format!(
-                            "{}: {} (release {}, {} assets, licence {}, {})\n",
+                            "{}: {} (release {}, {} assets, license: {}, {})\n",
                             p.pack,
                             p.title,
                             p.release,
                             p.assets,
-                            p.license.as_deref().unwrap_or("unknown"),
+                            license_text(p.license.as_deref()),
                             if p.available {
                                 "available"
                             } else {
@@ -500,7 +589,7 @@ impl Server {
         })
     }
 
-    /// Assets related to one asset: other variants of its family (same name apart from colour and variant), members of its kits, or the rest of its sub-pack. Mode rig is not available before Phase 4.
+    /// Assets related to one asset: other variants of its family (same name apart from colour and variant), members of its kits, the rest of its sub-pack, or (mode rig) the models and animations whose rig matches its rig exactly or is compatible, animations first, each with the joints missing on either side.
     #[tool(
         output_schema = schema_for_type::<RelatedResponse>(),
         annotations(title = "Find related assets", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
@@ -535,6 +624,9 @@ impl Server {
                         r.total,
                         r.mode
                     ));
+                    if r.total == 0 && r.mode == "rig" {
+                        text.push_str("\nnote: no other asset shares or fits this asset's rig (an asset without a rig has none; rigs come from `assetarium-cli analyze`)");
+                    }
                     structured(&r, text)
                 }
                 Err(e) => fail(with_hint(e, "search_assets finds valid IDs and handles")),
