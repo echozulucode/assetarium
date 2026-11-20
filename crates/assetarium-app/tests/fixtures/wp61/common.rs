@@ -361,6 +361,7 @@ impl ThumbSource for FakeThumbs {
             cached: 0,
             placeholders: 0,
             failed: 0,
+            skipped: 0,
             bytes_written: 0,
             p50_ms: 0.0,
             p95_ms: 0.0,

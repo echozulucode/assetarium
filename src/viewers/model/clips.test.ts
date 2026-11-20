@@ -6,7 +6,7 @@ import { buildGlb } from "../fixtures/glb";
 import { bindClip, buildClipChoices, findClip, unboundTracks } from "./clips";
 
 const pf = (rel: string): PackFile => ({ rel, packPath: `p/${rel}`, size: 1 });
-const src = (name: string, clips: string[]): ClipSource => ({ assetId: `ast_${name}`, name, format: "glb", main: pf(`${name}.glb`), files: [pf(`${name}.glb`)], clips });
+const src = (name: string, clips: string[]): ClipSource => ({ assetId: `ast_${name}`, name, format: "glb", main: pf(`${name}.glb`), files: [pf(`${name}.glb`)], clips, relation: "exact", missingOnModel: [] });
 
 async function parse(bytes: Uint8Array) {
   const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;

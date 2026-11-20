@@ -55,6 +55,10 @@ pub struct Filters {
     pub tile_size: Option<u32>,
     pub facets: Vec<(String, String)>,
     pub status: StatusFilter,
+    /// Hidden formats (contract v5 §19.25.6): an asset is excluded when every representation
+    /// format ID is in this set. Callers pass the effective set (hidden minus `formats`).
+    /// Fully hidden rows still count in the `format` facet group and in `hidden_excluded`.
+    pub exclude_formats: Vec<String>,
 }
 
 #[derive(Clone, Debug)]

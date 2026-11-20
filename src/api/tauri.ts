@@ -5,6 +5,7 @@ import { decodeRows, type Backend, type Unlisten } from "./backend";
 import { normalizeError } from "./errors";
 import type { AddPackRequest, GitInfo, InitCatalogResult, PackInfo, PackLocateResult, PackPreflight } from "./types";
 import type { AddListingRequest, ApplyUpdateRequest, CliInfo, ListingPreflight, ListingPreflightRequest, StagedUpdate, StageUpdateRequest, UpdatePreflight } from "./types";
+import type { PackLicenseReport, SetLicenseRequest, SetLicenseResult } from "./types";
 import type { AppEvent, AppState, AssetCard, AssetView, CardsResponse, ClipSource, FacetCounts, FolderListing, JobStatus, KitsResponse, PackFile, ProjectDto, RelatedResponse, SearchQuery, SearchRows, Settings, SyncResult, TagResult, TaxonomyResponse } from "./types";
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -91,6 +92,11 @@ export function createTauriBackend(): Backend {
     preflightListing: (req: ListingPreflightRequest) => call<ListingPreflight>("preflight_listing", { req }),
     addPackListing: (req: AddListingRequest) => call<JobStatus>("add_pack_listing", { req }),
     cliInfo: () => call<CliInfo>("cli_info"),
+
+    // Licence and hidden formats (contract v5 §19.24.3, §19.25.6).
+    getPackLicense: (pack) => call<PackLicenseReport>("get_pack_license", { pack }),
+    setPackLicense: (req: SetLicenseRequest) => call<SetLicenseResult>("set_pack_license", { req }),
+    setHiddenFormats: (formats) => call<string[]>("set_hidden_formats", { formats }),
 
     async onEvent(cb: (e: AppEvent) => void): Promise<Unlisten> {
       const a = await listen<AppEvent>("catalog-changed", (e) => cb(e.payload));

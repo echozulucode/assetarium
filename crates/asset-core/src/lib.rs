@@ -32,6 +32,8 @@ pub mod subpack;
 pub mod facts;
 // WP-51 (contract v5 §19.4)
 pub mod classify;
+// WP-72 (contract v5 §19.25.1)
+pub mod formats;
 
 pub use error::{CoreError, GuardError, PathError};
 pub use relpath::RelPath;

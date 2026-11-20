@@ -37,7 +37,7 @@ use asset_core::types::{AssetId, BlobHash, ContentHash, PackId, ReleaseVersion};
 use asset_core::{CoreError, RelPath};
 
 use crate::config::Config;
-use crate::dto::{PackAddResult, PackLocateResult};
+use crate::dto::{PackAddResult, PackLocateResult, SetLicenseRequest, SetLicenseResult};
 use crate::reader::{map_core, map_data};
 use crate::CatalogError;
 
@@ -1231,6 +1231,16 @@ pub fn pack_locate(
         root: shown,
         verified: sampled,
     })
+}
+
+/// Set, change or clear the licence of a pack (contract v5 §19.24.3): validates the id and the
+/// file, writes `pack.yaml` through the structured writer under the catalog lock, then syncs the
+/// index (a failure is a warning). Never runs git.
+pub fn set_license(
+    _cfg: &Config,
+    _req: &SetLicenseRequest,
+) -> Result<SetLicenseResult, CatalogError> {
+    todo!("WP-71C: §19.24.3 ingest::set_license")
 }
 
 #[cfg(test)]

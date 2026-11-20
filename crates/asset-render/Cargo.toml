@@ -18,6 +18,12 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 # Lossy WebP for the thumbnail cache (S2: q80, 5 ms). Builds libwebp from C (cc); see §19.3.2 fallback.
 webp = "=0.3.1"
 ab_glyph = "=0.2.32"
+# Contract v5 §19.25.7 (WP-72). resvg as in Iconarium's manifest; external resources are never
+# resolved (§19.25.3). tiny-skia draws SWF shapes and DXF paths; swf and flate2 as in asset-analyze.
+resvg = { version = "=0.48.1", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
+tiny-skia = "=0.12.0"
+swf = { version = "=0.4.0", default-features = false, features = ["flate2", "lzma"] }
+flate2 = "=1.1.11"
 
 [dev-dependencies]
 tempfile = "3"

@@ -88,6 +88,10 @@ pub fn run() {
             commands::preflight_listing,
             commands::add_pack_listing,
             commands::cli_info,
+            // Licence and hidden formats (contract v5 §19.24.3, §19.25.6).
+            commands::get_pack_license,
+            commands::set_pack_license,
+            commands::set_hidden_formats,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Assetarium");

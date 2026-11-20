@@ -22,5 +22,10 @@
       ]
     }
   ],
+  "hiddenExcluded": 3,
+  "hiddenFormats": [
+    "url",
+    "xml"
+  ],
   "total": 2
 }

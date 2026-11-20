@@ -1,67 +1,123 @@
-{
-  "category": "container",
-  "companions": {
-    "gltf": [
+[
+  {
+    "category": "container",
+    "companions": {
+      "gltf": [
+        {
+          "path": "Dungeon Pack/gltf/chest.bin",
+          "via": "gltf-buffer"
+        },
+        {
+          "path": "Dungeon Pack/gltf/dungeon_texture.png",
+          "via": "gltf-image"
+        }
+      ]
+    },
+    "facets": {
+      "theme": [
+        "dungeon"
+      ],
+      "tile_size": [
+        "16"
+      ]
+    },
+    "firstSeen": "1.0.0",
+    "handle": "dungeon/dungeon-pack/chest",
+    "id": "ast_4K7Q2M9T",
+    "kind": "prop",
+    "kits": [
       {
-        "path": "Dungeon Pack/gltf/chest.bin",
-        "via": "gltf-buffer"
+        "kit": "dungeon-props",
+        "role": "member"
+      }
+    ],
+    "lastSeen": "1.0.0",
+    "license": "CC0-1.0",
+    "media": "model",
+    "name": "chest",
+    "pack": "dungeon",
+    "reps": [
+      {
+        "format": "gltf",
+        "hash": "b3:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "path": "Dungeon Pack/gltf/chest.gltf",
+        "size": 2048
       },
       {
-        "path": "Dungeon Pack/gltf/dungeon_texture.png",
-        "via": "gltf-image"
+        "format": "obj",
+        "hash": "b3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "path": "Dungeon Pack/obj/chest.obj",
+        "size": 1024
+      }
+    ],
+    "status": "active",
+    "subpack": "dungeon-pack",
+    "tags": [
+      {
+        "provisional": false,
+        "source": "rules",
+        "tag": "chest"
+      },
+      {
+        "confidence": 0.82,
+        "provisional": true,
+        "source": "llm",
+        "tag": "treasure"
       }
     ]
   },
-  "facets": {
-    "theme": [
-      "dungeon"
+  {
+    "companions": {},
+    "facets": {},
+    "firstSeen": "1.0.0",
+    "handle": "adventurers/characters/mannequin-medium",
+    "id": "ast_2MNQ5V7W",
+    "kind": "character",
+    "kits": [],
+    "lastSeen": "1.0.0",
+    "license": "CC0-1.0",
+    "media": "model",
+    "name": "Mannequin_Medium",
+    "pack": "dungeon",
+    "reps": [
+      {
+        "format": "glb",
+        "hash": "b3:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "path": "Characters/glb/Mannequin_Medium.glb",
+        "size": 412000
+      }
     ],
-    "tile_size": [
-      "16"
-    ]
-  },
-  "firstSeen": "1.0.0",
-  "handle": "dungeon/dungeon-pack/chest",
-  "id": "ast_4K7Q2M9T",
-  "kind": "prop",
-  "kits": [
-    {
-      "kit": "dungeon-props",
-      "role": "member"
-    }
-  ],
-  "lastSeen": "1.0.0",
-  "license": "CC0-1.0",
-  "media": "model",
-  "name": "chest",
-  "pack": "dungeon",
-  "reps": [
-    {
-      "format": "gltf",
-      "hash": "b3:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "path": "Dungeon Pack/gltf/chest.gltf",
-      "size": 2048
+    "rig": {
+      "complete": true,
+      "joints": 21,
+      "matches": [
+        {
+          "animations": 0,
+          "assets": 1,
+          "joints": 21,
+          "missingHere": [],
+          "missingThere": [],
+          "relation": "exact",
+          "signature": "rig:5c1e07b2"
+        },
+        {
+          "animations": 97,
+          "assets": 99,
+          "joints": 23,
+          "missingHere": [
+            "handslot.l",
+            "handslot.r"
+          ],
+          "missingThere": [],
+          "relation": "compatible",
+          "signature": "rig:aa3d41f0"
+        }
+      ],
+      "matchesTruncated": false,
+      "signature": "rig:5c1e07b2"
     },
-    {
-      "format": "obj",
-      "hash": "b3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "path": "Dungeon Pack/obj/chest.obj",
-      "size": 1024
-    }
-  ],
-  "status": "active",
-  "subpack": "dungeon-pack",
-  "tags": [
-    {
-      "provisional": false,
-      "source": "rules",
-      "tag": "chest"
-    },
-    {
-      "confidence": 0.82,
-      "provisional": true,
-      "source": "llm",
-      "tag": "treasure"
-    }
-  ]
-}
+    "status": "active",
+    "subpack": "characters",
+    "tags": []
+  }
+]

@@ -705,6 +705,54 @@ fn run_pack(
     }
 }
 
+/// A planned analysis job (contract v5 §19.24.1): one flat item list (packs in selection order,
+/// then manifest order, one item per (blob, analyzer)), the cursor and the counts so far. Opaque;
+/// built by [`analyze_plan`], advanced by [`analyze_step`], closed by [`analyze_finish`].
+#[derive(Debug)]
+pub struct AnalyzeJob {
+    _private: (),
+}
+
+impl AnalyzeJob {
+    /// Plan items finished (the processed set is a prefix of the plan).
+    pub fn done(&self) -> u64 {
+        todo!("WP-71C: §19.24.1 AnalyzeJob::done")
+    }
+
+    /// Plan length.
+    pub fn total(&self) -> u64 {
+        todo!("WP-71C: §19.24.1 AnalyzeJob::total")
+    }
+
+    /// Every plan item has been processed.
+    pub fn complete(&self) -> bool {
+        todo!("WP-71C: §19.24.1 AnalyzeJob::complete")
+    }
+}
+
+/// Plan an analysis job (contract v5 §19.24.1): loads `analysis_versions` once and reads each
+/// selected pack's manifest once.
+pub fn analyze_plan(_cfg: &Config, _req: &AnalyzeRequest) -> Result<AnalyzeJob, CatalogError> {
+    todo!("WP-71C: §19.24.1 analyze_plan")
+}
+
+/// One budgeted step of a planned analysis job (contract v5 §19.24.1). Never syncs the index;
+/// `Progress.done` / `total` are cumulative over the whole job.
+pub fn analyze_step(
+    _cfg: &Config,
+    _job: &mut AnalyzeJob,
+    _budget: Option<Duration>,
+    _progress: &(dyn Fn(&Progress) + Sync),
+) -> Result<(), CatalogError> {
+    todo!("WP-71C: §19.24.1 analyze_step")
+}
+
+/// Close an analysis job (contract v5 §19.24.1): runs `sync_index` once if any row was written
+/// (a failure is a warning) and returns the job's report. Called on cancel too.
+pub fn analyze_finish(_cfg: &Config, _job: AnalyzeJob) -> AnalyzeReport {
+    todo!("WP-71C: §19.24.1 analyze_finish")
+}
+
 /// Analyze the files of the selected packs' current releases into `cache.sqlite3`.
 ///
 /// `analyzed` counts the rows written by this run (a `failed` row is a row: `failed` says how many

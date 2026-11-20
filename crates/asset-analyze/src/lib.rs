@@ -17,6 +17,14 @@ pub mod limits;
 pub mod obj;
 pub mod rig;
 pub mod sheet;
+// WP-72A (contract v5 §19.25.2)
+pub mod dxf;
+pub mod stl;
+pub mod svg;
+pub mod swf;
+pub mod tds;
+pub mod tiled;
+pub mod unitymat;
 
 pub use asset_core::facts::{AnalysisEnvelope, AnalysisStatus, IndexFacts};
 pub use limits::Limits;
@@ -36,6 +44,14 @@ pub mod versions {
     pub const ATLAS: u32 = 1;
     pub const AUDIO: u32 = 1;
     pub const FONT: u32 = 1;
+    // Contract v5 §19.25.2 (WP-72).
+    pub const SVG: u32 = 1;
+    pub const SWF: u32 = 1;
+    pub const STL: u32 = 1;
+    pub const TDS: u32 = 1;
+    pub const DXF: u32 = 1;
+    pub const TILED: u32 = 1;
+    pub const UNITYMAT: u32 = 1;
 }
 
 /// Which analyzer handles a file, by lowercased extension (§19.2.1). `None`: no analysis.
@@ -49,6 +65,14 @@ pub fn analyzer_for(ext: &str) -> Option<(&'static str, u32)> {
         "xml" | "json" | "atlas" => ("atlas", versions::ATLAS),
         "wav" | "ogg" | "mp3" | "flac" => ("audio", versions::AUDIO),
         "ttf" | "otf" | "fnt" => ("font", versions::FONT),
+        // Contract v5 §19.25.2 (WP-72).
+        "svg" => ("svg", versions::SVG),
+        "swf" => ("swf", versions::SWF),
+        "stl" => ("stl", versions::STL),
+        "3ds" => ("3ds", versions::TDS),
+        "dxf" => ("dxf", versions::DXF),
+        "tmx" | "tsx" => ("tiled", versions::TILED),
+        "mat" => ("unitymat", versions::UNITYMAT),
         _ => return None,
     })
 }
@@ -80,10 +104,30 @@ pub fn analyze(
             "image" => image_facts::analyze_image(bytes, &ext, name, &[], limits),
             "atlas" => atlas::analyze_atlas(bytes, &ext, limits),
             "audio" => audio::analyze_audio(bytes, &ext, limits),
-            _ => font::analyze_font(bytes, &ext, limits),
+            "font" => font::analyze_font(bytes, &ext, limits),
+            "svg" => svg::analyze_svg(bytes, limits),
+            "swf" => swf::analyze_swf(bytes, limits),
+            "stl" => stl::analyze_stl(bytes, limits),
+            "3ds" => tds::analyze_3ds(bytes, fetch, limits),
+            "dxf" => dxf::analyze_dxf(bytes, limits),
+            "tiled" => tiled::analyze_tiled(bytes, &ext, fetch, limits),
+            _ => unitymat::analyze_unity_mat(bytes, fetch, limits),
         }
     }));
     Some(run.unwrap_or_else(|_| failed(analyzer, version, "panic")))
+}
+
+/// The URIs the renderer will request for a file (contract v5 §19.25.2), nested references
+/// already joined (a TSX image becomes `dir(tsx)/image`; a MAT texture becomes
+/// `unity-guid:<32 hex>`). Empty for every format without dependencies (`ext` lowercased here).
+pub fn deps(ext: &str, bytes: &[u8], limits: &Limits) -> Vec<String> {
+    let ext = ext.to_ascii_lowercase();
+    match ext.as_str() {
+        "3ds" => tds::deps(bytes, limits),
+        "tmx" | "tsx" => tiled::deps(bytes, &ext, limits),
+        "mat" => unitymat::deps(bytes, limits),
+        _ => Vec::new(),
+    }
 }
 
 /// A failed envelope (helper for callers that could not even read the file).

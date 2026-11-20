@@ -1,0 +1,23 @@
+[
+  {
+    "animations": 0,
+    "assets": 1,
+    "joints": 21,
+    "missingHere": [],
+    "missingThere": [],
+    "relation": "exact",
+    "signature": "rig:5c1e07b2"
+  },
+  {
+    "animations": 97,
+    "assets": 99,
+    "joints": 23,
+    "missingHere": [
+      "handslot.l",
+      "handslot.r"
+    ],
+    "missingThere": [],
+    "relation": "compatible",
+    "signature": "rig:aa3d41f0"
+  }
+]

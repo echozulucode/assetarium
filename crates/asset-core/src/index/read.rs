@@ -341,6 +341,20 @@ pub fn pack_exists(conn: &Connection, slug: &str) -> Result<bool, CoreError> {
         .is_some())
 }
 
+/// One active asset with a rig signature (contract v5 §19.24.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RigRow {
+    pub id: String,
+    /// `rig:<hex>` as stored in `assets.rig`.
+    pub rig: String,
+    pub kind: String,
+}
+
+/// Active assets whose `rig` is not null (contract v5 §19.24.2), for `asset_catalog::rig`.
+pub fn rig_rows(_conn: &Connection) -> Result<Vec<RigRow>, CoreError> {
+    todo!("WP-71C: §19.24.2 index::read::rig_rows")
+}
+
 /// Asset-level hits (no match info) for `ids`, in the order given; unknown IDs are skipped.
 pub fn asset_hits(conn: &Connection, ids: &[String]) -> Result<Vec<AssetHit>, CoreError> {
     let mut head = conn.prepare(

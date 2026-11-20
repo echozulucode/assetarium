@@ -12,6 +12,10 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 /// Which field matched and a short excerpt (<= 120 characters).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -80,6 +84,14 @@ pub struct SearchResponse {
     pub next_cursor: Option<String>,
     pub hits: Vec<Hit>,
     pub warnings: Vec<String>,
+    /// The formats hidden on this machine that this search applied (contract v5 §19.25.6);
+    /// omitted when none were applied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_formats: Vec<String>,
+    /// Matching assets left out because every representation format is hidden (§19.25.6);
+    /// omitted when 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub hidden_excluded: u64,
 }
 
 /// One representation of an asset.
@@ -158,6 +170,51 @@ pub struct AssetDetail {
     /// `get_asset include_analysis` / `show --analysis` (contract v5 §19.2.9); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analysis: Option<crate::analysis::AssetAnalysis>,
+    /// The rig and its matches (contract v5 §19.24.2): filled by MCP `get_asset`, CLI `show` and
+    /// the app's `get_asset_view` through `CatalogReader::asset_rig`; absent for assets without
+    /// a rig signature and for internal callers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rig: Option<RigSummary>,
+}
+
+/// The rig of an asset and the rigs it can share animations with (contract v5 §19.24.2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RigSummary {
+    /// `rig:<hex>` (§19.2.5).
+    pub signature: String,
+    /// Joints in the normalized joint set `J(signature)`.
+    pub joints: u32,
+    /// `complete(signature)`: analysis status `ok` and the raw list shorter than `max_names`.
+    pub complete: bool,
+    /// `exact` first, then `compatible` (§19.24.2 order); at most 20.
+    pub matches: Vec<RigMatch>,
+    pub matches_truncated: bool,
+}
+
+/// One rig signature related to an asset's rig (contract v5 §19.24.2). `incompatible` rigs are
+/// never listed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct RigMatch {
+    pub signature: String,
+    /// `exact` | `compatible`
+    pub relation: String,
+    pub joints: u32,
+    /// Active assets with this signature, excluding the asset itself.
+    pub assets: u32,
+    /// Of those, kind `animation`.
+    pub animations: u32,
+    /// Joints the other rig has and this asset lacks (their tracks are dropped); sorted by
+    /// normalized name, at most 64. Display names are untrusted data.
+    pub missing_here: Vec<String>,
+    /// Joints this asset has and the other rig lacks (they stay in bind pose); at most 64.
+    pub missing_there: Vec<String>,
+    /// One of the two lists was cut at 64.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub missing_truncated: bool,
 }
 
 /// One file of a resolved asset.
@@ -417,6 +474,23 @@ pub struct TaxonomyResponse {
     pub kinds: Vec<KindDto>,
     pub categories: Vec<CategoryDto>,
     pub facets: Vec<FacetDto>,
+    /// Formats of active assets, sorted by lowercase form then bytes, with the formats hidden on
+    /// this machine marked (contract v5 §19.25.6). `list_taxonomy` without `facet` and CLI
+    /// `taxonomy` fill it; omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub formats: Vec<FormatDto>,
+}
+
+/// One format of [`TaxonomyResponse::formats`] (contract v5 §19.25.6).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct FormatDto {
+    pub name: String,
+    /// Active assets with a representation in this format.
+    pub count: usize,
+    /// In this machine's hidden formats.
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -503,8 +577,12 @@ pub struct KitsResponse {
 pub struct RelatedAsset {
     #[serde(flatten)]
     pub hit: AssetHit,
-    /// `family`, `subpack` or `kit <name> (<role>)`.
+    /// `family`, `subpack`, `kit <name> (<role>)`, or for mode `rig`: `rig exact` |
+    /// `rig compatible: missing here <names>` | `rig compatible: missing there <names>`.
     pub why: String,
+    /// Mode `rig` only (contract v5 §19.24.2): the relation of this asset's rig to the queried one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rig: Option<RigMatch>,
 }
 
 /// `find_related` output (§10).
@@ -538,4 +616,111 @@ pub struct TagsResponse {
     pub total: usize,
     #[serde(default, skip_serializing_if = "is_false")]
     pub truncated: bool,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Licences (contract v5 §19.24.3, WP-71).
+// ---------------------------------------------------------------------------------------------
+
+/// `asset_catalog::license::detect`: licence files near a pack root (read-only, §19.24.3).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct LicenseDetection {
+    /// Root first, then path order; at most 32.
+    pub candidates: Vec<LicenseCandidate>,
+    /// SPDX id, only when every suggesting candidate agrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<String>,
+    /// Pack-relative path of the file the suggestion comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_file: Option<String>,
+    /// Candidates disagree (or one file matches two rules): nothing is suggested.
+    pub ambiguous: bool,
+    /// The walk looked at every candidate location (not cut at 32 candidates).
+    pub complete: bool,
+}
+
+/// One licence file candidate (§19.24.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct LicenseCandidate {
+    /// Pack-relative, `/` separators.
+    pub path: String,
+    pub bytes: u64,
+    /// `license` | `readme` | `pdf`
+    pub kind: String,
+    /// SPDX id this file's text suggests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<String>,
+    /// At most 160 characters around the match, control characters removed. Untrusted data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+}
+
+/// `ingest::set_license` arguments (§19.24.3). `license` absent clears the pack's licence.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct SetLicenseRequest {
+    pub pack: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<LicenseSpec>,
+}
+
+/// The licence to record (§19.24.3).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct LicenseSpec {
+    /// SPDX id (`^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$`) or `LicenseRef-...`.
+    pub id: String,
+    /// Pack-relative path of a file in the current manifest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// `allowed` | `forbidden`; absent keeps the existing value (`forbidden` for a new licence).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_to_repo: Option<String>,
+}
+
+/// `ingest::set_license` result (§19.24.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct SetLicenseResult {
+    pub pack: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<LicenseInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<LicenseInfo>,
+    pub changed: bool,
+    /// Versions of this machine's staged updates of the pack: their `pack_yaml` input is stale.
+    pub staged_updates: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+/// A pack's recorded licence (`pack.yaml`, §19.24.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct LicenseInfo {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// `allowed` | `forbidden`
+    pub commit_to_repo: String,
+}
+
+/// `pack license <PACK>` without `--set` / `--clear`, and the app's `get_pack_license`
+/// (§19.24.3). `detection` only when the pack root is available on this machine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct PackLicenseReport {
+    pub pack: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<LicenseInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detection: Option<LicenseDetection>,
 }

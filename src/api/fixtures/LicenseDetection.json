@@ -1,0 +1,42 @@
+[
+  {
+    "ambiguous": false,
+    "candidates": [
+      {
+        "bytes": 1204,
+        "evidence": "creative commons zero, cc0 ... https://creativecommons.org/publicdomain/zero/1.0/",
+        "kind": "license",
+        "path": "License.txt",
+        "suggested": "CC0-1.0"
+      },
+      {
+        "bytes": 48000,
+        "kind": "pdf",
+        "path": "Docs/License.pdf"
+      }
+    ],
+    "complete": true,
+    "suggested": "CC0-1.0",
+    "suggestedFile": "License.txt"
+  },
+  {
+    "ambiguous": true,
+    "candidates": [
+      {
+        "bytes": 120,
+        "evidence": "cc0",
+        "kind": "license",
+        "path": "LICENSE",
+        "suggested": "CC0-1.0"
+      },
+      {
+        "bytes": 300,
+        "evidence": "attribution 4.0 international",
+        "kind": "license",
+        "path": "Art/LICENSE-art.txt",
+        "suggested": "CC-BY-4.0"
+      }
+    ],
+    "complete": true
+  }
+]

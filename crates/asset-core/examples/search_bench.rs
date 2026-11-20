@@ -417,6 +417,7 @@ const F: Filters = Filters {
     tile_size: None,
     facets: Vec::new(),
     status: asset_core::search::catalog::StatusFilter::Active,
+    exclude_formats: Vec::new(),
 };
 
 fn pack_filter(p: &str) -> Filters {

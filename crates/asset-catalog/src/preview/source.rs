@@ -219,6 +219,7 @@ mod tests {
             facets: Default::default(),
             kits: vec![],
             analysis: None,
+            rig: None,
         }
     }
 

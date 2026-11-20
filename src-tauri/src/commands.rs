@@ -337,6 +337,21 @@ pub async fn cli_info(core: Core<'_>) -> R<CliInfo> {
     blocking(&core, cmd::cli_info).await
 }
 
+// ------------------------------------------------------------------------------- licence, hidden formats (WP-71/72)
+
+#[tauri::command]
+pub async fn get_pack_license(core: Core<'_>, pack: String) -> R<PackLicenseReport> {
+    blocking(&core, move |c| cmd::get_pack_license(c, &pack)).await
+}
+#[tauri::command]
+pub async fn set_pack_license(core: Core<'_>, req: SetLicenseRequest) -> R<SetLicenseResult> {
+    blocking(&core, move |c| cmd::set_pack_license(c, &req)).await
+}
+#[tauri::command]
+pub async fn set_hidden_formats(core: Core<'_>, formats: Vec<String>) -> R<Vec<String>> {
+    blocking(&core, move |c| cmd::set_hidden_formats(c, &formats)).await
+}
+
 // ------------------------------------------------------------------------------- protocols
 
 fn core_of<R: tauri::Runtime>(ctx: &UriSchemeContext<'_, R>) -> Option<Arc<AppCore>> {

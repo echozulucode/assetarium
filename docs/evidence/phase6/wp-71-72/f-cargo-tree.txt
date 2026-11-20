@@ -1,0 +1,133 @@
+# WP-71/72-F dependency check (contract v5 §19.25.7), rustc 1.97.0, 2026-11-20
+
+$ cargo tree -i usvg
+usvg v0.48.1
+└── resvg v0.48.1
+    └── asset-render v0.1.0 (./crates/asset-render)
+        └── asset-catalog v0.1.0 (./crates/asset-catalog)
+            ├── assetarium v0.1.0 (./src-tauri)
+            ├── assetarium-app v0.1.0 (./crates/assetarium-app)
+            │   └── assetarium v0.1.0 (./src-tauri)
+            └── assetarium-cli v0.1.0 (./crates/assetarium-cli)
+
+$ cargo tree -i swf
+swf v0.4.0
+├── asset-analyze v0.1.0 (./crates/asset-analyze)
+│   └── asset-catalog v0.1.0 (./crates/asset-catalog)
+│       ├── assetarium v0.1.0 (./src-tauri)
+│       ├── assetarium-app v0.1.0 (./crates/assetarium-app)
+│       │   └── assetarium v0.1.0 (./src-tauri)
+│       └── assetarium-cli v0.1.0 (./crates/assetarium-cli)
+└── asset-render v0.1.0 (./crates/asset-render)
+    └── asset-catalog v0.1.0 (./crates/asset-catalog) (*)
+
+$ cargo tree -i fontdb
+fontdb v0.24.0
+└── usvg v0.48.1
+    └── resvg v0.48.1
+        └── asset-render v0.1.0 (./crates/asset-render)
+            └── asset-catalog v0.1.0 (./crates/asset-catalog)
+                ├── assetarium v0.1.0 (./src-tauri)
+                ├── assetarium-app v0.1.0 (./crates/assetarium-app)
+                │   └── assetarium v0.1.0 (./src-tauri)
+                └── assetarium-cli v0.1.0 (./crates/assetarium-cli)
+
+$ cargo tree -i tiny-skia
+tiny-skia v0.12.0
+├── asset-render v0.1.0 (./crates/asset-render)
+│   └── asset-catalog v0.1.0 (./crates/asset-catalog)
+│       ├── assetarium v0.1.0 (./src-tauri)
+│       ├── assetarium-app v0.1.0 (./crates/assetarium-app)
+│       │   └── assetarium v0.1.0 (./src-tauri)
+│       └── assetarium-cli v0.1.0 (./crates/assetarium-cli)
+└── resvg v0.48.1
+    └── asset-render v0.1.0 (./crates/asset-render) (*)
+
+$ cargo tree -i flate2 --depth 1
+flate2 v1.1.11
+├── asset-analyze v0.1.0 (./crates/asset-analyze)
+├── asset-render v0.1.0 (./crates/asset-render)
+├── png v0.18.1
+├── swf v0.4.0
+└── ureq v3.5.2
+
+$ cargo tree -i lzma-rs
+lzma-rs v0.3.0
+└── swf v0.4.0
+    ├── asset-analyze v0.1.0 (./crates/asset-analyze)
+    │   └── asset-catalog v0.1.0 (./crates/asset-catalog)
+    │       ├── assetarium v0.1.0 (./src-tauri)
+    │       ├── assetarium-app v0.1.0 (./crates/assetarium-app)
+    │       │   └── assetarium v0.1.0 (./src-tauri)
+    │       └── assetarium-cli v0.1.0 (./crates/assetarium-cli)
+    └── asset-render v0.1.0 (./crates/asset-render)
+        └── asset-catalog v0.1.0 (./crates/asset-catalog) (*)
+
+$ cargo tree -i simple_asn1
+simple_asn1 v0.6.4
+└── swf v0.4.0
+    ├── asset-analyze v0.1.0 (./crates/asset-analyze)
+    │   └── asset-catalog v0.1.0 (./crates/asset-catalog)
+    │       ├── assetarium v0.1.0 (./src-tauri)
+    │       ├── assetarium-app v0.1.0 (./crates/assetarium-app)
+    │       │   └── assetarium v0.1.0 (./src-tauri)
+    │       └── assetarium-cli v0.1.0 (./crates/assetarium-cli)
+    └── asset-render v0.1.0 (./crates/asset-render)
+        └── asset-catalog v0.1.0 (./crates/asset-catalog) (*)
+
+$ cargo tree -p asset-render -e normal --depth 1
+asset-render v0.1.0 (./crates/asset-render)
+├── ab_glyph v0.2.32
+├── asset-core v0.1.0 (./crates/asset-core)
+├── base64 v0.22.1
+├── flate2 v1.1.11
+├── gltf v1.4.1
+├── image v0.25.10
+├── resvg v0.48.1
+├── serde v1.0.229
+├── swf v0.4.0
+├── thiserror v2.0.21
+├── tiny-skia v0.12.0
+└── webp v0.3.1
+
+$ cargo tree -p asset-analyze -e normal --depth 1
+asset-analyze v0.1.0 (./crates/asset-analyze)
+├── asset-core v0.1.0 (./crates/asset-core)
+├── base64 v0.22.1
+├── blake3 v1.8.7
+├── flate2 v1.1.11
+├── gltf v1.4.1
+├── image v0.25.10
+├── memchr v2.8.3
+├── serde v1.0.229
+├── serde_json v1.0.154
+├── swf v0.4.0
+├── symphonia v0.6.1
+├── thiserror v2.0.21
+├── ttf-parser v0.25.1
+└── unicode-normalization v0.1.26
+
+$ grep -A1 'name = "roxmltree"' Cargo.lock
+name = "roxmltree"
+version = "0.20.0"
+--
+name = "roxmltree"
+version = "0.21.2"
+
+$ cargo tree -i roxmltree@0.20.0
+roxmltree v0.20.0
+└── fontconfig-parser v0.5.8
+    └── fontdb v0.24.0
+        └── usvg v0.48.1
+            └── resvg v0.48.1
+                └── asset-render v0.1.0 (./crates/asset-render)
+                    └── asset-catalog v0.1.0 (./crates/asset-catalog)
+                        ├── assetarium v0.1.0 (./src-tauri)
+                        ├── assetarium-app v0.1.0 (./crates/assetarium-app)
+                        │   └── assetarium v0.1.0 (./src-tauri)
+                        └── assetarium-cli v0.1.0 (./crates/assetarium-cli)
+
+$ cargo tree -i roxmltree@0.21.2
+roxmltree v0.21.2
+└── usvg v0.48.1
+    └── resvg v0.48.1

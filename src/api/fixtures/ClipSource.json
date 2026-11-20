@@ -12,6 +12,11 @@
       "rel": "Animations/Rig_Medium_Run.glb",
       "size": 50000
     },
-    "name": "Run"
+    "missingOnModel": [
+      "handslot.l",
+      "handslot.r"
+    ],
+    "name": "Run",
+    "relation": "compatible"
   }
 ]

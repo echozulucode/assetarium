@@ -465,6 +465,7 @@ pub fn preflight_pack(core: &AppCore, dir: &str) -> Result<PackPreflight, AppErr
         nested_repos: nested,
         notes,
         blocked,
+        license: None,
     })
 }
 

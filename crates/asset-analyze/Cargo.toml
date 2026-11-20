@@ -23,6 +23,9 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 # Pure-Rust audio decoding (MPL-2.0). Pinned: bump deliberately.
 symphonia = { version = "=0.6.1", default-features = false, features = ["wav", "pcm", "adpcm", "ogg", "vorbis", "mp3", "flac"] }
 ttf-parser = "=0.25.1"
+# Contract v5 §19.25.7 (WP-72): SWF headers and tags (Ruffle's parser), TMX zlib/gzip layers.
+swf = { version = "=0.4.0", default-features = false, features = ["flate2", "lzma"] }
+flate2 = "=1.1.11"
 
 [dev-dependencies]
 tempfile = "3"

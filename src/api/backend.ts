@@ -9,6 +9,9 @@ import type {
   CliInfo,
   ListingPreflight,
   ListingPreflightRequest,
+  PackLicenseReport,
+  SetLicenseRequest,
+  SetLicenseResult,
   StagedUpdate,
   StageUpdateRequest,
   UpdatePreflight,
@@ -116,6 +119,15 @@ export interface Backend {
   addPackListing(req: AddListingRequest): Promise<JobStatus>;
   /** Where `assetarium-cli` is and the MCP registration commands. */
   cliInfo(): Promise<CliInfo>;
+
+  // Licence and hidden formats (contract v5 §19.24.3, §19.25.6). Write commands except
+  // getPackLicense.
+  /** The recorded licence and, when the pack folder is on this machine, the detected files. */
+  getPackLicense(pack: string): Promise<PackLicenseReport>;
+  /** Set, change or clear a pack's licence (`pack.yaml`); the catalog then has an uncommitted change. */
+  setPackLicense(req: SetLicenseRequest): Promise<SetLicenseResult>;
+  /** Machine-local hidden formats; returns the normalized list. */
+  setHiddenFormats(formats: string[]): Promise<string[]>;
 }
 
 /** Decode the binary `search` reply ("ASR1"). Shared by tauri.ts and bridge.ts. */

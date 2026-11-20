@@ -4,7 +4,10 @@
 use serde::{Deserialize, Serialize};
 
 pub use asset_catalog::analysis::{AssetAnalysis, Progress};
-pub use asset_catalog::dto::{AssetDetail, PackDto, RelatedResponse};
+pub use asset_catalog::dto::{
+    AssetDetail, LicenseCandidate, LicenseDetection, LicenseInfo, LicenseSpec, PackDto,
+    PackLicenseReport, RelatedResponse, RigMatch, RigSummary, SetLicenseRequest, SetLicenseResult,
+};
 
 /// Error crossing IPC: `{kind, message}` (Iconarium `CmdError`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -88,6 +91,10 @@ pub struct AppState {
     pub setup_problem: Option<String>,
     pub settings: Settings,
     pub jobs: Vec<JobStatus>,
+    /// Formats hidden on this machine (`config.toml` `[search] hidden_formats`, default
+    /// `["url", "xml"]`), normalized (contract v5 §19.25.6).
+    #[serde(default)]
+    pub hidden_formats: Vec<String>,
 }
 
 /// Filters as the UI sends them (§7 `Filters`, asset level).
@@ -157,6 +164,12 @@ pub struct FacetCountsDto {
     pub generation: i64,
     pub total: u64,
     pub groups: Vec<FacetGroup>,
+    /// The hidden formats this count applied (hidden minus the selected formats; §19.25.6).
+    #[serde(default)]
+    pub hidden_formats: Vec<String>,
+    /// Matching assets left out because every representation format is hidden (§19.25.6).
+    #[serde(default)]
+    pub hidden_excluded: u64,
 }
 
 /// One gallery cell.
@@ -216,11 +229,26 @@ pub struct SheetGridDto {
     pub frames: Vec<(String, u32, u32, u32, u32)>,
 }
 
-/// What the detail panel's preview shows (§19.5.6).
+/// Rasterizations the `raster` viewer requests on the `thumb` protocol (contract v5 §19.25.5).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RasterViewDto {
+    /// View sizes (longest side, px): `asset_render::VIEW_SIZES` (`[1024, 2048]`).
+    pub sizes: Vec<u32>,
+    /// Hash of the render key (cache busting).
+    pub version: String,
+    /// Intrinsic px (SVG size, SWF stage, map px); absent for DXF.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+}
+
+/// What the detail panel's preview shows (§19.5.6, §19.25.5).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewerSource {
-    /// `model` | `image` | `sheet` | `audio` | `font` | `none`
+    /// `model` | `image` | `sheet` | `audio` | `font` | `raster` | `none`
     pub kind: String,
     /// Representation shown (`glb` > `gltf` > `fbx` > `obj` for models).
     pub format: Option<String>,
@@ -235,6 +263,9 @@ pub struct ViewerSource {
     pub duration_ms: Option<u64>,
     /// Why there is nothing to show (`pack root unavailable`, `tombstoned`, ...).
     pub problem: Option<String>,
+    /// Kind `raster` only (svg, swf, tmx, dxf, mat; §19.25.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<RasterViewDto>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -258,6 +289,13 @@ pub struct ClipSource {
     pub main: PackFile,
     pub files: Vec<PackFile>,
     pub clips: Vec<String>,
+    /// `exact` | `compatible` (contract v5 §19.24.2).
+    #[serde(default)]
+    pub relation: String,
+    /// Joints the clip's rig has and the model lacks (`RigMatch.missingHere`): their tracks are
+    /// dropped. Untrusted names.
+    #[serde(default)]
+    pub missing_on_model: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,6 +362,9 @@ pub struct PackPreflight {
     pub notes: Vec<PreflightNote>,
     /// Some note is blocking.
     pub blocked: bool,
+    /// Licence files found in the folder and the SPDX id they suggest (contract v5 §19.24.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<LicenseDetection>,
 }
 
 /// `add_pack` arguments (WP-68): the flags of `pack add <pack> --from DIR`.
@@ -340,6 +381,9 @@ pub struct AddPackRequest {
     pub ignore: Vec<String>,
     /// Then analyze, render thumbnails and classify (rules) the new pack.
     pub chain: bool,
+    /// Pack-relative licence file, recorded with `license` (contract v5 §19.24.3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_file: Option<String>,
 }
 
 /// `list_packs` row (WP-68).
@@ -406,9 +450,13 @@ pub struct UpdatePreflight {
     pub elapsed_ms: u64,
     pub top_folders: Vec<String>,
     pub nested_repos: Vec<String>,
-    /// `PreflightNote` codes of WP-68 plus `same_root` (the folder the pack already uses).
+    /// `PreflightNote` codes of WP-68 plus `same_root` (the folder the pack already uses) and
+    /// `license_changed` (non-blocking: the suggestion differs from the recorded id, §19.24.3).
     pub notes: Vec<PreflightNote>,
     pub blocked: bool,
+    /// Licence files found in the new release folder (contract v5 §19.24.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<LicenseDetection>,
 }
 
 /// `stage_update` arguments: `pack update <pack> --from DIR --version V [--seq N] [--rescan]`.
@@ -602,6 +650,9 @@ pub struct ListingPreflight {
     /// `nested_repo` | `unindexable` | `too_large`
     pub notes: Vec<PreflightNote>,
     pub blocked: bool,
+    /// Licence file candidates by name from the listing only; never a suggestion (§19.24.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<LicenseDetection>,
 }
 
 /// A listing format error.

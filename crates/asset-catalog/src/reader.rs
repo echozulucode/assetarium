@@ -307,6 +307,8 @@ impl CatalogReader {
             next_cursor: page.next_cursor,
             hits,
             warnings,
+            hidden_excluded: 0,
+            hidden_formats: Vec::new(),
         })
     }
 
@@ -378,6 +380,7 @@ impl CatalogReader {
                     truncated: f.truncated,
                 })
                 .collect(),
+            formats: Vec::new(),
         })
     }
 
@@ -498,7 +501,11 @@ impl CatalogReader {
                     let Hit::Asset(hit) = hit_dto(CoreHit::Asset(h.hit)) else {
                         unreachable!("hit_dto maps an asset hit to an asset hit")
                     };
-                    RelatedAsset { hit, why: h.why }
+                    RelatedAsset {
+                        hit,
+                        why: h.why,
+                        rig: None,
+                    }
                 })
                 .collect(),
         })
@@ -580,6 +587,14 @@ impl CatalogReader {
 
     // ------------------------------------------------------------------ show
 
+    /// The rig of asset `id` and its matches (contract v5 §19.24.2), computed by
+    /// [`crate::rig`] from index `assets.rig` and cached analysis rows; `None` when the asset has
+    /// no rig signature. Filled into [`AssetDetail::rig`] by MCP `get_asset`, CLI `show` and the
+    /// app's `get_asset_view` only.
+    pub fn asset_rig(&self, _id: &str) -> Result<Option<crate::dto::RigSummary>, CatalogError> {
+        todo!("WP-71C: §19.24.2 CatalogReader::asset_rig")
+    }
+
     /// `get_asset` for an ID or a handle (current or old; an old one reports `redirectedFrom`).
     pub fn asset(&self, key: &str) -> Result<AssetDetail, CatalogError> {
         let rec = self.asset_rows(key)?;
@@ -658,6 +673,7 @@ impl CatalogReader {
             facets,
             kits,
             analysis: None,
+            rig: None,
         })
     }
 

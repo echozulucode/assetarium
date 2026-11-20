@@ -35,11 +35,14 @@ import type {
   PackDto,
   PackFile,
   PackInfo,
+  PackLicenseReport,
   ProjectDto,
   RelatedAsset,
   RelatedResponse,
   SearchQuery,
   SearchRows,
+  SetLicenseRequest,
+  SetLicenseResult,
   Settings,
   SheetGrid,
   SyncResult,
@@ -88,6 +91,8 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
   let ix: SearchIndex | null = null;
   let generation = 1;
   let settings: Settings = { ...DEFAULT_SETTINGS };
+  /** Machine-local hidden formats (contract v5 §19.25.6). The mock lists them; it does not filter yet. */
+  let hiddenFormats: string[] = ["url", "xml"];
   const jobs: JobStatus[] = [
     { job: "analyze", state: "idle", done: 0, total: 0, pack: null, message: null },
     { job: "thumbs", state: "idle", done: 0, total: 0, pack: null, message: null },
@@ -161,6 +166,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     setupProblem: cat ? null : "No catalog is configured yet.",
     settings,
     jobs: jobs.map((j) => ({ ...j })),
+    hiddenFormats: [...hiddenFormats],
   });
 
   const cardOf = (a: MockAsset, query?: string): AssetCard => {
@@ -404,7 +410,8 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     async facetCounts(q): Promise<FacetCounts> {
       await pause();
       const rows = ranked(q);
-      return { generation, total: rows.length, groups: countFacets(need().ix, rows) };
+      const selected = q.filters.formats ?? [];
+      return { generation, total: rows.length, groups: countFacets(need().ix, rows), hiddenFormats: hiddenFormats.filter((f) => !selected.includes(f)), hiddenExcluded: 0 };
     },
     async getCards(gen, rows, query): Promise<CardsResponse> {
       await pause();
@@ -430,7 +437,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       return relatedOf(a, "rig", 3).map((r) => {
         const b = byId(r.id);
         const v = viewerFor(b);
-        return { assetId: b.id, name: b.name, format: v.format ?? "glb", main: v.main!, files: v.files, clips: ["idle", "walk", "run", "wave"] };
+        return { assetId: b.id, name: b.name, format: v.format ?? "glb", main: v.main!, files: v.files, clips: ["idle", "walk", "run", "wave"], relation: "exact", missingOnModel: [] };
       });
     },
     async listTaxonomy() {
@@ -757,6 +764,33 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
         mcpCommand: `claude mcp add assetarium -- "${path}" mcp`,
         mcpImportCommands: projects.map((p) => ({ project: p, command: `claude mcp add assetarium -- "${path}" mcp --allow-import "${p}"` })),
       };
+    },
+
+    // Licence and hidden formats (contract v5 §19.24.3, §19.25.6): fixture data until WP-71U/72U.
+    async getPackLicense(pack): Promise<PackLicenseReport> {
+      await pause();
+      const p = packList().find((x) => x.pack === pack);
+      if (!p) throw new BackendFault("not_found", `no pack ${pack} in the catalog`);
+      return {
+        pack,
+        current: p.license ? { id: p.license, commitToRepo: p.commitToRepo ? "allowed" : "forbidden" } : undefined,
+        detection: p.available
+          ? { candidates: [{ path: "License.txt", bytes: 1204, kind: "license", suggested: "CC0-1.0", evidence: "creative commons zero, cc0" }], suggested: "CC0-1.0", suggestedFile: "License.txt", ambiguous: false, complete: true }
+          : undefined,
+      };
+    },
+    async setPackLicense(req: SetLicenseRequest): Promise<SetLicenseResult> {
+      await pause();
+      const p = packList().find((x) => x.pack === req.pack);
+      if (!p) throw new BackendFault("not_found", `no pack ${req.pack} in the catalog`);
+      const before = p.license ? { id: p.license, commitToRepo: p.commitToRepo ? ("allowed" as const) : ("forbidden" as const) } : undefined;
+      const after = req.license ? { id: req.license.id, file: req.license.file, commitToRepo: req.license.commitToRepo ?? before?.commitToRepo ?? "forbidden" } : undefined;
+      return { pack: req.pack, before, after, changed: JSON.stringify(before) !== JSON.stringify(after), stagedUpdates: [], warnings: [] };
+    },
+    async setHiddenFormats(formats) {
+      await pause();
+      hiddenFormats = [...new Set(formats.map((f) => f.trim().toLowerCase()).filter((f) => /^[a-z0-9][a-z0-9_-]{0,15}$/.test(f)))].slice(0, 64);
+      return [...hiddenFormats];
     },
 
     async onEvent(cb): Promise<Unlisten> {

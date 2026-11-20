@@ -16,7 +16,17 @@ import type {
   FacetCounts,
   FacetGroup,
   JobStatus,
+  LicenseCandidate,
+  LicenseDetection,
+  LicenseInfo,
+  LicenseSpec,
   PackDto,
+  PackLicenseReport,
+  RasterView,
+  RigMatch,
+  RigSummary,
+  SetLicenseRequest,
+  SetLicenseResult,
   Settings,
   SheetGrid,
   SyncResult,
@@ -30,24 +40,40 @@ const settings: Keys<Settings> = { cellSize: true, autoAnalyze: true, background
 const pack: Keys<PackDto> = { pack: true, title: true, publisher: false, license: false, commitToRepo: true, release: true, assets: true, available: true };
 const catalog: Keys<CatalogInfo> = { path: true, generation: true, packs: true, assets: true, warnings: true };
 const job: Keys<JobStatus> = { job: true, state: true, done: true, total: true, pack: true, message: true };
-const appState: Keys<AppState> = { version: true, platform: true, catalog: true, setupNeeded: true, setupProblem: true, settings: true, jobs: true };
+const appState: Keys<AppState> = {
+  version: true, platform: true, catalog: true, setupNeeded: true, setupProblem: true, settings: true, jobs: true, hiddenFormats: true,
+};
 const card: Keys<AssetCard> = {
   row: true, id: true, handle: true, name: true, kind: true, media: true, pack: true, subpack: true, category: true, tags: true,
   formats: true, status: true, rigged: true, animated: true, thumbVersion: true, matchField: true,
 };
 const cards: Keys<CardsResponse> = { generation: true, cards: true };
 const facetGroup: Keys<FacetGroup> = { name: true, values: true, other: true };
-const facets: Keys<FacetCounts> = { generation: true, total: true, groups: true };
+const facets: Keys<FacetCounts> = { generation: true, total: true, groups: true, hiddenFormats: true, hiddenExcluded: true };
 const grid: Keys<SheetGrid> = { tileW: true, tileH: true, cols: true, rows: true, margin: true, spacing: true, confidence: true, method: true, frames: true };
 const viewer: Keys<ViewerSource> = {
   kind: true, format: true, main: true, files: true, rig: true, clips: true, width: true, height: true, grid: true, durationMs: true, problem: true,
+  view: false,
 };
 const view: Keys<AssetView> = { detail: true, analysis: true, viewer: true, formats: true, available: true };
 const detail: Keys<AssetDetail> = {
   id: true, handle: true, redirectedFrom: false, name: true, kind: true, media: true, category: false, pack: true, subpack: false, license: false,
   status: true, firstSeen: true, lastSeen: true, changedIn: false, reps: true, companions: true, companionsTruncated: false, tags: true,
-  facets: true, kits: true, analysis: false,
+  facets: true, kits: true, analysis: false, rig: false,
 };
+// Contract v5 §19.24 / §19.25 (WP-71/72-F).
+const rigMatch: Keys<RigMatch> = {
+  signature: true, relation: true, joints: true, assets: true, animations: true, missingHere: true, missingThere: true, missingTruncated: false,
+};
+const rigSummary: Keys<RigSummary> = { signature: true, joints: true, complete: true, matches: true, matchesTruncated: true };
+const licenseCandidate: Keys<LicenseCandidate> = { path: true, bytes: true, kind: true, suggested: false, evidence: false };
+const licenseDetection: Keys<LicenseDetection> = { candidates: true, suggested: false, suggestedFile: false, ambiguous: true, complete: true };
+const licenseSpec: Keys<LicenseSpec> = { id: true, file: false, commitToRepo: false };
+const licenseInfo: Keys<LicenseInfo> = { id: true, file: false, commitToRepo: true };
+const setLicenseRequest: Keys<SetLicenseRequest> = { pack: true, license: false };
+const setLicenseResult: Keys<SetLicenseResult> = { pack: true, before: false, after: false, changed: true, stagedUpdates: true, warnings: true };
+const packLicenseReport: Keys<PackLicenseReport> = { pack: true, current: false, detection: false };
+const rasterView: Keys<RasterView> = { sizes: true, version: true, width: false, height: false };
 const sync: Keys<SyncResult> = { written: true, removed: true, kept: true, skipped: true, lockUpdated: true } as Keys<SyncResult>;
 
 /** Stem of the fixture file name (lower case, letters and digits only) -> key table. */
@@ -55,6 +81,9 @@ const TABLES: Record<string, Record<string, boolean>> = {
   settings, packdto: pack, pack, catalog, cataloginfo: catalog, job, jobstatus: job, appstate: appState, state: appState,
   assetcard: card, card, cardsresponse: cards, cards, facetgroup: facetGroup, facetcounts: facets, facets, sheetgrid: grid, grid,
   viewersource: viewer, viewer, assetview: view, view, assetdetail: detail, detail, syncresult: sync, sync,
+  rigmatch: rigMatch, rigsummary: rigSummary, licensecandidate: licenseCandidate, licensedetection: licenseDetection,
+  licensespec: licenseSpec, licenseinfo: licenseInfo, setlicenserequest: setLicenseRequest, setlicenseresult: setLicenseResult,
+  packlicensereport: packLicenseReport, rasterview: rasterView,
 };
 
 const DIR = new URL("./fixtures/", import.meta.url);
@@ -85,7 +114,7 @@ function checkKeys(name: string, value: unknown, table: Record<string, boolean>)
 
 describe("compile-time key tables", () => {
   it("cover the DTOs the UI reads (a type change must update this file)", () => {
-    expect(Object.keys(appState)).toHaveLength(7);
+    expect(Object.keys(appState)).toHaveLength(8);
     expect(Object.keys(card)).toHaveLength(16);
   });
 });

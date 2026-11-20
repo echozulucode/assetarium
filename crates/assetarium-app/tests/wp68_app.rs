@@ -26,6 +26,7 @@ fn req(dir: &Path, pack: &str, version: &str) -> AddPackRequest {
         sha256: false,
         ignore: vec![],
         chain: false,
+        license_file: None,
     }
 }
 

@@ -17,6 +17,10 @@
     "path": "C:\\Projects\\assetarium-catalog",
     "warnings": []
   },
+  "hiddenFormats": [
+    "url",
+    "xml"
+  ],
   "jobs": [
     {
       "done": 120,

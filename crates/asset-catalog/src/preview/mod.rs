@@ -102,6 +102,36 @@ pub struct PreviewLegend {
     pub warnings: Vec<String>,
 }
 
+/// A planned thumbnail job (contract v5 §19.24.1): the frozen ID list and sizes, the cursor and
+/// the counts so far. Opaque; built by [`PreviewService::warm_plan`], advanced by
+/// [`PreviewService::warm_step`].
+#[derive(Debug)]
+pub struct WarmJob {
+    _private: (),
+}
+
+impl WarmJob {
+    /// Plan items finished (the processed set is a prefix of the plan).
+    pub fn done(&self) -> u64 {
+        todo!("WP-71C: §19.24.1 WarmJob::done")
+    }
+
+    /// Plan length.
+    pub fn total(&self) -> u64 {
+        todo!("WP-71C: §19.24.1 WarmJob::total")
+    }
+
+    /// Every plan item has been processed.
+    pub fn complete(&self) -> bool {
+        todo!("WP-71C: §19.24.1 WarmJob::complete")
+    }
+
+    /// The job's report so far (`complete` as [`WarmJob::complete`]).
+    pub fn report(&self) -> ThumbsReport {
+        todo!("WP-71C: §19.24.1 WarmJob::report")
+    }
+}
+
 pub struct PreviewSheet {
     pub png: Vec<u8>,
     pub legend: PreviewLegend,
@@ -135,6 +165,10 @@ pub struct ThumbsReport {
     pub cached: u64,
     pub placeholders: u64,
     pub failed: u64,
+    /// Plan IDs that no longer resolve when a job step reaches them (contract v5 §19.24.1):
+    /// rendered + cached + placeholders + failed + skipped = assets.
+    #[serde(default)]
+    pub skipped: u64,
     pub bytes_written: u64,
     /// p50 / p95 render milliseconds of this run (rendered ones only).
     pub p50_ms: f64,
@@ -275,6 +309,7 @@ fn detail_of(rec: &AssetRecord) -> AssetDetail {
         facets: Default::default(),
         kits: Vec::new(),
         analysis: None,
+        rig: None,
     }
 }
 
@@ -880,6 +915,29 @@ impl PreviewService {
         })
     }
 
+    /// Plan a thumbnail job (contract v5 §19.24.1): runs the pack searches once and freezes the
+    /// ID list (selection order, then search order, active only) and the snapped sizes.
+    pub fn warm_plan(
+        &self,
+        _reader: &CatalogReader,
+        _req: &ThumbsRequest,
+    ) -> Result<WarmJob, CatalogError> {
+        todo!("WP-71C: §19.24.1 warm_plan")
+    }
+
+    /// One budgeted step of a planned thumbnail job (contract v5 §19.24.1): resumes at the job's
+    /// cursor; `Progress.done` / `total` are cumulative over the whole job. A step after
+    /// completion is a no-op.
+    pub fn warm_step(
+        &self,
+        _reader: &CatalogReader,
+        _job: &mut WarmJob,
+        _budget: Option<Duration>,
+        _progress: &(dyn Fn(&crate::analysis::Progress) + Sync),
+    ) -> Result<(), CatalogError> {
+        todo!("WP-71C: §19.24.1 warm_step")
+    }
+
     /// `thumbs`: warm the cache for whole packs (budgeted, resumable by construction).
     ///
     /// Counts are per (asset, size): `rendered` were drawn now, `cached` were already in the
@@ -1081,6 +1139,7 @@ impl PreviewService {
             cached: cached.load(Ordering::Relaxed),
             placeholders: placeholders.load(Ordering::Relaxed),
             failed: failed.load(Ordering::Relaxed),
+            skipped: 0,
             bytes_written: bytes.load(Ordering::Relaxed),
             p50_ms: pct(0.50),
             p95_ms: pct(0.95),

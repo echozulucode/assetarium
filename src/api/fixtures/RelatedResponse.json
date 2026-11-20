@@ -1,5 +1,5 @@
 {
-  "id": "ast_4K7Q2M9T",
+  "id": "ast_2MNQ5V7W",
   "mode": "rig",
   "related": [
     {
@@ -16,10 +16,22 @@
       "media": "model",
       "name": "Run",
       "pack": "dungeon",
+      "rig": {
+        "animations": 97,
+        "assets": 99,
+        "joints": 23,
+        "missingHere": [
+          "handslot.l",
+          "handslot.r"
+        ],
+        "missingThere": [],
+        "relation": "compatible",
+        "signature": "rig:aa3d41f0"
+      },
       "status": "active",
       "subpack": "animations",
       "tags": [],
-      "why": "rig"
+      "why": "rig compatible: missing here handslot.l, handslot.r"
     }
   ],
   "total": 1

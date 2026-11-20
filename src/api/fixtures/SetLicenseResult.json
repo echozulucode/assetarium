@@ -1,0 +1,19 @@
+{
+  "after": {
+    "commitToRepo": "allowed",
+    "file": "License.txt",
+    "id": "CC0-1.0"
+  },
+  "before": {
+    "commitToRepo": "forbidden",
+    "id": "CC0-1.0"
+  },
+  "changed": true,
+  "pack": "kaykit-adventurers",
+  "stagedUpdates": [
+    "1.1"
+  ],
+  "warnings": [
+    "staged update 1.1 was staged before this change: stage it again"
+  ]
+}

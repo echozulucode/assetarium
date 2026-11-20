@@ -96,6 +96,28 @@
     "format": null,
     "grid": null,
     "height": null,
+    "kind": "raster",
+    "main": null,
+    "problem": null,
+    "rig": null,
+    "view": {
+      "height": 96,
+      "sizes": [
+        1024,
+        2048
+      ],
+      "version": "9c41e2d07a3b",
+      "width": 128
+    },
+    "width": null
+  },
+  {
+    "clips": [],
+    "durationMs": null,
+    "files": [],
+    "format": null,
+    "grid": null,
+    "height": null,
     "kind": "none",
     "main": null,
     "problem": "tombstoned: the asset has no files in the current release",

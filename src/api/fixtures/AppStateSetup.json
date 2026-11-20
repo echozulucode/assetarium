@@ -1,5 +1,9 @@
 {
   "catalog": null,
+  "hiddenFormats": [
+    "url",
+    "xml"
+  ],
   "jobs": [
     {
       "done": 0,

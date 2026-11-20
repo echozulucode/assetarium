@@ -99,6 +99,7 @@ fn viewer_model() -> ViewerSource {
         grid: None,
         duration_ms: None,
         problem: None,
+        view: None,
     }
 }
 
@@ -117,6 +118,7 @@ fn viewers() -> Vec<ViewerSource> {
         problem: Some(s(
             "tombstoned: the asset has no files in the current release",
         )),
+        view: None,
     };
     vec![
         viewer_model(),
@@ -135,6 +137,12 @@ fn viewers() -> Vec<ViewerSource> {
             format: Some(s("ogg")),
             main: Some(pf("Dungeon Pack/Audio/door_open.ogg", 30_000)),
             duration_ms: Some(1250),
+            ..none.clone()
+        }
+        .with_problem(None),
+        ViewerSource {
+            kind: s("raster"),
+            view: Some(raster_view()),
             ..none.clone()
         }
         .with_problem(None),
@@ -221,7 +229,164 @@ fn detail() -> AssetDetail {
             role: s("member"),
         }],
         analysis: None,
+        rig: None,
     }
+}
+
+/// Rigs as §19.24.2 describes KayKit's (Mannequin_Medium lacks the two hand slots).
+const RIG_MEDIUM: &str = "rig:5c1e07b2";
+const RIG_LARGE: &str = "rig:aa3d41f0";
+
+fn rig_matches() -> Vec<RigMatch> {
+    vec![
+        RigMatch {
+            signature: s(RIG_MEDIUM),
+            relation: s("exact"),
+            joints: 21,
+            assets: 1,
+            animations: 0,
+            missing_here: vec![],
+            missing_there: vec![],
+            missing_truncated: false,
+        },
+        RigMatch {
+            signature: s(RIG_LARGE),
+            relation: s("compatible"),
+            joints: 23,
+            assets: 99,
+            animations: 97,
+            missing_here: vec![s("handslot.l"), s("handslot.r")],
+            missing_there: vec![],
+            missing_truncated: false,
+        },
+    ]
+}
+
+fn rig_summary() -> RigSummary {
+    RigSummary {
+        signature: s(RIG_MEDIUM),
+        joints: 21,
+        complete: true,
+        matches: rig_matches(),
+        matches_truncated: false,
+    }
+}
+
+/// The rigged model of the KayKit example (detail with `rig`, §19.24.2).
+fn detail_rigged() -> AssetDetail {
+    AssetDetail {
+        id: s("ast_2MNQ5V7W"),
+        handle: s("adventurers/characters/mannequin-medium"),
+        name: s("Mannequin_Medium"),
+        kind: s("character"),
+        subpack: Some(s("characters")),
+        category: None,
+        reps: vec![RepDto {
+            format: s("glb"),
+            path: s("Characters/glb/Mannequin_Medium.glb"),
+            size: Some(412_000),
+            hash: format!("b3:{}", "c".repeat(64)),
+        }],
+        companions: BTreeMap::new(),
+        tags: vec![],
+        facets: BTreeMap::new(),
+        kits: vec![],
+        rig: Some(rig_summary()),
+        ..detail()
+    }
+}
+
+fn license_candidates() -> Vec<LicenseCandidate> {
+    vec![
+        LicenseCandidate {
+            path: s("License.txt"),
+            bytes: 1_204,
+            kind: s("license"),
+            suggested: Some(s("CC0-1.0")),
+            evidence: Some(s(
+                "creative commons zero, cc0 ... https://creativecommons.org/publicdomain/zero/1.0/",
+            )),
+        },
+        LicenseCandidate {
+            path: s("Docs/License.pdf"),
+            bytes: 48_000,
+            kind: s("pdf"),
+            suggested: None,
+            evidence: None,
+        },
+    ]
+}
+
+fn license_detections() -> Vec<LicenseDetection> {
+    vec![
+        LicenseDetection {
+            candidates: license_candidates(),
+            suggested: Some(s("CC0-1.0")),
+            suggested_file: Some(s("License.txt")),
+            ambiguous: false,
+            complete: true,
+        },
+        LicenseDetection {
+            candidates: vec![
+                LicenseCandidate {
+                    path: s("LICENSE"),
+                    bytes: 120,
+                    kind: s("license"),
+                    suggested: Some(s("CC0-1.0")),
+                    evidence: Some(s("cc0")),
+                },
+                LicenseCandidate {
+                    path: s("Art/LICENSE-art.txt"),
+                    bytes: 300,
+                    kind: s("license"),
+                    suggested: Some(s("CC-BY-4.0")),
+                    evidence: Some(s("attribution 4.0 international")),
+                },
+            ],
+            suggested: None,
+            suggested_file: None,
+            ambiguous: true,
+            complete: true,
+        },
+    ]
+}
+
+fn license_before() -> LicenseInfo {
+    LicenseInfo {
+        id: s("CC0-1.0"),
+        file: None,
+        commit_to_repo: s("forbidden"),
+    }
+}
+
+fn license_after() -> LicenseInfo {
+    LicenseInfo {
+        id: s("CC0-1.0"),
+        file: Some(s("License.txt")),
+        commit_to_repo: s("allowed"),
+    }
+}
+
+fn license_spec() -> LicenseSpec {
+    LicenseSpec {
+        id: s("CC0-1.0"),
+        file: Some(s("License.txt")),
+        commit_to_repo: Some(s("allowed")),
+    }
+}
+
+fn raster_view() -> RasterViewDto {
+    RasterViewDto {
+        sizes: asset_render_view_sizes(),
+        version: s("9c41e2d07a3b"),
+        width: Some(128),
+        height: Some(96),
+    }
+}
+
+/// `asset_render::VIEW_SIZES`, written out (the app crate does not depend on asset-render).
+fn asset_render_view_sizes() -> Vec<u32> {
+    vec![1024, 2048]
 }
 
 /// Facts as the analyzers store them (snake_case), converted the way `get_asset_view` does.
@@ -290,6 +455,7 @@ fn fixtures() -> Vec<(&'static str, serde_json::Value)> {
             job("analyze", "running", 120, 1234),
             job("thumbs", "idle", 0, 0),
         ],
+        hidden_formats: vec![s("url"), s("xml")],
     };
     let setup = AppState {
         catalog: None,
@@ -334,6 +500,8 @@ fn fixtures() -> Vec<(&'static str, serde_json::Value)> {
                 other: 0,
             },
         ],
+        hidden_formats: vec![s("url"), s("xml")],
+        hidden_excluded: 3,
     };
     let cards = CardsResponse {
         generation: 42,
@@ -350,7 +518,7 @@ fn fixtures() -> Vec<(&'static str, serde_json::Value)> {
         available: true,
     };
     let related = RelatedResponse {
-        id: s(CHEST),
+        id: s("ast_2MNQ5V7W"),
         mode: s("rig"),
         total: 1,
         related: vec![RelatedAsset {
@@ -371,7 +539,8 @@ fn fixtures() -> Vec<(&'static str, serde_json::Value)> {
                     snippet: s("Run"),
                 }),
             },
-            why: s("rig"),
+            why: s("rig compatible: missing here handslot.l, handslot.r"),
+            rig: Some(rig_matches()[1].clone()),
         }],
     };
     let clips = vec![ClipSource {
@@ -381,6 +550,8 @@ fn fixtures() -> Vec<(&'static str, serde_json::Value)> {
         main: pf("Animations/Rig_Medium_Run.glb", 50_000),
         files: vec![],
         clips: vec![s("Run"), s("Run_Fast")],
+        relation: s("compatible"),
+        missing_on_model: vec![s("handslot.l"), s("handslot.r")],
     }];
     let sync = SyncResult {
         written: vec![WrittenFile {
@@ -450,7 +621,7 @@ fn fixtures() -> Vec<(&'static str, serde_json::Value)> {
         ("PackFile", to(&viewer_model().files)),
         ("SheetGrid", to(&grid())),
         ("ViewerSource", to(&viewers())),
-        ("AssetDetail", to(&detail())),
+        ("AssetDetail", to(&vec![detail(), detail_rigged()])),
         ("AssetAnalysis", to(&analysis())),
         ("AssetView", to(&view)),
         ("RelatedResponse", to(&related)),
@@ -476,6 +647,55 @@ fn fixtures() -> Vec<(&'static str, serde_json::Value)> {
         ("TagResult", to(&tag_res)),
         ("Progress", to(&progress)),
         ("AppEvent", to(&events)),
+        // Contract v5 §19.24 / §19.25 (WP-71/72-F).
+        ("RigSummary", to(&rig_summary())),
+        ("RigMatch", to(&rig_matches())),
+        ("LicenseDetection", to(&license_detections())),
+        ("LicenseCandidate", to(&license_candidates())),
+        ("LicenseSpec", to(&license_spec())),
+        ("LicenseInfo", to(&vec![license_before(), license_after()])),
+        (
+            "SetLicenseRequest",
+            to(&vec![
+                SetLicenseRequest {
+                    pack: s("kaykit-adventurers"),
+                    license: Some(license_spec()),
+                },
+                SetLicenseRequest {
+                    pack: s("kaykit-adventurers"),
+                    license: None,
+                },
+            ]),
+        ),
+        (
+            "SetLicenseResult",
+            to(&SetLicenseResult {
+                pack: s("kaykit-adventurers"),
+                before: Some(license_before()),
+                after: Some(license_after()),
+                changed: true,
+                staged_updates: vec![s("1.1")],
+                warnings: vec![s(
+                    "staged update 1.1 was staged before this change: stage it again",
+                )],
+            }),
+        ),
+        (
+            "PackLicenseReport",
+            to(&vec![
+                PackLicenseReport {
+                    pack: s("kaykit-adventurers"),
+                    current: None,
+                    detection: Some(license_detections()[0].clone()),
+                },
+                PackLicenseReport {
+                    pack: s("dungeon"),
+                    current: Some(license_after()),
+                    detection: None,
+                },
+            ]),
+        ),
+        ("RasterView", to(&raster_view())),
     ]
 }
 

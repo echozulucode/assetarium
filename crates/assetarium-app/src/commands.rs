@@ -43,7 +43,7 @@ pub use pack_update::{
 // ------------------------------------------------------------------------------- names
 
 /// Every command [`dispatch`] serves (the Tauri names, §19.5.4).
-pub const COMMANDS: [&str; 33] = [
+pub const COMMANDS: [&str; 36] = [
     "get_app_state",
     "set_catalog",
     "update_settings",
@@ -79,6 +79,10 @@ pub const COMMANDS: [&str; 33] = [
     "preflight_listing",
     "add_pack_listing",
     "cli_info",
+    // Licence and hidden formats (contract v5 §19.24.3, §19.25.6).
+    "get_pack_license",
+    "set_pack_license",
+    "set_hidden_formats",
 ];
 
 /// Commands that need a window; [`dispatch`] answers `unsupported`.
@@ -102,7 +106,10 @@ pub const WINDOW_ONLY: [&str; 5] = [
 /// hash cache, `apply_update` and `add_pack_listing` the catalog, `discard_update` deletes a
 /// staging folder; `preflight_update` and `preflight_listing` write nothing but read any folder or
 /// file the caller names, so they are gated like `preflight_pack`.
-pub const WRITE_COMMANDS: [&str; 15] = [
+///
+/// Licence and hidden formats (contract v5 §19.24.3, §19.25.6): `set_pack_license` writes the
+/// catalog's `pack.yaml` and the index, `set_hidden_formats` the machine-local `config.toml`.
+pub const WRITE_COMMANDS: [&str; 17] = [
     "set_catalog",
     "import_into_project",
     "tag_assets",
@@ -118,6 +125,8 @@ pub const WRITE_COMMANDS: [&str; 15] = [
     "discard_update",
     "preflight_listing",
     "add_pack_listing",
+    "set_pack_license",
+    "set_hidden_formats",
 ];
 
 /// Gallery card windows are 200 rows; anything far beyond that is a client bug.
@@ -700,6 +709,7 @@ pub fn get_app_state(core: &AppCore) -> Result<AppState, AppError> {
         setup_problem: inner.setup_problem.read().clone(),
         settings: inner.settings.read().clone(),
         jobs: inner.jobs.status(),
+        hidden_formats: Vec::new(),
     })
 }
 
@@ -830,6 +840,7 @@ fn filters(spec: &FilterSpec) -> Result<Filters, AppError> {
             .map(|[n, v]| (n.clone(), v.clone()))
             .collect(),
         status,
+        exclude_formats: Vec::new(),
     })
 }
 
@@ -889,6 +900,8 @@ pub fn facet_counts(core: &AppCore, q: &SearchQuery) -> Result<FacetCountsDto, A
         generation: snap.generation(),
         total: fc.total as u64,
         groups,
+        hidden_excluded: 0,
+        hidden_formats: Vec::new(),
     })
 }
 
@@ -1126,6 +1139,7 @@ fn none_view(problem: impl Into<String>) -> ViewerSource {
         grid: None,
         duration_ms: None,
         problem: Some(problem.into()),
+        view: None,
     }
 }
 
@@ -1285,6 +1299,7 @@ fn related_by_rig(
                     matched: None,
                 },
                 why: format!("rig {}", rig.chars().take(24).collect::<String>()),
+                rig: None,
             });
         }
     }
@@ -1454,6 +1469,9 @@ pub fn compatible_clips(core: &AppCore, id: &str) -> Result<Vec<ClipSource>, App
             main,
             files: rest,
             clips,
+            // Until WP-71C: only clips of the same rig signature are listed.
+            relation: "exact".to_owned(),
+            missing_on_model: Vec::new(),
         });
     }
     out.sort_by(|a, b| {
@@ -1788,6 +1806,44 @@ fn default_runner(core: &AppCore, job: &str, ctx: &JobCtx) -> Result<Option<Stri
     }
 }
 
+// ------------------------------------------------------------------------------- licence, hidden formats
+
+/// `get_pack_license {pack}` (contract v5 §19.24.3): the recorded licence and, when the pack root
+/// is available, what `asset_catalog::license::detect` finds. Read command.
+///
+/// Stub of the contract freeze (WP-71/72-F): answers `unavailable` until WP-71C.
+pub fn get_pack_license(_core: &AppCore, _pack: &str) -> Result<PackLicenseReport, AppError> {
+    Err(AppError::new(
+        "unavailable",
+        "get_pack_license is not implemented yet (WP-71C)",
+    ))
+}
+
+/// `set_pack_license {req}` (contract v5 §19.24.3): `asset_catalog::ingest::set_license`. Write
+/// command for the bridge. The app never runs git.
+///
+/// Stub of the contract freeze (WP-71/72-F): answers `unavailable` until WP-71C.
+pub fn set_pack_license(
+    _core: &AppCore,
+    _req: &SetLicenseRequest,
+) -> Result<SetLicenseResult, AppError> {
+    Err(AppError::new(
+        "unavailable",
+        "set_pack_license is not implemented yet (WP-71C)",
+    ))
+}
+
+/// `set_hidden_formats {formats}` (contract v5 §19.25.6): writes `[search] hidden_formats` to the
+/// machine-local `config.toml` and returns the normalized list. Write command for the bridge.
+///
+/// Stub of the contract freeze (WP-71/72-F): answers `unavailable` until WP-72C.
+pub fn set_hidden_formats(_core: &AppCore, _formats: &[String]) -> Result<Vec<String>, AppError> {
+    Err(AppError::new(
+        "unavailable",
+        "set_hidden_formats is not implemented yet (WP-72C)",
+    ))
+}
+
 // ------------------------------------------------------------------------------- dispatch
 
 /// Reply of [`dispatch`]: JSON, or bytes with a MIME type (only `search`).
@@ -1916,6 +1972,15 @@ pub fn dispatch(core: &AppCore, name: &str, args: &serde_json::Value) -> Result<
             &arg::<AddListingRequest>(a, "req")?,
         )?),
         "cli_info" => json(cli_info(core)?),
+        "get_pack_license" => json(get_pack_license(core, &arg::<String>(a, "pack")?)?),
+        "set_pack_license" => json(set_pack_license(
+            core,
+            &arg::<SetLicenseRequest>(a, "req")?,
+        )?),
+        "set_hidden_formats" => json(set_hidden_formats(
+            core,
+            &arg::<Vec<String>>(a, "formats")?,
+        )?),
         n if WINDOW_ONLY.contains(&n) => Err(AppError::new(
             "unsupported",
             format!("{n} needs the desktop app window"),

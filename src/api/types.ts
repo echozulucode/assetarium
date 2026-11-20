@@ -65,6 +65,8 @@ export interface AppState {
   setupProblem: string | null;
   settings: Settings;
   jobs: JobStatus[];
+  /** Formats hidden on this machine, normalized (contract v5 §19.25.6; default `["url", "xml"]`). */
+  hiddenFormats: string[];
 }
 
 export interface FilterSpec {
@@ -109,6 +111,10 @@ export interface FacetCounts {
   generation: number;
   total: number;
   groups: FacetGroup[];
+  /** Hidden formats this count applied (hidden minus the selected formats; §19.25.6). */
+  hiddenFormats: string[];
+  /** Matching assets left out because every representation format is hidden (§19.25.6). */
+  hiddenExcluded: number;
 }
 
 export interface AssetCard {
@@ -195,6 +201,33 @@ export interface AssetDetail {
   facets: Record<string, string[]>;
   kits: KitMembership[];
   analysis?: AssetAnalysis;
+  /** The rig and its matches (contract v5 §19.24.2); filled by `get_asset_view`. */
+  rig?: RigSummary;
+}
+
+/** Contract v5 §19.24.2. */
+export interface RigSummary {
+  signature: string;
+  joints: number;
+  complete: boolean;
+  /** `exact` first, then `compatible`; at most 20. */
+  matches: RigMatch[];
+  matchesTruncated: boolean;
+}
+
+/** Contract v5 §19.24.2. Joint names are untrusted data. */
+export interface RigMatch {
+  signature: string;
+  relation: "exact" | "compatible";
+  joints: number;
+  /** Active assets with this signature, excluding the asset itself. */
+  assets: number;
+  animations: number;
+  /** Joints the other rig has and this asset lacks (their tracks are dropped). */
+  missingHere: string[];
+  /** Joints this asset has and the other rig lacks (they stay in bind pose). */
+  missingThere: string[];
+  missingTruncated?: boolean;
 }
 
 export interface PackFile {
@@ -215,8 +248,19 @@ export interface SheetGrid {
   frames: [string, number, number, number, number][];
 }
 
+/** Rasterizations for the `raster` viewer on the `thumb` protocol (contract v5 §19.25.5). */
+export interface RasterView {
+  /** `[1024, 2048]` */
+  sizes: number[];
+  /** Hash of the render key (cache busting). */
+  version: string;
+  /** Intrinsic px; absent for DXF. */
+  width?: number;
+  height?: number;
+}
+
 export interface ViewerSource {
-  kind: "model" | "image" | "sheet" | "audio" | "font" | "none";
+  kind: "model" | "image" | "sheet" | "audio" | "font" | "raster" | "none";
   format: string | null;
   main: PackFile | null;
   files: PackFile[];
@@ -227,6 +271,8 @@ export interface ViewerSource {
   grid: SheetGrid | null;
   durationMs: number | null;
   problem: string | null;
+  /** Kind `raster` only (svg, swf, tmx, dxf, mat; §19.25.5). */
+  view?: RasterView;
 }
 
 export interface AssetView {
@@ -244,6 +290,8 @@ export interface RelatedAsset {
   kind: string;
   pack: string;
   formats: string[];
+  /** Mode `rig` only (contract v5 §19.24.2). */
+  rig?: RigMatch;
   [extra: string]: unknown;
 }
 
@@ -261,6 +309,10 @@ export interface ClipSource {
   main: PackFile;
   files: PackFile[];
   clips: string[];
+  /** Contract v5 §19.24.2. */
+  relation: "exact" | "compatible";
+  /** Joints the clip's rig has and the model lacks (`RigMatch.missingHere`); untrusted names. */
+  missingOnModel: string[];
 }
 
 export interface ProjectDto {
@@ -302,8 +354,15 @@ export interface TagResult {
   notFound: string[];
 }
 
-/** asset-catalog TaxonomyResponse / KitsResponse / FolderListingDto: passed through as JSON. */
+/** asset-catalog TaxonomyResponse / KitsResponse / FolderListingDto: passed through as JSON.
+ *  `TaxonomyResponse.formats` (contract v5 §19.25.6) has the `FormatDto` shape. */
 export type TaxonomyResponse = Record<string, unknown>;
+/** One entry of asset-catalog `TaxonomyResponse.formats` (contract v5 §19.25.6). */
+export interface FormatDto {
+  name: string;
+  count: number;
+  hidden: boolean;
+}
 export type KitsResponse = Record<string, unknown>;
 export type FolderListing = Record<string, unknown>;
 
@@ -350,6 +409,8 @@ export interface PackPreflight {
   nestedRepos: string[];
   notes: PreflightNote[];
   blocked: boolean;
+  /** Licence files found in the folder (contract v5 §19.24.3). */
+  license?: LicenseDetection;
 }
 
 export interface AddPackRequest {
@@ -363,6 +424,8 @@ export interface AddPackRequest {
   ignore?: string[];
   /** Then analyze, render thumbnails and classify the new pack. */
   chain?: boolean;
+  /** Pack-relative licence file, recorded with `license` (contract v5 §19.24.3). */
+  licenseFile?: string | null;
 }
 
 export interface PackInfo {
@@ -400,7 +463,8 @@ export interface InitCatalogResult {
 // Mirrors the WP-69 additions to crates/assetarium-app/src/dto.rs.
 
 /** `preflight_update`: the new release folder of a pack, checked. Notes reuse `PreflightNote`
- *  codes, plus `same_root` (the folder the pack already uses; a warning). */
+ *  codes, plus `same_root` (the folder the pack already uses; a warning) and `license_changed`
+ *  (the detected licence differs from the recorded one; a warning, §19.24.3). */
 export interface UpdatePreflight {
   pack: string;
   title: string;
@@ -417,8 +481,10 @@ export interface UpdatePreflight {
   elapsedMs: number;
   topFolders: string[];
   nestedRepos: string[];
-  notes: (Omit<PreflightNote, "code"> & { code: PreflightNote["code"] | "same_root" })[];
+  notes: (Omit<PreflightNote, "code"> & { code: PreflightNote["code"] | "same_root" | "license_changed" })[];
   blocked: boolean;
+  /** Licence files found in the new release folder (contract v5 §19.24.3). */
+  license?: LicenseDetection;
 }
 
 export interface StageUpdateRequest {
@@ -557,6 +623,8 @@ export interface ListingPreflight {
    *  `nested_repo` | `unindexable` (PreflightNote shape; `url_files` carries `ignore: "*.url"`). */
   notes: (Omit<PreflightNote, "code"> & { code: string })[];
   blocked: boolean;
+  /** Licence file candidates by name from the listing; never a suggestion (§19.24.3). */
+  license?: LicenseDetection;
 }
 
 export interface AddListingRequest {
@@ -585,4 +653,65 @@ export interface CliInfo {
   buildCommand: string;
   mcpCommand: string | null;
   mcpImportCommands: CliProjectCommand[];
+}
+
+// ---------------------------------------------------------------- licences (WP-71, contract v5 §19.24.3)
+// Mirrors the asset-catalog licence DTOs re-exported by crates/assetarium-app/src/dto.rs.
+
+export interface LicenseCandidate {
+  /** Pack-relative, `/` separators. */
+  path: string;
+  bytes: number;
+  kind: "license" | "readme" | "pdf";
+  /** SPDX id this file's text suggests. */
+  suggested?: string;
+  /** At most 160 characters around the match. Untrusted data. */
+  evidence?: string;
+}
+
+export interface LicenseDetection {
+  candidates: LicenseCandidate[];
+  /** SPDX id, only when unambiguous. */
+  suggested?: string;
+  suggestedFile?: string;
+  ambiguous: boolean;
+  complete: boolean;
+}
+
+export type CommitToRepo = "allowed" | "forbidden";
+
+export interface LicenseSpec {
+  id: string;
+  file?: string;
+  /** Absent keeps the existing value (`forbidden` for a new licence). */
+  commitToRepo?: CommitToRepo;
+}
+
+/** `license` absent clears the pack's licence. */
+export interface SetLicenseRequest {
+  pack: string;
+  license?: LicenseSpec;
+}
+
+export interface LicenseInfo {
+  id: string;
+  file?: string;
+  commitToRepo: CommitToRepo;
+}
+
+export interface SetLicenseResult {
+  pack: string;
+  before?: LicenseInfo;
+  after?: LicenseInfo;
+  changed: boolean;
+  /** This machine's staged updates of the pack: stage them again. */
+  stagedUpdates: string[];
+  warnings: string[];
+}
+
+/** `detection` only when the pack root is available on this machine. */
+export interface PackLicenseReport {
+  pack: string;
+  current?: LicenseInfo;
+  detection?: LicenseDetection;
 }

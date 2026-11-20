@@ -1,0 +1,13 @@
+[
+  {
+    "license": {
+      "commitToRepo": "allowed",
+      "file": "License.txt",
+      "id": "CC0-1.0"
+    },
+    "pack": "kaykit-adventurers"
+  },
+  {
+    "pack": "kaykit-adventurers"
+  }
+]

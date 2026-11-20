@@ -180,6 +180,7 @@ pub fn preflight_update(
         nested_repos: nested,
         notes,
         blocked,
+        license: None,
     })
 }
 
@@ -753,6 +754,7 @@ pub fn preflight_listing(
         rule_packs: rule_pack_names(),
         notes: Vec::new(),
         blocked: false,
+        license: None,
     };
     if let Some(d) = &refs_dir {
         let catalog = canonical_or(s.reader.catalog_dir());

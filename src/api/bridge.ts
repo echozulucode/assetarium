@@ -5,6 +5,7 @@ import { BackendFault, normalizeError } from "./errors";
 import { thumbPath } from "./tauri";
 import type { AddPackRequest, GitInfo, InitCatalogResult, PackInfo, PackLocateResult, PackPreflight } from "./types";
 import type { AddListingRequest, ApplyUpdateRequest, CliInfo, ListingPreflight, ListingPreflightRequest, StagedUpdate, StageUpdateRequest, UpdatePreflight } from "./types";
+import type { PackLicenseReport, SetLicenseRequest, SetLicenseResult } from "./types";
 import type { AppEvent, AppState, AssetView, CardsResponse, ClipSource, FacetCounts, FolderListing, JobStatus, KitsResponse, ProjectDto, SearchRows, Settings, SyncResult, TagResult, TaxonomyResponse } from "./types";
 
 /** The bridge URL on the page's own loopback name. `localhost` and `127.0.0.1` are different
@@ -107,6 +108,11 @@ export function createBridgeBackend(): Backend {
     preflightListing: (req: ListingPreflightRequest) => call<ListingPreflight>("preflight_listing", { req }),
     addPackListing: (req: AddListingRequest) => call<JobStatus>("add_pack_listing", { req }),
     cliInfo: () => call<CliInfo>("cli_info"),
+
+    // Licence and hidden formats (contract v5 §19.24.3, §19.25.6).
+    getPackLicense: (pack) => call<PackLicenseReport>("get_pack_license", { pack }),
+    setPackLicense: (req: SetLicenseRequest) => call<SetLicenseResult>("set_pack_license", { req }),
+    setHiddenFormats: (formats) => call<string[]>("set_hidden_formats", { formats }),
 
     async onEvent(cb: (e: AppEvent) => void): Promise<Unlisten> {
       let stop = false;

@@ -2,7 +2,9 @@
 //! Contract: `docs/implementation-plan.md` §19.3 (contract v5). Only the lead edits this file.
 //!
 //! Pure functions: bytes (and a fetch for referenced files) in, pixels out. No file I/O, no
-//! fonts from the system, no GPU, no threads. Identical input gives identical pixels.
+//! fonts from the system, no GPU, no threads. Identical input gives identical pixels. One
+//! exception (contract v5 §19.25.3): SVG text uses the machine's fonts through
+//! `vector::SvgFonts::system()`, loaded once by fontdb; nothing else here reads a file.
 
 pub mod encode;
 pub mod font_sample;
@@ -13,6 +15,13 @@ pub mod placeholder;
 pub mod raster;
 pub mod sheet;
 pub mod waveform;
+// WP-72A (contract v5 §19.25.3)
+pub mod drawing;
+pub mod material;
+pub mod mesh;
+pub mod swf;
+pub mod tilemap;
+pub mod vector;
 
 pub use raster::Raster;
 
@@ -21,6 +30,10 @@ pub const RENDERER_VERSION: u32 = 1;
 
 /// Thumbnail sizes the cache holds (longest side, px). Requests snap up to the next size.
 pub const THUMB_SIZES: [u32; 4] = [64, 128, 256, 512];
+
+/// View sizes (longest side, px) for the raster viewer (contract v5 §19.25.3): rendered on
+/// demand, never by `thumbs` jobs, encoded as PNG and served only for viewer kind `raster`.
+pub const VIEW_SIZES: [u32; 2] = [1024, 2048];
 
 /// Same contract as `asset_analyze::Fetch`.
 pub type Fetch<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;
