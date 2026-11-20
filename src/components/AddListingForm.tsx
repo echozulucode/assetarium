@@ -3,6 +3,8 @@
 // the same bytes (for KayKit v5: the v6.1 folder), a preflight of the listing (line count, format
 // errors with line numbers, what still needs references), then `pack add --from-manifest` as the
 // `pack` job. No folder is recorded for the pack; Update pack with the newer folder follows.
+// WP-71U: a listing has names only, so the backend lists license files by name and never suggests
+// a license (§19.24.3); the form shows them and fills in only what the backend suggests.
 import { FileSearch, FileText, FolderOpen, LoaderCircle, PackagePlus } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../api/errors";
@@ -15,6 +17,7 @@ import { useApp } from "../stores/appStore";
 import { toast } from "../stores/uiStore";
 import { Alert, Field, RULE_LABEL } from "./AddPackDialog";
 import { btnGhost, btnOutline, btnPrimary, inputCls, labelCls, Modal } from "./Modal";
+import { DetectedNote, LicenseFiles, licensePrefill } from "./PackLicenseDialog";
 
 const FORMATS: { id: ListingFormat; label: string }[] = [
   { id: "okf", label: "OKF path index (path-index.ndjson)" },
@@ -51,7 +54,7 @@ export function ListingDialog({ onFolder }: { onFolder: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const n = useRef(0);
   // The last suggestions: a field still holding one follows a newer check (until the user edits it).
-  const sug = useRef({ pack: "", title: "", version: "", rules: "default" });
+  const sug = useRef({ pack: "", title: "", version: "", rules: "default", license: "" });
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const check = useCallback(
@@ -67,10 +70,10 @@ export function ListingDialog({ onFolder }: { onFolder: () => void }) {
         if (mine !== n.current) return;
         setPf(r);
         const prev = sug.current;
-        const next = { pack: r.suggestedPack, title: r.suggestedTitle, version: r.suggestedVersion ?? "", rules: r.suggestedRules };
+        const next = { pack: r.suggestedPack, title: r.suggestedTitle, version: r.suggestedVersion ?? "", rules: r.suggestedRules, license: licensePrefill(r.license)?.id ?? "" };
         sug.current = next;
         const follow = (cur: string, old: string, neu: string) => (!cur || cur === old ? neu : cur);
-        if (!opts.keepForm) setForm((f) => ({ ...f, ignore: ignoreText, pack: follow(f.pack, prev.pack, next.pack), title: follow(f.title, prev.title, next.title), version: follow(f.version, prev.version, next.version), rules: f.rules === prev.rules || f.rules === "default" ? next.rules : f.rules }));
+        if (!opts.keepForm) setForm((f) => ({ ...f, ignore: ignoreText, pack: follow(f.pack, prev.pack, next.pack), title: follow(f.title, prev.title, next.title), version: follow(f.version, prev.version, next.version), license: f.license === prev.license ? next.license : f.license, rules: f.rules === prev.rules || f.rules === "default" ? next.rules : f.rules }));
       } catch (e) {
         if (mine === n.current) setCheckError(errorMessage(e));
       } finally {
@@ -265,6 +268,12 @@ export function ListingDialog({ onFolder }: { onFolder: () => void }) {
               <Field label="License (SPDX, optional)" problem={problems.license}>
                 <input aria-label="License" value={form.license} onChange={(e) => set("license", e.target.value)} placeholder="CC0-1.0" spellCheck={false} className={`${inputCls} font-mono`} />
               </Field>
+              {pf.license && (pf.license.candidates.length > 0 || pf.license.suggested) && (
+                <div className="col-span-2 -mt-1 space-y-1.5" data-testid="listing-license">
+                  <DetectedNote prefill={licensePrefill(pf.license)} id={form.license} />
+                  <LicenseFiles det={pf.license} source="listing" />
+                </div>
+              )}
               <Field label="Rule pack">
                 <select aria-label="Rule pack" value={form.rules} onChange={(e) => set("rules", e.target.value)} className={inputCls}>
                   {pf.rulePacks.map((r) => (

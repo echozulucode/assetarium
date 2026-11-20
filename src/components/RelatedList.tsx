@@ -1,7 +1,8 @@
 // Related assets in the detail panel (WP-64): family, kit and rig (assets that share the skeleton,
-// so their clips play on this model). Clicking one searches for it.
+// so their clips play on this model). Clicking one searches for it. WP-71U: in rig mode each row
+// says exact or compatible and, for compatible, which joints are missing on which side (§19.24.2).
 import { ChevronRight } from "lucide-react";
-import type { RelatedResponse } from "../api/types";
+import type { RelatedResponse, RigMatch } from "../api/types";
 import { useDetail } from "../stores/detailStore";
 import { useSearch } from "../stores/searchStore";
 import { KindIcon } from "./KindIcon";
@@ -10,14 +11,14 @@ import { clipText, clipTitle } from "../lib/format";
 const MODES: { id: RelatedResponse["mode"]; label: string; title: string }[] = [
   { id: "family", label: "Family", title: "Variants of the same item" },
   { id: "kit", label: "Kit", title: "Members of the same kit" },
-  { id: "rig", label: "Rig", title: "Assets with the same skeleton (their clips play on this one)" },
+  { id: "rig", label: "Rig", title: "Assets with the same skeleton, or a compatible one with extra joints (their clips play on this one)" },
 ];
 
 const EMPTY: Record<RelatedResponse["mode"], string> = {
   family: "No variants found.",
   kit: "Not in a kit.",
   subpack: "Nothing else in this sub-pack.",
-  rig: "No other asset shares this rig (or the pack is not analyzed yet).",
+  rig: "No other asset has this rig or a compatible one (or the pack is not analyzed yet).",
 };
 
 export function RelatedList() {
@@ -56,7 +57,13 @@ export function RelatedList() {
                 className="focus-ring flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-surface-2"
               >
                 <KindIcon kind={r.kind} size={12} className="shrink-0 text-fg-subtle" />
-                <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg">{clipText(r.name)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="min-w-0 truncate text-[12.5px] text-fg">{clipText(r.name)}</span>
+                    {mode === "rig" && r.rig && <RelationBadge m={r.rig} />}
+                  </span>
+                  {mode === "rig" && r.rig?.relation === "compatible" && <MissingLine m={r.rig} />}
+                </span>
                 <span className="shrink-0 text-[11px] text-fg-subtle">{r.formats.slice(0, 2).join(" ")}</span>
                 <ChevronRight size={12} className="shrink-0 text-fg-subtle" />
               </button>
@@ -68,5 +75,28 @@ export function RelatedList() {
         <div className="text-[12px] text-fg-subtle">{EMPTY[mode]}</div>
       )}
     </section>
+  );
+}
+
+function RelationBadge({ m }: { m: RigMatch }) {
+  const compatible = m.relation === "compatible";
+  return (
+    <span data-relation={m.relation} className={["shrink-0 rounded-[4px] px-1 text-[10px] font-semibold tracking-wide uppercase", compatible ? "bg-[color-mix(in_srgb,var(--warning)_16%,transparent)] text-warning" : "bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-success"].join(" ")}>
+      {compatible ? "compatible" : "exact"}
+    </span>
+  );
+}
+
+/** Untrusted joint names, clipped; at most 4 spelled out. */
+function MissingLine({ m }: { m: RigMatch }) {
+  const [label, names] = m.missingHere.length ? ["missing here", m.missingHere] : ["missing there", m.missingThere];
+  if (names.length === 0) return null;
+  const shown = names.slice(0, 4).map((n) => clipText(n, 64));
+  const more = names.length - shown.length;
+  return (
+    <span className="block text-[11px] break-words text-fg-subtle" data-testid="related-missing">
+      {label}: <span className="font-mono">{shown.join(", ")}</span>
+      {more > 0 || m.missingTruncated ? ` +${Math.max(more, 0)} more` : ""}
+    </span>
   );
 }
