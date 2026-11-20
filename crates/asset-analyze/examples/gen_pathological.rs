@@ -6,6 +6,10 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+/// WP-72A: SVG, SWF, STL, 3DS, DXF, Tiled and Unity MAT (shared with the asset-render tests).
+#[path = "pathological/wp72.rs"]
+pub mod wp72;
+
 /// What the analyzers are expected to do with a file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Expect {
@@ -355,6 +359,15 @@ pub fn all() -> Vec<Gen> {
         format!("{}{}", "[".repeat(10_000), "]".repeat(10_000)).into_bytes(),
         Expect::NotOk,
     );
+
+    // ---- WP-72A formats
+    for (name, bytes, not_ok) in wp72::all() {
+        add(
+            name,
+            bytes,
+            if not_ok { Expect::NotOk } else { Expect::Any },
+        );
+    }
     out
 }
 
