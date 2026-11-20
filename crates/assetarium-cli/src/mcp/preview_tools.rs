@@ -1,4 +1,5 @@
-//! `preview_assets` and the thumbnail resources (contract v5 §19.3.7). Owner: WP-43.
+//! `preview_assets` and the thumbnail resources (contract v5 §19.3.7, §19.25.3). Owner: WP-43,
+//! WP-72S (display formats; resources stay 64-512).
 //!
 //! `preview_assets` returns one numbered contact-sheet PNG (image content block), a text legend and
 //! `PreviewLegend` as structured content. Resources `assetarium://asset/{id}/thumb/{size}` return
@@ -92,7 +93,7 @@ pub struct PreviewParams {
 
 #[tool_router(router = preview_tool_router, vis = "pub(super)")]
 impl Server {
-    /// See assets: one contact-sheet image with numbered cells (3D models rendered from a three-quarter view, images scaled, audio as a waveform, fonts as a sample) plus a legend mapping cell numbers to asset IDs. Use it to choose between 6-24 candidates by eye.
+    /// See assets: one contact-sheet image with numbered cells (3D models including STL and 3DS rendered from a three-quarter view, images scaled, SVG, SWF and DXF rasterized, Tiled maps drawn, Unity materials on a sphere, audio as a waveform, fonts as a sample) plus a legend mapping cell numbers to asset IDs. Use it to choose between 6-24 candidates by eye.
     #[tool(
         output_schema = schema_for_type::<PreviewLegend>(),
         annotations(title = "Preview assets", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
