@@ -37,6 +37,17 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
+# WP-71: the renderer, analyzers and catalog jobs are too slow unoptimized (`just dev` rendered
+# KayKit thumbnails at opt-level 0). Line tables stay on for these workspace crates.
+[profile.dev.package.asset-render]
+opt-level = 2
+
+[profile.dev.package.asset-analyze]
+opt-level = 2
+
+[profile.dev.package.asset-catalog]
+opt-level = 2
+
 [profile.release]
 codegen-units = 1
 lto = "thin"
