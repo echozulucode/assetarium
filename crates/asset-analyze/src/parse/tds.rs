@@ -4,6 +4,11 @@
 //!
 //! The chunk walk is iterative (an explicit stack, depth <= 16). A chunk must be at least 6 bytes
 //! and fit its parent; counts are checked against the chunk length before anything is allocated.
+//!
+//! WP-74A (FE-7 H2): `0x4100` chunks are counted against [`MAX_MESHES`] before anything is
+//! allocated, a mesh is created only when its first data chunk (`0x4110`, `0x4120`, `0x4140`)
+//! arrives (an empty `0x4100` costs nothing), and a mesh stores its object's index, not a copy of
+//! its name. Face-material groups are capped per file ([`MAX_FACE_GROUPS`]).
 
 /// Deepest chunk nesting walked.
 pub const MAX_DEPTH: usize = 16;
@@ -11,6 +16,10 @@ pub const MAX_DEPTH: usize = 16;
 pub const MAX_OBJECTS: u32 = 4_096;
 /// Most vertices of the whole file.
 pub const MAX_VERTICES: u64 = 20_000_000;
+/// Most `0x4100` (TriMesh) chunks of the whole file, empty ones included.
+pub const MAX_MESHES: u32 = 65_536;
+/// Most `0x4130` face-material groups of the whole file.
+pub const MAX_FACE_GROUPS: u32 = 65_536;
 /// Longest name read (material, object, texture file).
 const MAX_NAME: usize = 256;
 
@@ -25,7 +34,8 @@ pub struct Material {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
-    pub object: String,
+    /// Index (0-based, file order) of the `0x4000` object the mesh belongs to.
+    pub object: u32,
     /// Vertex count (also when positions are not kept).
     pub vertex_count: usize,
     /// Positions as written (Z up); empty unless kept.
@@ -33,8 +43,8 @@ pub struct Mesh {
     /// Texture coordinates as written (v up); empty unless kept and present.
     pub uv: Vec<[f32; 2]>,
     pub faces: Vec<[u16; 3]>,
-    /// Material name and the faces (indices into `faces`) that use it.
-    pub face_materials: Vec<(String, Vec<u32>)>,
+    /// Material name and the faces (indices into `faces`) that use it (`u16` as in the file).
+    pub face_materials: Vec<(String, Vec<u16>)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -42,6 +52,8 @@ pub struct Tds {
     /// `0x0002` version in the main chunk.
     pub version: Option<u32>,
     pub objects: u32,
+    /// `0x4100` chunks walked (meshes without data included; at most [`MAX_MESHES`]).
+    pub mesh_chunks: u32,
     pub meshes: Vec<Mesh>,
     pub materials: Vec<Material>,
     pub vertices: u64,
@@ -59,7 +71,8 @@ enum Ctx {
     Main,
     Editor,
     Object,
-    TriMesh(usize),
+    /// The mesh index once a data chunk created it.
+    TriMesh(Option<usize>),
     FaceList(usize),
     Material(usize),
     Colour(usize),
@@ -130,7 +143,7 @@ pub fn parse(bytes: &[u8], keep: bool) -> Result<Tds, String> {
         ctx: Ctx::Main,
     }];
     let mut pos = 6usize;
-    let mut object = String::new();
+    let mut face_groups = 0u32;
     'walk: while let Some(top) = stack.last() {
         if pos + 6 > top.end {
             pos = top.end;
@@ -148,6 +161,21 @@ pub fn parse(bytes: &[u8], keep: bool) -> Result<Tds, String> {
         }
         let end = pos + len;
         let data = &bytes[pos + 6..end];
+        // A TriMesh gets its `Mesh` with its first data chunk.
+        let ctx = match (ctx, id) {
+            (Ctx::TriMesh(None), 0x4110 | 0x4120 | 0x4140) => {
+                t.meshes.push(Mesh {
+                    object: t.objects.saturating_sub(1),
+                    ..Mesh::default()
+                });
+                let c = Ctx::TriMesh(Some(t.meshes.len() - 1));
+                if let Some(top) = stack.last_mut() {
+                    top.ctx = c;
+                }
+                c
+            }
+            _ => ctx,
+        };
         // `Some((ctx, offset of the first sub-chunk within data))`: a container to enter.
         let enter: Option<(Ctx, usize)> = match (ctx, id) {
             (Ctx::Main, 0x0002) => {
@@ -162,18 +190,20 @@ pub fn parse(bytes: &[u8], keep: bool) -> Result<Tds, String> {
                     t.stopped = Some("limit:objects".into());
                     break 'walk;
                 }
-                let (name, used) = cstr(data);
-                object = name;
+                // The name is not kept; only where the sub-chunks start.
+                let (_, used) = cstr(data);
                 Some((Ctx::Object, used))
             }
             (Ctx::Object, 0x4100) => {
-                t.meshes.push(Mesh {
-                    object: object.clone(),
-                    ..Mesh::default()
-                });
-                Some((Ctx::TriMesh(t.meshes.len() - 1), 0))
+                t.mesh_chunks += 1;
+                if t.mesh_chunks > MAX_MESHES {
+                    t.mesh_chunks = MAX_MESHES;
+                    t.stopped = Some("limit:meshes".into());
+                    break 'walk;
+                }
+                Some((Ctx::TriMesh(None), 0))
             }
-            (Ctx::TriMesh(mi), 0x4110) => {
+            (Ctx::TriMesh(Some(mi)), 0x4110) => {
                 let n = u16_at(data, 0).unwrap_or(0) as usize;
                 if 2 + 12 * n > data.len() {
                     t.stopped = Some("malformed:vertices".into());
@@ -208,7 +238,7 @@ pub fn parse(bytes: &[u8], keep: bool) -> Result<Tds, String> {
                 }
                 None
             }
-            (Ctx::TriMesh(mi), 0x4120) => {
+            (Ctx::TriMesh(Some(mi)), 0x4120) => {
                 let n = u16_at(data, 0).unwrap_or(0) as usize;
                 if 2 + 8 * n > data.len() {
                     t.stopped = Some("malformed:faces".into());
@@ -229,18 +259,24 @@ pub fn parse(bytes: &[u8], keep: bool) -> Result<Tds, String> {
             (Ctx::FaceList(mi), 0x4130) => {
                 let (name, used) = cstr(data);
                 let rest = &data[used..];
-                let n = u16_at(rest, 0).unwrap_or(0) as usize;
-                let n = n.min(rest.len().saturating_sub(2) / 2);
-                let list: Vec<u32> = (0..n)
-                    .map(|i| u16_at(rest, 2 + 2 * i).unwrap_or(0) as u32)
-                    .collect();
                 let m = &mut t.meshes[mi];
                 if m.face_materials.len() < 4_096 {
+                    face_groups += 1;
+                    if face_groups > MAX_FACE_GROUPS {
+                        t.stopped = Some("limit:face_groups".into());
+                        break 'walk;
+                    }
+                    // No more entries than the mesh has faces (the rest could only repeat).
+                    let n = u16_at(rest, 0).unwrap_or(0) as usize;
+                    let n = n.min(rest.len().saturating_sub(2) / 2).min(m.faces.len());
+                    let list: Vec<u16> = (0..n)
+                        .map(|i| u16_at(rest, 2 + 2 * i).unwrap_or(0))
+                        .collect();
                     m.face_materials.push((name, list));
                 }
                 None
             }
-            (Ctx::TriMesh(mi), 0x4140) => {
+            (Ctx::TriMesh(Some(mi)), 0x4140) => {
                 let n = u16_at(data, 0).unwrap_or(0) as usize;
                 if keep && 2 + 8 * n <= data.len() {
                     t.meshes[mi].uv = (0..n)
@@ -317,11 +353,12 @@ pub fn parse(bytes: &[u8], keep: bool) -> Result<Tds, String> {
     // Drop faces that point past their mesh's vertices; remap the material face lists.
     for m in &mut t.meshes {
         let nv = m.vertex_count;
-        let mut remap: Vec<Option<u32>> = Vec::with_capacity(m.faces.len());
+        let mut remap: Vec<Option<u16>> = Vec::with_capacity(m.faces.len());
         let mut kept = Vec::with_capacity(m.faces.len());
         for f in &m.faces {
             if f.iter().all(|i| (*i as usize) < nv) {
-                remap.push(Some(kept.len() as u32));
+                // at most 65,535 faces per mesh (a u16 count), so the new index fits
+                remap.push(Some(kept.len() as u16));
                 kept.push(*f);
             } else {
                 remap.push(None);

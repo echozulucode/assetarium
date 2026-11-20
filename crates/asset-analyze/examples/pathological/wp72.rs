@@ -1,6 +1,7 @@
 //! WP-72A hostile files (contract v5 §19.25.2, §19.25.4): SVG, SWF, STL, 3DS, DXF, Tiled and
-//! Unity MAT. Generated, never copied. Used by `gen_pathological` (and so by `just datasets`) and
-//! by the `asset-render` hostile tests (`#[path]`), so it uses only std, flate2 and swf.
+//! Unity MAT, plus the WP-74A recipes from the FE-7 review ([`fe7_all`]). Generated, never
+//! copied. Used by `gen_pathological` (and so by `just datasets`) and by the `asset-render`
+//! hostile tests (`#[path]`), so it uses only std, flate2 and swf.
 
 use std::io::Write;
 
@@ -622,7 +623,250 @@ fn mat_all(out: &mut Vec<Hostile>) {
     ));
 }
 
-/// Every WP-72A hostile file.
+/// A `w` x `h` RGBA PNG of one colour (rows deflated as they are made).
+fn png_solid(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
+    fn chunk(out: &mut Vec<u8>, ty: &[u8; 4], data: &[u8]) {
+        out.extend((data.len() as u32).to_be_bytes());
+        let mut crc = flate2::Crc::new();
+        crc.update(ty);
+        crc.update(data);
+        out.extend(ty);
+        out.extend(data);
+        out.extend(crc.sum().to_be_bytes());
+    }
+    let mut row = vec![0u8];
+    for _ in 0..w {
+        row.extend(rgba);
+    }
+    let mut e = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    for _ in 0..h {
+        e.write_all(&row).unwrap();
+    }
+    let idat = e.finish().unwrap();
+    let mut ihdr = w.to_be_bytes().to_vec();
+    ihdr.extend(h.to_be_bytes());
+    ihdr.extend([8, 6, 0, 0, 0]);
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"IDAT", &idat);
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+/// DXF blocks `B1..=B5`, each with 10 INSERTs of the level below, and one INSERT of `B5` in
+/// ENTITIES: `B0` (given, with its BLOCK/ENDBLK) is visited 100,000 times.
+fn dxf_fanout(b0: &str) -> Vec<u8> {
+    let mut f = String::from("0\nSECTION\n2\nBLOCKS\n");
+    f.push_str(b0);
+    for l in 1..=5 {
+        f.push_str(&format!("0\nBLOCK\n2\nB{l}\n"));
+        for k in 0..10 {
+            f.push_str(&format!("0\nINSERT\n2\nB{}\n10\n{k}\n20\n0\n", l - 1));
+        }
+        f.push_str("0\nENDBLK\n");
+    }
+    f.push_str("0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nINSERT\n2\nB5\n0\nENDSEC\n0\nEOF\n");
+    f.into_bytes()
+}
+
+/// The WP-74A recipes (FE-7 review, `docs/evidence/phase6/fe-7-review.md`): H1a/H1b (DXF
+/// INSERT fan-out of a costly entity), H2 (3DS empty TriMesh chunks), H3 (SVG `data:` image
+/// reused through `<use>`), M1 (SWF overdraw), L1 (TMX `<data>` outside a map layer), L2 (TMX
+/// open-element stack), L3 (binary STL over the renderer's triangle cap), and two found while
+/// fixing them (DXF arc/ellipse angles that never unwrap; SVG names cut inside a character).
+pub fn fe7_all(out: &mut Vec<Hostile>) {
+    // H1a: B0 = one LWPOLYLINE of 100,000 vertices, visited 10^5 times (10^10 points).
+    let mut b0 = String::from("0\nBLOCK\n2\nB0\n0\nLWPOLYLINE\n90\n100000\n70\n0\n");
+    for i in 0..100_000 {
+        b0.push_str(&format!("10\n{i}\n20\n{}\n", i % 7));
+    }
+    b0.push_str("0\nENDBLK\n");
+    out.push(("fe7_h1a_insert_polyline.dxf", dxf_fanout(&b0), true));
+    // H1b: B0 = one LINE whose body carries 1,000,000 comment pairs (6 MB).
+    let mut b0 = String::from("0\nBLOCK\n2\nB0\n0\nLINE\n");
+    b0.push_str(&"999\nx\n".repeat(1_000_000));
+    b0.push_str("10\n0\n20\n0\n11\n1\n21\n1\n0\nENDBLK\n");
+    out.push(("fe7_h1b_insert_comments.dxf", dxf_fanout(&b0), false));
+    // Found in WP-74A: start angles that `while a1 <= a0 { a1 += TAU }` never passes.
+    out.push((
+        "fe7_arc_angle_1e300.dxf",
+        b"0\nSECTION\n2\nENTITIES\n0\nARC\n10\n0\n20\n0\n40\n1\n50\n1e300\n51\n0\n0\nELLIPSE\n10\n0\n20\n0\n11\n1\n21\n0\n40\n0.5\n41\n1e300\n42\n0\n0\nLINE\n10\n0\n20\n0\n11\n1\n21\n1\n0\nENDSEC\n0\nEOF\n"
+            .to_vec(),
+        false,
+    ));
+    // H2: one object with a 255-byte name, then 1,000,000 empty 0x4100 chunks (6 MB).
+    let mut obj = vec![b'O'; 255];
+    obj.push(0);
+    for _ in 0..1_000_000 {
+        obj.extend([0x00, 0x41, 0x06, 0x00, 0x00, 0x00]);
+    }
+    out.push((
+        "fe7_h2_empty_trimesh.3ds",
+        chunk(0x4D4D, &chunk(0x3D3D, &chunk(0x4000, &obj))),
+        true,
+    ));
+    // H3: a 4000x4000 PNG in <defs>, drawn by 19,000 <use>.
+    let png = b64(&png_solid(4000, 4000, [200, 30, 30, 255]));
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100"><defs><image id="i" width="100" height="100" xlink:href="data:image/png;base64,{png}"/></defs>"#
+    );
+    svg.push_str(&r##"<use xlink:href="#i"/>"##.repeat(19_000));
+    svg.push_str("</svg>");
+    out.push(("fe7_h3_image_use_19000.svg", svg.into_bytes(), false));
+    // H3, nested: 16 levels of 2 <use> each reach one 256x256 image 65,536 times (the <use>
+    // count alone, 32, says nothing about that).
+    let png = b64(&png_solid(256, 256, [30, 30, 200, 255]));
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100"><defs><image id="a0" width="10" height="10" xlink:href="data:image/png;base64,{png}"/>"#
+    );
+    for l in 1..=16 {
+        svg.push_str(&format!(
+            r##"<g id="a{l}"><use xlink:href="#a{p}"/><use xlink:href="#a{p}" x="1"/></g>"##,
+            p = l - 1
+        ));
+    }
+    svg.push_str(r##"</defs><use xlink:href="#a16"/></svg>"##);
+    out.push(("fe7_h3_image_use_chain.svg", svg.into_bytes(), false));
+    // Found in WP-74A: a name whose 2nd byte starts a multi-byte character, and an href whose
+    // first 5 bytes end inside one (the pre-scan sliced `str`s at byte offsets).
+    out.push((
+        "fe7_svg_split_chars.svg",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" o\u{e9}x=\"1\" width=\"10\" height=\"10\"><image href=\"data\u{e9}x\" width=\"5\" height=\"5\"/><rect width=\"5\" height=\"5\"/></svg>"
+            .as_bytes()
+            .to_vec(),
+        false,
+    ));
+    // M1: 400x400 stage; one half-transparent full-stage rectangle placed at 140 depths of
+    // sprite 2, sprite 2 at 140 depths of sprite 3, sprite 3 on the stage: 19,600 draws.
+    out.push(("fe7_m1_overdraw.swf", swf_overdraw(), false));
+    // L1: a <layer> outside <map>/<group> with <data>.
+    out.push((
+        "fe7_l1_data_outside_layer.tmx",
+        format!(
+            r#"{}<x><layer width="2" height="1"><data encoding="csv">1,1</data></layer></x></map>"#,
+            tmx_head(2, 1)
+        )
+        .into_bytes(),
+        false,
+    ));
+    // L2: 4.9M nested <a> (14.7 MB).
+    let mut deep = String::from(r#"<map width="1" height="1" tilewidth="8" tileheight="8">"#);
+    deep.push_str(&"<a>".repeat(4_900_000));
+    out.push(("fe7_l2_open_4900000.tmx", deep.into_bytes(), true));
+    // L3: a binary STL over the renderer's 1,000,000-triangle cap (55 MB): small triangles on a
+    // grid. (The review's 5,000,000-triangle file is measured out of process, see WP-74A.)
+    out.push(("fe7_l3_binary_1100000.stl", stl_grid(1_100_000), false));
+}
+
+/// A binary STL of `n` small triangles on a 1,000-wide grid.
+pub fn stl_grid(n: u32) -> Vec<u8> {
+    let mut b = vec![0u8; 80];
+    b.extend(n.to_le_bytes());
+    b.reserve(50 * n as usize);
+    for i in 0..n {
+        let (x, y) = ((i % 1000) as f32, (i / 1000) as f32);
+        b.extend([0u8; 12]);
+        for v in [[x, y, 0.0], [x + 0.9, y, 0.0], [x, y + 0.9, (i % 3) as f32]] {
+            for c in v {
+                b.extend(c.to_le_bytes());
+            }
+        }
+        b.extend([0u8; 2]);
+    }
+    b
+}
+
+fn swf_overdraw() -> Vec<u8> {
+    use swf::*;
+    let tw = Twips::from_pixels;
+    let rect = Rectangle {
+        x_min: tw(0.0),
+        x_max: tw(400.0),
+        y_min: tw(0.0),
+        y_max: tw(400.0),
+    };
+    let place = |id: u16, depth: u16| {
+        Tag::PlaceObject(Box::new(PlaceObject {
+            version: 2,
+            action: PlaceObjectAction::Place(id),
+            depth,
+            matrix: Some(Matrix::IDENTITY),
+            color_transform: None,
+            ratio: None,
+            name: None,
+            clip_depth: None,
+            class_name: None,
+            filters: None,
+            background_color: None,
+            blend_mode: None,
+            clip_actions: None,
+            has_image: false,
+            is_bitmap_cached: None,
+            is_visible: None,
+            amf_data: None,
+        }))
+    };
+    let edge = |dx: f64, dy: f64| ShapeRecord::StraightEdge {
+        delta: PointDelta::new(tw(dx), tw(dy)),
+    };
+    let shape = Tag::DefineShape(Box::new(Shape {
+        version: 3,
+        id: 1,
+        shape_bounds: rect,
+        edge_bounds: rect,
+        flags: ShapeFlag::empty(),
+        styles: ShapeStyles {
+            fill_styles: vec![FillStyle::Color(Color {
+                r: 255,
+                g: 0,
+                b: 0,
+                a: 128,
+            })],
+            line_styles: vec![],
+        },
+        shape: vec![
+            ShapeRecord::StyleChange(Box::new(StyleChangeData {
+                move_to: Some(Point::new(Twips::ZERO, Twips::ZERO)),
+                fill_style_0: None,
+                fill_style_1: Some(1),
+                line_style: None,
+                new_styles: None,
+            })),
+            edge(400.0, 0.0),
+            edge(0.0, 400.0),
+            edge(-400.0, 0.0),
+            edge(0.0, -400.0),
+        ],
+    }));
+    let sprite = |id: u16, child: u16| {
+        let mut tags: Vec<Tag<'static>> = (1..=140).map(|d| place(child, d)).collect();
+        tags.push(Tag::ShowFrame);
+        Tag::DefineSprite(Sprite {
+            id,
+            num_frames: 1,
+            tags,
+        })
+    };
+    let tags = vec![
+        shape,
+        sprite(2, 1),
+        sprite(3, 2),
+        place(3, 1),
+        Tag::ShowFrame,
+    ];
+    let header = Header {
+        compression: Compression::Zlib,
+        version: 10,
+        stage_size: rect,
+        frame_rate: Fixed8::from_f32(24.0),
+        num_frames: 1,
+    };
+    let mut v = Vec::new();
+    write_swf(&header, &tags, &mut v).unwrap();
+    v
+}
+
+/// Every WP-72A hostile file, and the WP-74A ones.
 pub fn all() -> Vec<Hostile> {
     let mut out = Vec::new();
     svg_all(&mut out);
@@ -632,5 +876,6 @@ pub fn all() -> Vec<Hostile> {
     dxf_all(&mut out);
     tiled_all(&mut out);
     mat_all(&mut out);
+    fe7_all(&mut out);
     out
 }

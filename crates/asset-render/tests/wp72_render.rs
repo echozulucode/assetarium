@@ -16,6 +16,13 @@ mod fx;
 #[path = "../../asset-analyze/examples/pathological/wp72.rs"]
 mod hostile;
 
+/// The tests of this file run one at a time (WP-74A): `hostile_set_through_renderers` checks
+/// the process's peak RSS, which renders running beside it would inflate.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn px(r: &Raster, x: u32, y: u32) -> [u8; 4] {
     let o = ((y * r.width + x) * 4) as usize;
     [r.rgba[o], r.rgba[o + 1], r.rgba[o + 2], r.rgba[o + 3]]
@@ -72,6 +79,7 @@ fn opts(size: u32) -> ModelOptions {
 
 #[test]
 fn svg_red_square_at_the_centre() {
+    let _serial = serial();
     let r = vector::render_svg(&fx::svg_red_square(), 64, &SvgFonts::none()).unwrap();
     assert_eq!((r.width, r.height), (64, 64));
     assert!(is(px(&r, 32, 32), [255, 0, 0], 0), "{:?}", px(&r, 32, 32));
@@ -85,6 +93,7 @@ fn svg_red_square_at_the_centre() {
 
 #[test]
 fn svg_refused_before_usvg() {
+    let _serial = serial();
     for (b, want) in [
         (fx::svg_deep(10_000), "limit:depth"),
         (fx::svg_entity(), "refused:dtd"),
@@ -104,6 +113,7 @@ fn svg_refused_before_usvg() {
 
 #[test]
 fn svg_images_data_only() {
+    let _serial = serial();
     // data: PNG drawn; external hrefs never resolved (nothing reads files: only a red rect shows)
     let png = fx::png(2, 2, |_, _| fx::GREEN);
     use base64::Engine;
@@ -118,6 +128,7 @@ fn svg_images_data_only() {
 
 #[test]
 fn svg_fonts_load_once() {
+    let _serial = serial();
     let a = SvgFonts::system();
     let b = SvgFonts::system();
     assert_eq!(a.faces(), b.faces());
@@ -128,6 +139,7 @@ fn svg_fonts_load_once() {
 
 #[test]
 fn swf_solid_rectangle() {
+    let _serial = serial();
     for left in [false, true] {
         let r = swf::render_swf(&fx::swfgen::solid_rect(left), 100).unwrap();
         assert_eq!((r.width, r.height), (100, 100));
@@ -141,6 +153,7 @@ fn swf_solid_rectangle() {
 
 #[test]
 fn swf_shared_edges_and_holes() {
+    let _serial = serial();
     let r = swf::render_swf(&fx::swfgen::shared_edge(), 100).unwrap();
     assert!(is(px(&r, 30, 50), [255, 0, 0], 0), "{:?}", px(&r, 30, 50));
     assert!(is(px(&r, 70, 50), [0, 0, 255], 0), "{:?}", px(&r, 70, 50));
@@ -158,6 +171,7 @@ fn swf_shared_edges_and_holes() {
 
 #[test]
 fn swf_gradient() {
+    let _serial = serial();
     let r = swf::render_swf(&fx::swfgen::gradient(), 100).unwrap();
     let (l, m, rt) = (px(&r, 3, 50), px(&r, 50, 50), px(&r, 96, 50));
     assert!(l[0] > 230 && l[2] < 25, "{l:?}");
@@ -167,6 +181,7 @@ fn swf_gradient() {
 
 #[test]
 fn swf_lossless_bitmap() {
+    let _serial = serial();
     let r = swf::render_swf(&fx::swfgen::lossless_bitmap(), 100).unwrap();
     assert!(is(px(&r, 50, 50), [0, 255, 0], 0), "{:?}", px(&r, 50, 50));
     assert!(is(px(&r, 12, 12), [0, 255, 0], 0));
@@ -175,6 +190,7 @@ fn swf_lossless_bitmap() {
 
 #[test]
 fn swf_nested_sprite() {
+    let _serial = serial();
     let r = swf::render_swf(&fx::swfgen::nested_sprite(), 100).unwrap();
     assert!(is(px(&r, 65, 65), [0, 0, 255], 0), "{:?}", px(&r, 65, 65));
     assert_eq!(px(&r, 55, 55)[3], 0);
@@ -195,6 +211,7 @@ fn swf_nested_sprite() {
 
 #[test]
 fn swf_lzma_refused() {
+    let _serial = serial();
     let mut zws = b"ZWS\x0d".to_vec();
     zws.extend(1000u32.to_le_bytes());
     zws.extend([0u8; 32]);
@@ -208,6 +225,7 @@ fn swf_lzma_refused() {
 
 #[test]
 fn stl_cube_coverage() {
+    let _serial = serial();
     let tris = fx::cube_tris();
     for b in [fx::stl_binary(&tris, "c", 0), fx::stl_ascii(&tris, "c")] {
         let r = mesh::render_stl(&b, &opts(256)).unwrap();
@@ -221,6 +239,7 @@ fn stl_cube_coverage() {
 
 #[test]
 fn tds_cube_textured_and_plain() {
+    let _serial = serial();
     let f = files();
     let t = mesh::render_3ds(
         &fx::tds_cube(Some("TEX.PNG"), [200, 30, 30], true),
@@ -286,6 +305,7 @@ fn tds_cube_textured_and_plain() {
 
 #[test]
 fn dxf_line_circle_arc_insert() {
+    let _serial = serial();
     let r = drawing::render_dxf(&fx::dxf_drawing(), 202).unwrap();
     // extents 100 x 90 at scale 2 plus a 1 px margin
     assert_eq!((r.width, r.height), (202, 182));
@@ -327,6 +347,7 @@ fn quadrants(r: &Raster, tx: u32) -> [[u8; 4]; 4] {
 
 #[test]
 fn tmx_encodings_flips_and_external_tsx() {
+    let _serial = serial();
     const H: u32 = 0x8000_0000;
     const V: u32 = 0x4000_0000;
     const D: u32 = 0x2000_0000;
@@ -373,6 +394,7 @@ fn tmx_encodings_flips_and_external_tsx() {
 
 #[test]
 fn tmx_layer_opacity_and_visibility() {
+    let _serial = serial();
     let f = files();
     let two = |extra: &str| {
         format!(
@@ -390,6 +412,7 @@ fn tmx_layer_opacity_and_visibility() {
 
 #[test]
 fn tsx_renders_its_image() {
+    let _serial = serial();
     let f = files();
     let r = tilemap::render_tsx(&fx::tsx("tiles.png"), &f, 64).unwrap();
     assert_eq!((r.width, r.height), (64, 32));
@@ -402,6 +425,7 @@ fn tsx_renders_its_image() {
 
 #[test]
 fn mat_swatch_colour_and_texture() {
+    let _serial = serial();
     let f = files();
     let r = material::render_unity_mat(
         &fx::mat_new("{r: 1, g: 0.349, b: 0.227, a: 1}", None),
@@ -493,6 +517,7 @@ fn jobs() -> Vec<(&'static str, Job)> {
 
 #[test]
 fn renders_are_deterministic_across_runs_and_threads() {
+    let _serial = serial();
     let jobs = jobs();
     let once: Vec<Raster> = jobs.iter().map(|(_, j)| j()).collect();
     let twice: Vec<Raster> = jobs.iter().map(|(_, j)| j()).collect();
@@ -515,6 +540,7 @@ fn renders_are_deterministic_across_runs_and_threads() {
 
 #[test]
 fn view_sizes_keep_the_longest_side() {
+    let _serial = serial();
     let f = files();
     for size in asset_render::VIEW_SIZES {
         let r = vector::render_svg(&fx::svg_red_square(), size, &SvgFonts::none()).unwrap();
@@ -558,9 +584,12 @@ fn render_any(ext: &str, b: &[u8], size: u32) -> Result<Raster, RenderError> {
 /// panic escapes, < 2 s each, peak RSS < 512 MB (an error becomes the catalog's ERR placeholder).
 #[test]
 fn hostile_set_through_renderers() {
+    let _serial = serial();
     let mut slow = Vec::new();
+    // Consumed as it goes, each file shared by its two renders (WP-74A: the 55 MB STL).
     for (name, bytes, _) in hostile::all() {
         let ext = name.rsplit('.').next().unwrap().to_owned();
+        let bytes = std::sync::Arc::new(bytes);
         for size in [256u32, 2048] {
             let b = bytes.clone();
             let e = ext.clone();

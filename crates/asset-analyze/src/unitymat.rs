@@ -137,7 +137,10 @@ pub fn analyze_unity_mat(bytes: &[u8], fetch: Fetch<'_>, _limits: &Limits) -> An
 
 /// Texture URIs the renderer will request (§19.25.2): `unity-guid:<32 hex>`.
 pub fn deps(bytes: &[u8], _limits: &Limits) -> Vec<String> {
-    parse::parse(bytes)
-        .map(|m| parse::texture_uris(&m))
-        .unwrap_or_default()
+    // WP-74A: never panics outward (a panic inside gives no dependencies).
+    crate::limits::no_panic(|| {
+        parse::parse(bytes)
+            .map(|m| parse::texture_uris(&m))
+            .unwrap_or_default()
+    })
 }

@@ -8,6 +8,10 @@
 //! wireframe), CIRCLE, ARC, ELLIPSE, SPLINE (de Boor when the knots are consistent, else the
 //! control polygon), SOLID/TRACE outlines, 3DFACE wireframe and INSERT/MINSERT (depth <= 8,
 //! <= 10,000 copies, <= 1M entities after expansion). Text is counted and skipped.
+//!
+//! WP-74A (FE-7 H1): every entity is parsed once into a typed record before the walk, so an
+//! INSERT visit costs the points it draws, never a re-scan of the entity's pairs. Pairs scanned,
+//! entity visits and points generated share one budget ([`MAX_WORK`]) in both modes.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -323,15 +327,116 @@ pub struct Geometry {
     pub expanded: u64,
     pub text_skipped: u64,
     pub points: u64,
+    /// Work units spent ([`MAX_WORK`]).
+    pub work: u64,
     /// `limit:...` when expansion stopped early (what was drawn is kept).
     pub stopped: Option<String>,
 }
 
-struct Ctx<'a, 'd> {
-    d: &'d Dxf<'a>,
-    blocks: HashMap<&'a str, usize>,
-    layers: HashMap<&'d str, &'d LayerDef>,
+/// Work units of one expansion (contract v5 §19.25.4, WP-74A): every group-code pair is scanned
+/// once (when the entities are compiled), then each entity visit costs one unit and every point
+/// generated or transformed costs one more. Over the budget the walk stops with `limit:work`
+/// and keeps what it has (analyzer `partial`, renderer draws what was gathered). The same
+/// budget applies with and without `keep`.
+pub const MAX_WORK: u64 = 32_000_000;
+
+/// How an entity is coloured (resolved once from its layer and group 62).
+#[derive(Clone, Copy, Debug)]
+enum Ink {
+    /// Hidden layer or negative ACI: not drawn.
+    Hidden,
+    Fixed(u8),
+    /// ACI 0: the colour of the INSERT that draws the block.
+    ByBlock,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PVert {
+    p: [f64; 2],
+    bulge: f64,
+    flags: i64,
+    faces: [i64; 4],
+}
+
+#[derive(Clone, Debug)]
+struct Ins {
+    /// Index into the compiled blocks (the first block of that name).
+    block: Option<usize>,
+    cols: u64,
+    rows: u64,
+    cs: f64,
+    rs: f64,
+    pos: [f64; 2],
+    sx: f64,
+    sy: f64,
+    rot: f64,
+}
+
+#[derive(Clone, Debug)]
+struct SplineIn {
+    deg: i64,
+    knots: Vec<f64>,
+    weights: Vec<f64>,
+    ctrl: Vec<[f64; 2]>,
+    fit: Vec<[f64; 2]>,
+}
+
+/// An ARC: centre, radius, start and end angle (radians, end after start).
+#[derive(Clone, Copy, Debug)]
+struct ArcIn {
+    c: [f64; 2],
+    r: f64,
+    a0: f64,
+    a1: f64,
+}
+
+/// An ELLIPSE: centre, major axis end, minor/major ratio, start and end parameter.
+#[derive(Clone, Copy, Debug)]
+struct EllipseIn {
+    c: [f64; 2],
+    m: [f64; 2],
+    k: f64,
+    t0: f64,
+    t1: f64,
+}
+
+/// One entity, parsed once: a visit costs its points, never a re-scan of its pairs.
+#[derive(Clone, Debug)]
+enum Shape {
+    /// Counted as visited, nothing drawn (VERTEX alone, SEQEND, unknown kinds, ...).
+    Nothing,
+    Text,
+    Line([f64; 2], [f64; 2]),
+    LwPoly(Vec<([f64; 2], f64)>, bool),
+    /// POLYLINE flags and its VERTEX run.
+    Polyline(i64, Vec<PVert>),
+    Circle([f64; 2], f64),
+    Arc(Box<ArcIn>),
+    Ellipse(Box<EllipseIn>),
+    Spline(Box<Result<SplineIn, &'static str>>, bool),
+    /// Corners and whether they are in the object coordinate system (SOLID, TRACE).
+    Face(Vec<[f64; 2]>, bool),
+    Insert(Box<Ins>),
+}
+
+#[derive(Clone, Debug)]
+struct Step {
+    ink: Ink,
+    /// Extrusion (0, 0, -1): the object coordinate system mirrors X.
+    neg_z: bool,
+    shape: Shape,
+}
+
+struct Prog {
+    /// Base point and compiled entities of each block, in file order.
+    blocks: Vec<([f64; 2], Vec<Step>)>,
+    top: Vec<Step>,
+}
+
+struct Ctx<'p> {
+    prog: &'p Prog,
     keep: bool,
+    work: u64,
     g: Geometry,
 }
 
@@ -339,9 +444,208 @@ fn ok_pt(p: [f64; 2]) -> bool {
     p[0].is_finite() && p[1].is_finite() && p[0].abs() < 1e15 && p[1].abs() < 1e15
 }
 
-impl Ctx<'_, '_> {
+/// `a1` moved past `a0` by whole turns, as `while a1 <= a0 { a1 += TAU }` does, without looping
+/// for ever when `a0` is huge (the addition is absorbed). `None` when it cannot get past.
+fn past(a0: f64, mut a1: f64) -> Option<f64> {
+    let mut n = 0;
+    while a1 <= a0 {
+        if n == 1024 {
+            let k = ((a0 - a1) / std::f64::consts::TAU).floor() + 1.0;
+            a1 += k * std::f64::consts::TAU;
+            return (a1 > a0).then_some(a1);
+        }
+        a1 += std::f64::consts::TAU;
+        n += 1;
+    }
+    Some(a1)
+}
+
+fn ink_of(e: &Ent<'_>, layers: &HashMap<&str, &LayerDef>) -> Ink {
+    let layer = e.get(8).and_then(|n| layers.get(n).copied());
+    if layer.is_some_and(|l| l.hidden) {
+        return Ink::Hidden;
+    }
+    let aci = match e.i(62).unwrap_or(256) {
+        256 => layer.map(|l| l.color.abs()).unwrap_or(7),
+        0 => return Ink::ByBlock,
+        c if c < 0 => return Ink::Hidden,
+        c => c,
+    };
+    Ink::Fixed(if (1..=9).contains(&aci) { aci as u8 } else { 0 })
+}
+
+fn compile(
+    ents: &[Ent<'_>],
+    names: &HashMap<&str, usize>,
+    layers: &HashMap<&str, &LayerDef>,
+    scanned: &mut u64,
+) -> Vec<Step> {
+    let mut out = Vec::with_capacity(ents.len());
+    let mut i = 0;
+    while i < ents.len() {
+        let e = &ents[i];
+        i += 1;
+        *scanned += e.body.len() as u64 + 1;
+        if matches!(e.kind, "TEXT" | "MTEXT" | "ATTRIB" | "ATTDEF") {
+            out.push(Step {
+                ink: Ink::Hidden,
+                neg_z: false,
+                shape: Shape::Text,
+            });
+            continue;
+        }
+        let ink = ink_of(e, layers);
+        if let Ink::Hidden = ink {
+            // hidden layer: a POLYLINE still owns its VERTEX run
+            if e.kind == "POLYLINE" {
+                while i < ents.len() && ents[i].kind != "SEQEND" && ents[i].kind == "VERTEX" {
+                    *scanned += ents[i].body.len() as u64 + 1;
+                    i += 1;
+                }
+            }
+            out.push(Step {
+                ink,
+                neg_z: false,
+                shape: Shape::Nothing,
+            });
+            continue;
+        }
+        let neg_z = e.f(230).is_some_and(|z| z < 0.0);
+        let shape = match e.kind {
+            "LINE" => Shape::Line(
+                [e.f_or(10, 0.0), e.f_or(20, 0.0)],
+                [e.f_or(11, 0.0), e.f_or(21, 0.0)],
+            ),
+            "LWPOLYLINE" => {
+                let mut verts: Vec<([f64; 2], f64)> = Vec::new();
+                for p in e.body {
+                    let v = p.1.parse::<f64>().ok().filter(|f| f.is_finite());
+                    match (p.0, v) {
+                        (10, Some(x)) => verts.push(([x, 0.0], 0.0)),
+                        (20, Some(y)) => {
+                            if let Some(l) = verts.last_mut() {
+                                l.0[1] = y;
+                            }
+                        }
+                        (42, Some(b)) => {
+                            if let Some(l) = verts.last_mut() {
+                                l.1 = b;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Shape::LwPoly(verts, e.i(70).unwrap_or(0) & 1 != 0)
+            }
+            "POLYLINE" => {
+                let flags = e.i(70).unwrap_or(0);
+                let mut verts: Vec<PVert> = Vec::new();
+                while i < ents.len() && ents[i].kind == "VERTEX" {
+                    let v = &ents[i];
+                    *scanned += v.body.len() as u64 + 1;
+                    verts.push(PVert {
+                        p: [v.f_or(10, 0.0), v.f_or(20, 0.0)],
+                        bulge: v.f_or(42, 0.0),
+                        flags: v.i(70).unwrap_or(0),
+                        faces: [
+                            v.i(71).unwrap_or(0),
+                            v.i(72).unwrap_or(0),
+                            v.i(73).unwrap_or(0),
+                            v.i(74).unwrap_or(0),
+                        ],
+                    });
+                    i += 1;
+                }
+                if i < ents.len() && ents[i].kind == "SEQEND" {
+                    *scanned += ents[i].body.len() as u64 + 1;
+                    i += 1;
+                }
+                Shape::Polyline(flags, verts)
+            }
+            "CIRCLE" => {
+                let c = [e.f_or(10, 0.0), e.f_or(20, 0.0)];
+                let r = e.f_or(40, 0.0).abs();
+                if r > 0.0 {
+                    Shape::Circle(c, r)
+                } else {
+                    Shape::Nothing
+                }
+            }
+            "ARC" => {
+                let c = [e.f_or(10, 0.0), e.f_or(20, 0.0)];
+                let r = e.f_or(40, 0.0).abs();
+                let a0 = e.f_or(50, 0.0).to_radians();
+                match past(a0, e.f_or(51, 360.0).to_radians()) {
+                    Some(a1) if r > 0.0 && (a1 - a0) < 1e3 => {
+                        Shape::Arc(Box::new(ArcIn { c, r, a0, a1 }))
+                    }
+                    _ => Shape::Nothing,
+                }
+            }
+            "ELLIPSE" => {
+                let c = [e.f_or(10, 0.0), e.f_or(20, 0.0)];
+                let m = [e.f_or(11, 1.0), e.f_or(21, 0.0)];
+                let k = e.f_or(40, 1.0);
+                let t0 = e.f_or(41, 0.0);
+                match past(t0, e.f_or(42, std::f64::consts::TAU)) {
+                    Some(t1) if (t1 - t0) < 1e3 => {
+                        Shape::Ellipse(Box::new(EllipseIn { c, m, k, t0, t1 }))
+                    }
+                    _ => Shape::Nothing,
+                }
+            }
+            "SPLINE" => Shape::Spline(Box::new(spline_in(e)), e.i(70).unwrap_or(0) & 1 != 0),
+            "3DFACE" | "SOLID" | "TRACE" => {
+                let mut c: Vec<[f64; 2]> = (0..4)
+                    .map(|k| [e.f_or(10 + k, 0.0), e.f_or(20 + k, 0.0)])
+                    .collect();
+                if e.kind != "3DFACE" {
+                    c.swap(2, 3); // SOLID corners are 1-2-4-3 around
+                }
+                if c[3] == c[2] {
+                    c.pop();
+                }
+                Shape::Face(c, e.kind != "3DFACE")
+            }
+            "INSERT" => Shape::Insert(Box::new(Ins {
+                block: e.get(2).and_then(|n| names.get(n)).copied(),
+                cols: e.i(70).unwrap_or(1).max(1) as u64,
+                rows: e.i(71).unwrap_or(1).max(1) as u64,
+                cs: e.f_or(44, 0.0),
+                rs: e.f_or(45, 0.0),
+                pos: [e.f_or(10, 0.0), e.f_or(20, 0.0)],
+                sx: e.f_or(41, 1.0),
+                sy: e.f_or(42, 1.0),
+                rot: e.f_or(50, 0.0),
+            })),
+            _ => Shape::Nothing,
+        };
+        out.push(Step { ink, neg_z, shape });
+    }
+    out
+}
+
+impl<'p> Ctx<'p> {
+    /// Spend `n` work units; false (and `limit:work`) when the budget is gone.
+    fn charge(&mut self, n: u64) -> bool {
+        self.work = self.work.saturating_add(n);
+        if self.work > MAX_WORK {
+            self.stop("limit:work");
+            return false;
+        }
+        true
+    }
+
+    /// Points that may still be generated before the work budget is gone.
+    fn room(&self) -> usize {
+        usize::try_from(MAX_WORK.saturating_sub(self.work)).unwrap_or(usize::MAX)
+    }
+
     fn emit(&mut self, pts: Vec<[f64; 2]>, closed: bool, color: u8, xf: &Xf) {
         if pts.len() < 2 && !(pts.len() == 1 && closed) {
+            return;
+        }
+        if !self.charge(pts.len() as u64) {
             return;
         }
         let pts: Vec<[f64; 2]> = pts.into_iter().map(|p| xf.apply(p)).collect();
@@ -369,240 +673,171 @@ impl Ctx<'_, '_> {
         }
     }
 
+    /// A bulge polyline within the work budget (`limit:work` past it).
+    fn bulged(&mut self, v: &[([f64; 2], f64)], closed: bool) -> Option<Vec<[f64; 2]>> {
+        let pts = bulge_path_max(v, closed, self.room());
+        if pts.is_none() {
+            self.stop("limit:work");
+        }
+        pts
+    }
+
     fn stop(&mut self, why: &str) {
         if self.g.stopped.is_none() {
             self.g.stopped = Some(why.to_owned());
         }
     }
 
-    fn color_of(&self, e: &Ent<'_>, by_block: u8) -> Option<u8> {
-        let layer = e.get(8).and_then(|n| self.layers.get(n).copied());
-        if layer.is_some_and(|l| l.hidden) {
-            return None;
-        }
-        let aci = e.i(62).unwrap_or(256);
-        let aci = match aci {
-            256 => layer.map(|l| l.color.abs()).unwrap_or(7),
-            0 => by_block as i64,
-            c if c < 0 => return None,
-            c => c,
-        };
-        Some(if (1..=9).contains(&aci) { aci as u8 } else { 0 })
-    }
-
-    fn walk(&mut self, ents: &[Ent<'_>], xf: &Xf, depth: usize, by_block: u8) {
-        let mut i = 0;
-        while i < ents.len() {
+    fn walk(&mut self, steps: &'p [Step], xf: &Xf, depth: usize, by_block: u8) {
+        for st in steps {
             if self.g.stopped.is_some() {
                 return;
             }
-            let e = &ents[i];
-            i += 1;
             self.g.expanded += 1;
             if self.g.expanded > MAX_ENTITIES {
                 self.g.expanded = MAX_ENTITIES;
                 self.stop("limit:entities");
                 return;
             }
-            if matches!(e.kind, "TEXT" | "MTEXT" | "ATTRIB" | "ATTDEF") {
-                self.g.text_skipped += 1;
-                continue;
+            if !self.charge(1) {
+                return;
             }
-            let Some(color) = self.color_of(e, by_block) else {
-                // hidden layer: a POLYLINE still owns its VERTEX run
-                if e.kind == "POLYLINE" {
-                    while i < ents.len() && ents[i].kind != "SEQEND" && ents[i].kind == "VERTEX" {
-                        i += 1;
-                    }
+            let color = match (&st.shape, st.ink) {
+                (Shape::Text, _) => {
+                    self.g.text_skipped += 1;
+                    continue;
                 }
-                continue;
+                (_, Ink::Hidden) => continue,
+                (_, Ink::Fixed(c)) => c,
+                (_, Ink::ByBlock) => by_block,
             };
             // Object coordinate system with extrusion (0, 0, -1): mirrored X.
-            let ocs = if e.f(230).is_some_and(|z| z < 0.0) {
+            let ocs = if st.neg_z {
                 xf.then(&Xf::scale(-1.0, 1.0))
             } else {
                 *xf
             };
-            match e.kind {
-                "LINE" => {
-                    let a = [e.f_or(10, 0.0), e.f_or(20, 0.0)];
-                    let b = [e.f_or(11, 0.0), e.f_or(21, 0.0)];
-                    self.emit(vec![a, b], false, color, xf);
-                }
-                "LWPOLYLINE" => {
-                    let mut verts: Vec<([f64; 2], f64)> = Vec::new();
-                    for p in e.body {
-                        let v = p.1.parse::<f64>().ok().filter(|f| f.is_finite());
-                        match (p.0, v) {
-                            (10, Some(x)) => verts.push(([x, 0.0], 0.0)),
-                            (20, Some(y)) => {
-                                if let Some(l) = verts.last_mut() {
-                                    l.0[1] = y;
-                                }
-                            }
-                            (42, Some(b)) => {
-                                if let Some(l) = verts.last_mut() {
-                                    l.1 = b;
-                                }
-                            }
-                            _ => {}
-                        }
+            match &st.shape {
+                Shape::Nothing | Shape::Text => {}
+                Shape::Line(a, b) => self.emit(vec![*a, *b], false, color, xf),
+                Shape::LwPoly(verts, closed) => {
+                    if !self.charge(verts.len() as u64) {
+                        return;
                     }
-                    let closed = e.i(70).unwrap_or(0) & 1 != 0;
-                    let pts = bulge_path(&verts, closed);
-                    self.emit(pts, closed, color, &ocs);
+                    let Some(pts) = self.bulged(verts, *closed) else {
+                        return;
+                    };
+                    self.emit(pts, *closed, color, &ocs);
                 }
-                "POLYLINE" => {
-                    let flags = e.i(70).unwrap_or(0);
-                    let mut verts: Vec<([f64; 2], f64, i64, [i64; 4])> = Vec::new();
-                    while i < ents.len() && ents[i].kind == "VERTEX" {
-                        let v = &ents[i];
-                        let vf = v.i(70).unwrap_or(0);
-                        verts.push((
-                            [v.f_or(10, 0.0), v.f_or(20, 0.0)],
-                            v.f_or(42, 0.0),
-                            vf,
-                            [
-                                v.i(71).unwrap_or(0),
-                                v.i(72).unwrap_or(0),
-                                v.i(73).unwrap_or(0),
-                                v.i(74).unwrap_or(0),
-                            ],
-                        ));
-                        i += 1;
-                    }
-                    if i < ents.len() && ents[i].kind == "SEQEND" {
-                        i += 1;
+                Shape::Polyline(flags, verts) => {
+                    if !self.charge(verts.len() as u64) {
+                        return;
                     }
                     let pxf = if flags & (8 | 16 | 64) != 0 { xf } else { &ocs };
                     if flags & 64 != 0 {
                         // Polyface: position vertices (64|128) and face records (128).
                         let pos: Vec<[f64; 2]> = verts
                             .iter()
-                            .filter(|v| v.2 & 64 != 0)
-                            .map(|v| v.0)
+                            .filter(|v| v.flags & 64 != 0)
+                            .map(|v| v.p)
                             .collect();
-                        for v in verts.iter().filter(|v| v.2 & 128 != 0 && v.2 & 64 == 0) {
-                            let face: Vec<[f64; 2]> =
-                                v.3.iter()
-                                    .filter(|k| **k != 0)
-                                    .filter_map(|k| {
-                                        pos.get((k.unsigned_abs() as usize).wrapping_sub(1))
-                                    })
-                                    .copied()
-                                    .collect();
+                        for v in verts
+                            .iter()
+                            .filter(|v| v.flags & 128 != 0 && v.flags & 64 == 0)
+                        {
+                            let face: Vec<[f64; 2]> = v
+                                .faces
+                                .iter()
+                                .filter(|k| **k != 0)
+                                .filter_map(|k| {
+                                    pos.get((k.unsigned_abs() as usize).wrapping_sub(1))
+                                })
+                                .copied()
+                                .collect();
                             self.emit(face, true, color, pxf);
+                            if self.g.stopped.is_some() {
+                                return;
+                            }
                         }
                     } else {
                         let closed = flags & 1 != 0;
-                        let vb: Vec<([f64; 2], f64)> = verts.iter().map(|v| (v.0, v.1)).collect();
-                        let pts = bulge_path(&vb, closed);
+                        let vb: Vec<([f64; 2], f64)> =
+                            verts.iter().map(|v| (v.p, v.bulge)).collect();
+                        let Some(pts) = self.bulged(&vb, closed) else {
+                            return;
+                        };
                         self.emit(pts, closed, color, pxf);
                     }
                 }
-                "CIRCLE" => {
-                    let c = [e.f_or(10, 0.0), e.f_or(20, 0.0)];
-                    let r = e.f_or(40, 0.0).abs();
-                    if r > 0.0 {
-                        let pts = arc_pts(c, r, 0.0, std::f64::consts::TAU, CIRCLE_SEGMENTS);
-                        self.emit(pts, true, color, &ocs);
-                    }
+                Shape::Circle(c, r) => {
+                    let pts = arc_pts(*c, *r, 0.0, std::f64::consts::TAU, CIRCLE_SEGMENTS);
+                    self.emit(pts, true, color, &ocs);
                 }
-                "ARC" => {
-                    let c = [e.f_or(10, 0.0), e.f_or(20, 0.0)];
-                    let r = e.f_or(40, 0.0).abs();
-                    let a0 = e.f_or(50, 0.0).to_radians();
-                    let mut a1 = e.f_or(51, 360.0).to_radians();
-                    while a1 <= a0 {
-                        a1 += std::f64::consts::TAU;
-                    }
-                    if r > 0.0 && (a1 - a0) < 1e3 {
-                        let n = segments(a1 - a0, CIRCLE_SEGMENTS);
-                        self.emit(arc_pts(c, r, a0, a1, n), false, color, &ocs);
-                    }
+                Shape::Arc(a) => {
+                    let ArcIn { c, r, a0, a1 } = **a;
+                    let n = segments(a1 - a0, CIRCLE_SEGMENTS);
+                    self.emit(arc_pts(c, r, a0, a1, n), false, color, &ocs);
                 }
-                "ELLIPSE" => {
-                    let c = [e.f_or(10, 0.0), e.f_or(20, 0.0)];
-                    let m = [e.f_or(11, 1.0), e.f_or(21, 0.0)];
-                    let k = e.f_or(40, 1.0);
-                    let t0 = e.f_or(41, 0.0);
-                    let mut t1 = e.f_or(42, std::f64::consts::TAU);
-                    while t1 <= t0 {
-                        t1 += std::f64::consts::TAU;
-                    }
-                    if (t1 - t0) < 1e3 {
-                        let minor = [-m[1] * k, m[0] * k];
-                        let n = segments(t1 - t0, CIRCLE_SEGMENTS);
-                        let pts = (0..=n)
-                            .map(|s| {
-                                let t = t0 + (t1 - t0) * s as f64 / n as f64;
-                                let (sn, cs) = t.sin_cos();
-                                [
-                                    c[0] + m[0] * cs + minor[0] * sn,
-                                    c[1] + m[1] * cs + minor[1] * sn,
-                                ]
-                            })
-                            .collect();
-                        let full = (t1 - t0 - std::f64::consts::TAU).abs() < 1e-9;
-                        self.emit(pts, full, color, xf);
-                    }
+                Shape::Ellipse(el) => {
+                    let EllipseIn { c, m, k, t0, t1 } = **el;
+                    let minor = [-m[1] * k, m[0] * k];
+                    let n = segments(t1 - t0, CIRCLE_SEGMENTS);
+                    let pts = (0..=n)
+                        .map(|s| {
+                            let t = t0 + (t1 - t0) * s as f64 / n as f64;
+                            let (sn, cs) = t.sin_cos();
+                            [
+                                c[0] + m[0] * cs + minor[0] * sn,
+                                c[1] + m[1] * cs + minor[1] * sn,
+                            ]
+                        })
+                        .collect();
+                    let full = (t1 - t0 - std::f64::consts::TAU).abs() < 1e-9;
+                    self.emit(pts, full, color, xf);
                 }
-                "SPLINE" => match spline_pts(e) {
-                    Ok(pts) => {
-                        let closed = e.i(70).unwrap_or(0) & 1 != 0;
-                        self.emit(pts, closed, color, xf);
+                Shape::Spline(sp, closed) => match &**sp {
+                    Ok(sp) => {
+                        if !self.charge(sp.cost()) {
+                            return;
+                        }
+                        self.emit(sp.points(), *closed, color, xf);
                     }
                     Err(why) => self.stop(why),
                 },
-                "3DFACE" | "SOLID" | "TRACE" => {
-                    let mut c: Vec<[f64; 2]> = (0..4)
-                        .map(|k| [e.f_or(10 + k, 0.0), e.f_or(20 + k, 0.0)])
-                        .collect();
-                    if e.kind != "3DFACE" {
-                        c.swap(2, 3); // SOLID corners are 1-2-4-3 around
-                    }
-                    if c[3] == c[2] {
-                        c.pop();
-                    }
-                    let fx = if e.kind == "3DFACE" { xf } else { &ocs };
-                    self.emit(c, true, color, fx);
+                Shape::Face(c, in_ocs) => {
+                    let fx = if *in_ocs { &ocs } else { xf };
+                    self.emit(c.clone(), true, color, fx);
                 }
-                "INSERT" => {
+                Shape::Insert(ins) => {
                     if depth >= MAX_INSERT_DEPTH {
                         self.stop("limit:insert_depth");
                         continue;
                     }
-                    let Some(&bi) = e.get(2).and_then(|n| self.blocks.get(n)) else {
+                    let Some(bi) = ins.block else {
                         continue;
                     };
-                    let cols = e.i(70).unwrap_or(1).max(1) as u64;
-                    let rows = e.i(71).unwrap_or(1).max(1) as u64;
+                    let (cols, rows) = (ins.cols, ins.rows);
                     if cols.saturating_mul(rows) > MAX_MINSERT {
                         self.stop("limit:minsert");
                         continue;
                     }
-                    let (cs, rs) = (e.f_or(44, 0.0), e.f_or(45, 0.0));
-                    let pos = [e.f_or(10, 0.0), e.f_or(20, 0.0)];
-                    let (sx, sy) = (e.f_or(41, 1.0), e.f_or(42, 1.0));
-                    let rot = e.f_or(50, 0.0);
-                    let d = self.d;
-                    let block = &d.blocks[bi];
+                    let prog = self.prog;
+                    let (base, ents) = &prog.blocks[bi];
                     for r in 0..rows {
                         for c in 0..cols {
-                            let local = Xf::translate(pos[0], pos[1])
-                                .then(&Xf::rotate(rot))
-                                .then(&Xf::translate(c as f64 * cs, r as f64 * rs))
-                                .then(&Xf::scale(sx, sy))
-                                .then(&Xf::translate(-block.base[0], -block.base[1]));
+                            let local = Xf::translate(ins.pos[0], ins.pos[1])
+                                .then(&Xf::rotate(ins.rot))
+                                .then(&Xf::translate(c as f64 * ins.cs, r as f64 * ins.rs))
+                                .then(&Xf::scale(ins.sx, ins.sy))
+                                .then(&Xf::translate(-base[0], -base[1]));
                             let child = ocs.then(&local);
-                            self.walk(&block.ents, &child, depth + 1, color);
+                            self.walk(ents, &child, depth + 1, color);
                             if self.g.stopped.is_some() {
                                 return;
                             }
                         }
                     }
                 }
-                _ => {}
             }
         }
     }
@@ -624,6 +859,14 @@ fn arc_pts(c: [f64; 2], r: f64, a0: f64, a1: f64, n: usize) -> Vec<[f64; 2]> {
 /// A polyline with bulges (`(point, bulge to the next point)`) as points; bulge arcs get at most
 /// [`MAX_BULGE_SEGMENTS`] segments.
 pub fn bulge_path(v: &[([f64; 2], f64)], closed: bool) -> Vec<[f64; 2]> {
+    bulge_path_max(v, closed, usize::MAX).unwrap_or_default()
+}
+
+/// [`bulge_path`], or `None` as soon as it would hold more than `max` points.
+pub fn bulge_path_max(v: &[([f64; 2], f64)], closed: bool, max: usize) -> Option<Vec<[f64; 2]>> {
+    if v.len() > max {
+        return None;
+    }
     let mut out = Vec::with_capacity(v.len());
     let n = v.len();
     for k in 0..n {
@@ -650,6 +893,10 @@ pub fn bulge_path(v: &[([f64; 2], f64)], closed: bool) -> Vec<[f64; 2]> {
                 let segs = ((theta.abs() / (std::f64::consts::PI / 32.0)).ceil() as usize)
                     .clamp(1, MAX_BULGE_SEGMENTS);
                 let rr = r.abs();
+                // this arc, then one point for each vertex still to come
+                if out.len() + (segs - 1) + (n - k - 1) > max {
+                    return None;
+                }
                 for s in 1..segs {
                     let a = s0 + theta * s as f64 / segs as f64;
                     out.push([c[0] + rr * a.cos(), c[1] + rr * a.sin()]);
@@ -657,10 +904,10 @@ pub fn bulge_path(v: &[([f64; 2], f64)], closed: bool) -> Vec<[f64; 2]> {
             }
         }
     }
-    out
+    Some(out)
 }
 
-fn spline_pts(e: &Ent<'_>) -> Result<Vec<[f64; 2]>, &'static str> {
+fn spline_in(e: &Ent<'_>) -> Result<SplineIn, &'static str> {
     let deg = e.i(71).unwrap_or(3);
     let mut knots: Vec<f64> = Vec::new();
     let mut weights: Vec<f64> = Vec::new();
@@ -692,75 +939,114 @@ fn spline_pts(e: &Ent<'_>) -> Result<Vec<[f64; 2]>, &'static str> {
             return Err("limit:spline_points");
         }
     }
-    let n = ctrl.len();
-    let p = deg.clamp(1, 32) as usize;
-    let consistent = deg >= 1
-        && n > p
-        && knots.len() == n + p + 1
-        && knots.windows(2).all(|w| w[0] <= w[1])
-        && knots[n] > knots[p];
-    if !consistent {
-        return Ok(if n >= 2 { ctrl } else { fit });
+    Ok(SplineIn {
+        deg,
+        knots,
+        weights,
+        ctrl,
+        fit,
+    })
+}
+
+impl SplineIn {
+    /// `(degree, samples)` when the knots are consistent (de Boor), else `None` (polygon).
+    fn plan(&self) -> Option<(usize, usize)> {
+        let (n, knots) = (self.ctrl.len(), &self.knots);
+        let p = self.deg.clamp(1, 32) as usize;
+        let consistent = self.deg >= 1
+            && n > p
+            && knots.len() == n + p + 1
+            && knots.windows(2).all(|w| w[0] <= w[1])
+            && knots[n] > knots[p];
+        consistent.then(|| (p, (n * 8).clamp(32, MAX_SPLINE_POINTS)))
     }
-    let w: Vec<f64> = if weights.len() == n && weights.iter().all(|w| *w > 0.0) {
-        weights
-    } else {
-        vec![1.0; n]
-    };
-    let samples = (n * 8).clamp(32, MAX_SPLINE_POINTS);
-    let (t0, t1) = (knots[p], knots[n]);
-    let mut out = Vec::with_capacity(samples + 1);
-    let mut d = vec![[0.0f64; 3]; p + 1];
-    for s in 0..=samples {
-        let t = t0 + (t1 - t0) * s as f64 / samples as f64;
-        // knot span k with knots[k] <= t < knots[k + 1] (the last span for t == t1)
+
+    /// Work units of [`SplineIn::points`]: `(samples + 1) * (degree + 1)^2`, or the polygon.
+    fn cost(&self) -> u64 {
+        match self.plan() {
+            Some((p, samples)) => (samples as u64 + 1) * (p as u64 + 1) * (p as u64 + 1),
+            None => self.ctrl.len().max(self.fit.len()) as u64,
+        }
+    }
+
+    fn points(&self) -> Vec<[f64; 2]> {
+        let n = self.ctrl.len();
+        let Some((p, samples)) = self.plan() else {
+            return if n >= 2 {
+                self.ctrl.clone()
+            } else {
+                self.fit.clone()
+            };
+        };
+        let (knots, ctrl) = (&self.knots, &self.ctrl);
+        let w: Vec<f64> = if self.weights.len() == n && self.weights.iter().all(|w| *w > 0.0) {
+            self.weights.clone()
+        } else {
+            vec![1.0; n]
+        };
+        let (t0, t1) = (knots[p], knots[n]);
+        let mut out = Vec::with_capacity(samples + 1);
+        let mut d = vec![[0.0f64; 3]; p + 1];
+        // t only grows, so the knot span does too: the search resumes where it stopped.
         let mut k = p;
-        while k < n - 1 && knots[k + 1] <= t {
-            k += 1;
-        }
-        for j in 0..=p {
-            let c = ctrl[j + k - p];
-            let wj = w[j + k - p];
-            d[j] = [c[0] * wj, c[1] * wj, wj];
-        }
-        for r in 1..=p {
-            for j in (r..=p).rev() {
-                let i = j + k - p;
-                let den = knots[i + p + 1 - r] - knots[i];
-                let a = if den.abs() < 1e-300 {
-                    0.0
-                } else {
-                    (t - knots[i]) / den
-                };
-                let prev = d[j - 1];
-                for (q, v) in d[j].iter_mut().enumerate() {
-                    *v = (1.0 - a) * prev[q] + a * *v;
+        for s in 0..=samples {
+            let t = t0 + (t1 - t0) * s as f64 / samples as f64;
+            // knot span k with knots[k] <= t < knots[k + 1] (the last span for t == t1)
+            while k < n - 1 && knots[k + 1] <= t {
+                k += 1;
+            }
+            for j in 0..=p {
+                let c = ctrl[j + k - p];
+                let wj = w[j + k - p];
+                d[j] = [c[0] * wj, c[1] * wj, wj];
+            }
+            for r in 1..=p {
+                for j in (r..=p).rev() {
+                    let i = j + k - p;
+                    let den = knots[i + p + 1 - r] - knots[i];
+                    let a = if den.abs() < 1e-300 {
+                        0.0
+                    } else {
+                        (t - knots[i]) / den
+                    };
+                    let prev = d[j - 1];
+                    for (q, v) in d[j].iter_mut().enumerate() {
+                        *v = (1.0 - a) * prev[q] + a * *v;
+                    }
                 }
             }
+            let h = d[p][2];
+            if h.abs() > 1e-300 {
+                out.push([d[p][0] / h, d[p][1] / h]);
+            }
         }
-        let h = d[p][2];
-        if h.abs() > 1e-300 {
-            out.push([d[p][0] / h, d[p][1] / h]);
-        }
+        out
     }
-    Ok(out)
 }
 
 /// The drawable geometry of the ENTITIES section. With `keep`, the polylines are returned (the
 /// renderer); without, only bounds and counts (the analyzer).
 pub fn geometry(d: &Dxf<'_>, keep: bool) -> Geometry {
-    let mut blocks = HashMap::new();
+    let mut names = HashMap::new();
     for (i, b) in d.blocks.iter().enumerate() {
-        blocks.entry(b.name).or_insert(i);
+        names.entry(b.name).or_insert(i);
     }
-    let layers = d.layers.iter().map(|l| (l.name.as_str(), l)).collect();
+    let layers: HashMap<&str, &LayerDef> = d.layers.iter().map(|l| (l.name.as_str(), l)).collect();
+    let mut scanned = 0u64;
+    let blocks = d
+        .blocks
+        .iter()
+        .map(|b| (b.base, compile(&b.ents, &names, &layers, &mut scanned)))
+        .collect();
+    let top = compile(&d.entities, &names, &layers, &mut scanned);
+    let prog = Prog { blocks, top };
     let mut cx = Ctx {
-        d,
-        blocks,
-        layers,
+        prog: &prog,
         keep,
+        work: scanned,
         g: Geometry::default(),
     };
-    cx.walk(&d.entities, &Xf::ID, 0, 7);
+    cx.walk(&prog.top, &Xf::ID, 0, 7);
+    cx.g.work = cx.work;
     cx.g
 }
