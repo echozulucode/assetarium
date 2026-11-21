@@ -1,0 +1,120 @@
+## search default (hidden formats default): 39 assets
+## search formats=[txt]: 3 ['qa10/root/license', 'qa10/notes/changelog', 'qa10/notes/readme_extra']
+## facet_counts total 39 hiddenFormats ['meta', 'txt', 'url', 'xml'] hiddenExcluded 3 format group [{"name": "format", "other": 0, "values": [{"count": 10, "value": "blend"}, {"count": 3, "value": "dxf"}, {"count": 9, "value": "fbx"}, {"count": 1, "value": "glb"}, {"count": 1, "value": "obj"}, {"count": 6, "value": "png"}, {"count": 5, "value": "swf"}, {"count": 5, "value": "tmx"}, {"count": 3, "value": "txt"}]}]
+## cards: empty thumbVersion: []
+## views, viewer sources, thumbs
+qa10/art/wall  image  png  v=338293770d73  viewer=image  fmt=png  256:200:max-age=3:notpng:1307074c:1ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms
+qa10/drawings/plan_ascii  drawing  dxf  v=da2c362443bd  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=None,h=None,ver=da2c362443bd)  256:200:max-age=3:notpng:590e1288:1ms  1024:200:max-age=3:1024x1024:3a0ea278:23ms  2048:200:max-age=3:2048x2048:34a1d2c3:17ms
+qa10/drawings/plan_r12  drawing  dxf  v=022f64c25260  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=None,h=None,ver=022f64c25260)  256:200:max-age=3:notpng:590e1288:1ms  1024:200:max-age=3:1024x1024:3a0ea278:4ms  2048:200:max-age=3:2048x2048:34a1d2c3:13ms
+qa10/drawings/plan_r2000  drawing  dxf  v=29509276b56d  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=None,h=None,ver=29509276b56d)  256:200:max-age=3:notpng:590e1288:1ms  1024:200:max-age=3:1024x1024:3a0ea278:4ms  2048:200:max-age=3:2048x2048:34a1d2c3:14ms
+qa10/flash/still1  vector  swf  v=05d7a9040c53  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=128,h=128,ver=05d7a9040c53)  256:200:max-age=3:notpng:69fda939:1ms  1024:200:max-age=3:1024x1024:079b60f5:33ms  2048:200:max-age=3:2048x2048:9d2f7999:45ms
+qa10/flash/walk10  vector  swf  v=13df49a85880  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=128,h=128,ver=13df49a85880)  timeline(frames=10,rate=24.0,n=10,first=[1, 2, 3],last=[9, 10],sizes=[512, 1024])  256:200:max-age=3:notpng:69fda939:1ms  1024:200:max-age=3:1024x1024:079b60f5:9ms  2048:200:max-age=3:2048x2048:9d2f7999:45ms
+qa10/flash/walk10_lzma  vector  swf  v=a918041208eb  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=128,h=128,ver=a918041208eb)  timeline(frames=10,rate=24.0,n=10,first=[1, 2, 3],last=[9, 10],sizes=[512, 1024])  256:200:max-age=3:notpng:69fda939:2ms  1024:200:max-age=3:1024x1024:079b60f5:16ms  2048:200:max-age=3:2048x2048:9d2f7999:60ms
+qa10/flash/walk200  vector  swf  v=42dc958351c1  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=128,h=128,ver=42dc958351c1)  timeline(frames=200,rate=24.0,n=120,first=[1, 2, 4],last=[198, 200],sizes=[512, 1024])  256:200:max-age=3:notpng:69fda939:2ms  1024:200:max-age=3:1024x1024:079b60f5:17ms  2048:200:max-age=3:2048x2048:9d2f7999:63ms
+qa10/flash/walk200_cws  vector  swf  v=b355ccb0b391  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=128,h=128,ver=b355ccb0b391)  timeline(frames=200,rate=24.0,n=120,first=[1, 2, 4],last=[198, 200],sizes=[512, 1024])  256:200:max-age=3:notpng:69fda939:5ms  1024:200:max-age=3:1024x1024:079b60f5:17ms  2048:200:max-age=3:2048x2048:9d2f7999:63ms
+qa10/maps/escape_iso  tilemap  tmx  v=a624e09588e2  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=12,h=12,ver=a624e09588e2)  256:200:no-cache:notpng:9501684a:12ms  1024:200:no-cache:1024x1024:208467aa:24ms  2048:200:no-cache:2048x2048:5a43f424:48ms
+qa10/maps/hex_tiles  image  png  v=119ba9b6bf3d  viewer=image  fmt=png  256:200:max-age=3:notpng:ed770d2a:2ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:2ms
+qa10/maps/hex_y16  tilemap  tmx  v=3fc9c87f2ab9  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=144,h=80,ver=3fc9c87f2ab9)  256:200:max-age=3:notpng:00fb04ea:2ms  1024:200:max-age=3:1024x569:c2d60fc8:30ms  2048:200:max-age=3:2048x1138:9a90e80b:101ms
+qa10/maps/iso  tilemap  tmx  v=fd56a32f4686  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=160,h=80,ver=fd56a32f4686)  256:200:max-age=3:notpng:1f12fc83:1ms  1024:200:max-age=3:1024x512:d5fa1aa0:10ms  2048:200:max-age=3:2048x1024:a249aa77:32ms
+qa10/maps/iso_tiles  image  png  v=629b2bb3e8db  viewer=image  fmt=png  256:200:max-age=3:notpng:527b1849:1ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms
+qa10/maps/stag_x_even  tilemap  tmx  v=343da5af2beb  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=128,h=112,ver=343da5af2beb)  256:200:max-age=3:notpng:6bf35d8e:1ms  1024:200:max-age=3:1024x896:fb90774e:22ms  2048:200:max-age=3:2048x1792:afac48a4:89ms
+qa10/maps/stag_y_odd  tilemap  tmx  v=16e5bce5b5f1  viewer=raster  fmt=None  view(sizes=[1024, 2048],w=224,h=64,ver=16e5bce5b5f1)  256:200:max-age=3:notpng:e170e098:1ms  1024:200:max-age=3:1024x293:9aca323b:22ms  2048:200:max-age=3:2048x585:0a263cf4:45ms
+qa10/modelsfbx/barrel_b7500z  model  fbx  v=b5bb3a192895  viewer=model  fmt=fbx  256:200:max-age=3:notpng:90585995:1ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms
+qa10/modelsfbx/brick  image  png  v=8505ebfd6d17  viewer=image  fmt=png  256:200:max-age=3:notpng:1045fe4e:1ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms
+qa10/modelsfbx/crate_b7400  model  fbx  v=e734f2f7799c  viewer=model  fmt=fbx  256:200:max-age=3:notpng:2f14a6c6:1ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:2ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms
+qa10/modelsfbx/embedded  model  fbx  v=58ce0b81bb97  viewer=model  fmt=fbx  256:200:max-age=3:notpng:2f14a6c6:1ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms
+qa10/modelsfbx/escape_abs  model  fbx  v=97b45f17713c  viewer=model  fmt=fbx  256:200:max-age=3:notpng:b634bac6:1ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms
+qa10/modelsfbx/escape_dotdot_deep  model  fbx  v=97a2ed41aad3  viewer=model  fmt=fbx  256:200:max-age=3:notpng:b634bac6:1ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:2ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:2ms
+qa10/modelsfbx/escape_rel  model  fbx  v=055d43767e65  viewer=model  fmt=fbx  256:200:max-age=3:notpng:b634bac6:2ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:2ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:2ms
+qa10/modelsfbx/fence_fallback  model  fbx  v=5de36541f09c  viewer=model  fmt=fbx  256:200:max-age=3:notpng:b2f0e8e5:2ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:2ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms
+qa10/modelsfbx/rock_ascii  model  fbx  v=cd512e358a04  viewer=model  fmt=fbx  256:200:max-age=3:notpng:3d331f34:2ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:2ms
+qa10/modelsmixed/tree  model  fbx,glb  v=c3d05a02cdd0  viewer=model  fmt=glb  256:200:max-age=3:notpng:03692a3a:2ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms
+qa10/modelsobj/box  model  obj  v=7b025ae7d8de  viewer=model  fmt=obj  aliases=modelsobj/woodte~1.png->qa10/ModelsObj/wood%20texture.png  256:200:max-age=3:notpng:593ca6c0:1ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:2ms
+qa10/modelsobj/wood-texture  image  png  v=ffc5f0040bc1  viewer=image  fmt=png  256:200:max-age=3:notpng:c06215bf:1ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms
+qa10/source/no_thumb  source  blend  v=29cb62f83640  viewer=none  fmt=None  problem=no embedded thumbnail  256:200:max-age=3:notpng:a6b994fa:1ms  1024:200:max-age=3:1024x1024:da6a34e1:39ms  2048:200:max-age=3:2048x2048:b1457d7e:28ms
+qa10/source/v0500_new_gzip  source  blend  v=0dad412323b5  viewer=raster  fmt=None  view(sizes=[1024],w=128,h=68,ver=0dad412323b5)  256:200:max-age=3:notpng:224cbc8b:1ms  1024:200:max-age=3:1024x544:3caf8007:17ms  2048:200:max-age=3:1024x544:3caf8007:20ms
+qa10/source/v0500_new_plain  source  blend  v=c1058e3095e5  viewer=raster  fmt=None  view(sizes=[1024],w=128,h=68,ver=c1058e3095e5)  256:200:max-age=3:notpng:224cbc8b:1ms  1024:200:max-age=3:1024x544:3caf8007:13ms  2048:200:max-age=3:1024x544:3caf8007:21ms
+qa10/source/v0500_new_zstd  source  blend  v=a46fa28b04ef  viewer=raster  fmt=None  view(sizes=[1024],w=128,h=68,ver=a46fa28b04ef)  256:200:max-age=3:notpng:224cbc8b:1ms  1024:200:max-age=3:1024x544:3caf8007:23ms  2048:200:max-age=3:1024x544:3caf8007:20ms
+qa10/source/v279_l4be_gzip  source  blend  v=c7beafadf49e  viewer=raster  fmt=None  view(sizes=[1024],w=128,h=68,ver=c7beafadf49e)  256:200:max-age=3:notpng:224cbc8b:1ms  1024:200:max-age=3:1024x544:3caf8007:16ms  2048:200:max-age=3:1024x544:3caf8007:19ms
+qa10/source/v279_l4be_plain  source  blend  v=8228ec41c656  viewer=raster  fmt=None  view(sizes=[1024],w=128,h=68,ver=8228ec41c656)  256:200:max-age=3:notpng:224cbc8b:1ms  1024:200:max-age=3:1024x544:3caf8007:19ms  2048:200:max-age=3:1024x544:3caf8007:20ms
+qa10/source/v279_l4be_zstd  source  blend  v=b47f1b7ca9c2  viewer=raster  fmt=None  view(sizes=[1024],w=128,h=68,ver=b47f1b7ca9c2)  256:200:max-age=3:notpng:224cbc8b:1ms  1024:200:max-age=3:1024x544:3caf8007:19ms  2048:200:max-age=3:1024x544:3caf8007:20ms
+qa10/source/v300_l8le_gzip  source  blend  v=fc21972b1c4c  viewer=raster  fmt=None  view(sizes=[1024],w=128,h=68,ver=fc21972b1c4c)  256:200:max-age=3:notpng:224cbc8b:1ms  1024:200:max-age=3:1024x544:3caf8007:22ms  2048:200:max-age=3:1024x544:3caf8007:20ms
+qa10/source/v300_l8le_plain  source  blend  v=696c86f3d9f0  viewer=raster  fmt=None  view(sizes=[1024],w=128,h=68,ver=696c86f3d9f0)  256:200:max-age=3:notpng:224cbc8b:1ms  1024:200:max-age=3:1024x544:3caf8007:21ms  2048:200:max-age=3:1024x544:3caf8007:24ms
+qa10/source/v300_l8le_zstd  source  blend  v=8568d9435012  viewer=raster  fmt=None  view(sizes=[1024],w=128,h=68,ver=8568d9435012)  256:200:max-age=3:notpng:224cbc8b:1ms  1024:200:max-age=3:1024x544:3caf8007:21ms  2048:200:max-age=3:1024x544:3caf8007:20ms
+qa10/textures/wood  image  png  v=b6c830cf0ae6  viewer=image  fmt=png  256:200:max-age=3:notpng:2bf70a78:1ms  1024:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms  2048:404:no-store:b'not_found: only raster-viewer ':bc07c29a:1ms
+## frames
+  qa10/flash/walk10 f=1@512: 200 512x512 max-age=31536000, im 19ms | again 200 max-age=31536000, im 2ms same=True sha=37b43582
+  qa10/flash/walk10 f=1@1024: 200 1024x1024 max-age=31536000, im 26ms | again 200 max-age=31536000, im 2ms same=True sha=079b60f5
+  qa10/flash/walk10 f=6@512: 200 512x512 max-age=31536000, im 22ms | again 200 max-age=31536000, im 2ms same=True sha=1a0b7497
+  qa10/flash/walk10 f=10@1024: 200 1024x1024 max-age=31536000, im 42ms | again 200 max-age=31536000, im 2ms same=True sha=bdd6b7b6
+  qa10/flash/walk10 f=10@512: 200 512x512 max-age=31536000, im 22ms | again 200 max-age=31536000, im 2ms same=True sha=e5b83a1f
+  qa10/flash/walk10 f=1@256: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10 f=1@2048: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10 f=1@1000: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10 f=0@512: 404 (expect 404) b'not_found: frames start at 1'
+  qa10/flash/walk10 f=11@512: 404 (expect 404) b'not_found: frame 11 is not a sampled fra'
+  qa10/flash/walk10 f=999999999@512: 404 (expect 404) b'not_found: frame 999999999 is not a samp'
+  qa10/flash/walk10 f='1x'@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10 f=''@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10 f='-1'@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10 f='0001'@512: 200 (expect None) b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00\x00\x00\x02\x00\x08\x06\x00\x00\x00\xf4x\xd4\xfa\x00\x00\x18\xecIDA'
+  qa10/flash/walk10 wrong v: 200 no-cache
+  qa10/flash/walk10_lzma f=1@512: 200 512x512 max-age=31536000, im 25ms | again 200 max-age=31536000, im 2ms same=True sha=37b43582
+  qa10/flash/walk10_lzma f=1@1024: 200 1024x1024 max-age=31536000, im 26ms | again 200 max-age=31536000, im 2ms same=True sha=079b60f5
+  qa10/flash/walk10_lzma f=6@512: 200 512x512 max-age=31536000, im 22ms | again 200 max-age=31536000, im 2ms same=True sha=1a0b7497
+  qa10/flash/walk10_lzma f=10@1024: 200 1024x1024 max-age=31536000, im 26ms | again 200 max-age=31536000, im 2ms same=True sha=bdd6b7b6
+  qa10/flash/walk10_lzma f=10@512: 200 512x512 max-age=31536000, im 22ms | again 200 max-age=31536000, im 2ms same=True sha=e5b83a1f
+  qa10/flash/walk10_lzma f=1@256: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10_lzma f=1@2048: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10_lzma f=1@1000: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10_lzma f=0@512: 404 (expect 404) b'not_found: frames start at 1'
+  qa10/flash/walk10_lzma f=11@512: 404 (expect 404) b'not_found: frame 11 is not a sampled fra'
+  qa10/flash/walk10_lzma f=999999999@512: 404 (expect 404) b'not_found: frame 999999999 is not a samp'
+  qa10/flash/walk10_lzma f='1x'@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10_lzma f=''@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10_lzma f='-1'@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk10_lzma f='0001'@512: 200 (expect None) b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00\x00\x00\x02\x00\x08\x06\x00\x00\x00\xf4x\xd4\xfa\x00\x00\x18\xecIDA'
+  qa10/flash/walk10_lzma wrong v: 200 no-cache
+  qa10/flash/walk200 f=1@512: 200 512x512 max-age=31536000, im 18ms | again 200 max-age=31536000, im 2ms same=True sha=37b43582
+  qa10/flash/walk200 f=1@1024: 200 1024x1024 max-age=31536000, im 26ms | again 200 max-age=31536000, im 2ms same=True sha=079b60f5
+  qa10/flash/walk200 f=101@512: 200 512x512 max-age=31536000, im 22ms | again 200 max-age=31536000, im 2ms same=True sha=816b6061
+  qa10/flash/walk200 f=200@1024: 200 1024x1024 max-age=31536000, im 26ms | again 200 max-age=31536000, im 2ms same=True sha=bdd6b7b6
+  qa10/flash/walk200 f=200@512: 200 512x512 max-age=31536000, im 22ms | again 200 max-age=31536000, im 2ms same=True sha=e5b83a1f
+  qa10/flash/walk200 f=1@256: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200 f=1@2048: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200 f=1@1000: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200 f=0@512: 404 (expect 404) b'not_found: frames start at 1'
+  qa10/flash/walk200 f=201@512: 404 (expect 404) b'not_found: frame 201 is not a sampled fr'
+  qa10/flash/walk200 f=999999999@512: 404 (expect 404) b'not_found: frame 999999999 is not a samp'
+  qa10/flash/walk200 f='1x'@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200 f=''@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200 f='-1'@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200 f='0001'@512: 200 (expect None) b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00\x00\x00\x02\x00\x08\x06\x00\x00\x00\xf4x\xd4\xfa\x00\x00\x18\xecIDA'
+  qa10/flash/walk200 f=3@512: 404 (expect 404) b'not_found: frame 3 is not a sampled fram'
+  qa10/flash/walk200 wrong v: 200 no-cache
+  qa10/flash/walk200_cws f=1@512: 200 512x512 max-age=31536000, im 21ms | again 200 max-age=31536000, im 2ms same=True sha=37b43582
+  qa10/flash/walk200_cws f=1@1024: 200 1024x1024 max-age=31536000, im 59ms | again 200 max-age=31536000, im 2ms same=True sha=079b60f5
+  qa10/flash/walk200_cws f=101@512: 200 512x512 max-age=31536000, im 18ms | again 200 max-age=31536000, im 2ms same=True sha=816b6061
+  qa10/flash/walk200_cws f=200@1024: 200 1024x1024 max-age=31536000, im 26ms | again 200 max-age=31536000, im 2ms same=True sha=bdd6b7b6
+  qa10/flash/walk200_cws f=200@512: 200 512x512 max-age=31536000, im 22ms | again 200 max-age=31536000, im 2ms same=True sha=e5b83a1f
+  qa10/flash/walk200_cws f=1@256: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200_cws f=1@2048: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200_cws f=1@1000: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200_cws f=0@512: 404 (expect 404) b'not_found: frames start at 1'
+  qa10/flash/walk200_cws f=201@512: 404 (expect 404) b'not_found: frame 201 is not a sampled fr'
+  qa10/flash/walk200_cws f=999999999@512: 404 (expect 404) b'not_found: frame 999999999 is not a samp'
+  qa10/flash/walk200_cws f='1x'@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200_cws f=''@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200_cws f='-1'@512: 400 (expect 400) b'bad thumbnail request'
+  qa10/flash/walk200_cws f='0001'@512: 200 (expect None) b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00\x00\x00\x02\x00\x08\x06\x00\x00\x00\xf4x\xd4\xfa\x00\x00\x18\xecIDA'
+  qa10/flash/walk200_cws f=3@512: 404 (expect 404) b'not_found: frame 3 is not a sampled fram'
+  qa10/flash/walk200_cws wrong v: 200 no-cache
+  non-timeline qa10/art/wall f=1@512: 404 b'not_found: only SWF assets have frames'
+  non-timeline qa10/flash/still1 f=1@512: 404 b'not_found: frame 1 is not a sampled fram'
+  non-timeline qa10/maps/escape_iso f=1@512: 404 b'not_found: only SWF assets have frames'
+  non-timeline qa10/maps/iso f=1@512: 404 b'not_found: only SWF assets have frames'
+  qa10/flash/walk10 f1 probe b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00' last probe b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00'
+  qa10/flash/walk10_lzma f1 probe b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00' last probe b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00'
+  qa10/flash/walk200 f1 probe b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00' last probe b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00'
+  qa10/flash/walk200_cws f1 probe b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00' last probe b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x02\x00'
+VmHWM:	 70920 kB

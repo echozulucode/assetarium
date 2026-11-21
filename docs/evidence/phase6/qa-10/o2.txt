@@ -1,0 +1,27 @@
+## start
+{"packs": {"pa": "a1dabea0693d77298fd3ef8013c68157e25f68b7cc57bf8c6c5bf4dbcc886257+fmt2", "pb": "7322c199a7f32b91253b8b079d34923c5557095f92d39ffc1f0c7396e6a4f416+fmt2"}, "gen": 2, "claims": {}}
+## analyze pb
+pb: 2 files, 2 blobs: analyzed 2 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: image 2
+complete in 96 ms
+{"packs": {"pa": "a1dabea0693d77298fd3ef8013c68157e25f68b7cc57bf8c6c5bf4dbcc886257+fmt2", "pb": "7322c199a7f32b91253b8b079d34923c5557095f92d39ffc1f0c7396e6a4f416+fmt2+a2.2200818523673"}, "gen": 3, "claims": {"pb": 2}}
+## analyze pb --force
+pb: 2 files, 2 blobs: analyzed 2 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: image 2
+complete in 31 ms
+{"packs": {"pa": "a1dabea0693d77298fd3ef8013c68157e25f68b7cc57bf8c6c5bf4dbcc886257+fmt2", "pb": "7322c199a7f32b91253b8b079d34923c5557095f92d39ffc1f0c7396e6a4f416+fmt2+a2.2200818523673"}, "gen": 3, "claims": {"pb": 2}}
+## analyze pa
+pa: 3000 files, 3000 blobs: analyzed 2999 (failed 0), cached 1, changed on disk 0, missing 0
+  by analyzer: image 3000
+complete in 515 ms
+{"packs": {"pa": "a1dabea0693d77298fd3ef8013c68157e25f68b7cc57bf8c6c5bf4dbcc886257+fmt2+a3000.3298536678596121", "pb": "7322c199a7f32b91253b8b079d34923c5557095f92d39ffc1f0c7396e6a4f416+fmt2+a2.2200818523673"}, "gen": 4, "claims": {"pa": 3000, "pb": 2}}
+['meta', 'packs', 'subpacks', 'releases', 'files', 'assets', 'handles', 'representations', 'companions', 'file_refs', 'regions', 'tags', 'facets']
+['id', 'pack_id', 'subpack_id', 'rel_path', 'path_key', 'size', 'hash', 'sha256', 'media', 'ext', 'asset_id', 'roles', 'mtime_ns']
+('pb', 3001, 2, 41, 'copy.png', 'copy.png', 74, 'b3:ca202ae2c1e9f5892f8198772afe4f1e21decc3ac19c679f30985e624fe2fe25', None, 'image', 'png', 'ast_488hatw1', 4, None)
+('pa', 3003, 3, 42, 'set00/sub00/crate_000000_crate.png', 'set00/sub00/crate_000000_crate.png', 74, 'b3:ca202ae2c1e9f5892f8198772afe4f1e21decc3ac19c679f30985e624fe2fe25', None, 'image', 'png', 'ast_bpgrvt3y', 4, None)
+['asset_id', 'name', 'value', 'source']
+ast_488hatw1 []
+ast_bpgrvt3y []
+['asset_id', 'format', 'file_id']
+ast_488hatw1 [('ast_488hatw1', 'png', 3001)]
+ast_bpgrvt3y [('ast_bpgrvt3y', 'png', 3003)]

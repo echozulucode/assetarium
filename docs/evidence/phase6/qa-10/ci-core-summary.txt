@@ -1,0 +1,3 @@
+ci-core (f429b17 source; fmt + clippy -D warnings + cargo test --workspace --exclude assetarium): exit 0; passed 898 failed 0 ignored 5; real	34m29.536s
+ignored: record_fbx_golden, measure_large_fbx, thumbs_job_rate_does_not_decay, wp74_bench_setup, wp74_bench_get_cards (all marked #[ignore] by design)
+no 'warning'/'error' lines from fmt or clippy in the log

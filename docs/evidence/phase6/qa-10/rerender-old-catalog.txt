@@ -1,0 +1,28 @@
+QA-10 check 7/8: an older catalog (built, analysed and thumbnailed by the pre-WP-76 build bfd696d =
+QA-9's binaries, sha256 prefixes cli 26b003cfd3bb9e5e, bridge 209867d3ceb7bfcb) opened with f429b17.
+Catalog cats/synold: pack qa10 = gen_pack10.py (46 files, 42 assets).
+
+Old build: add 46 files / 42 assets; analyze 33 blobs (failed 0; no blend analyzer); thumbs: rendered 20,
+placeholders 21, failed 1 (ZWS walk10_lzma: failure key b3:c9923c5a... "unsupported").
+
+New build, first `scan`: catalog_sig byte-identical (see catalogs/synold-before.json, synold-after1.json),
+meta generation unchanged (2), cache user_version 2, index user_version 1, claims backfilled 33, flag claims=v1.
+
+New build `thumbs qa10` (default sizes 128+256), before re-analysis:
+  run1: rendered 26, cached 12, placeholders 3, failed 1   (26 = 8 FBX-only placeholder->render, 10 .blend
+        (9 TEST + no_thumb), 3 DXF (key rev), 4 TMX (key rev; escape_iso fails "empty" as on a fresh
+        catalog), 1 ZWS retried under the new #swf2 failure key and rendered)
+  run2: rendered 0, cached 38, placeholders 3, failed 1
+Then `analyze qa10` (bumped analyzers): analyzed 23 (blend 10, dxf 3, swf 5, tiled 5), cached 20.
+  run3: rendered 0, cached 38   run4: rendered 0, cached 38   -> TMX/DXF re-render exactly once, also across
+  the TILED v2 -> v3 re-analysis. The old "unsupported" row under the old SWF key stays in thumb_failures
+  (orphan, harmless). Thumbs keys: 23 old kept, 26 added (catalogs/synold-thumbs0.json, synold-thumbs2.json).
+Placeholders 3 = the three TXT-only assets.
+
+Big catalogs (old build created; new build opened):
+  bigA = genbig 250000 (65,536 distinct blobs) + deps2k (gen_deps 834; 2 blobs shared), nothing analysed:
+    first scan: sigs byte-identical, generation 2 -> 2, claims 0, flag v1 (catalogs/bigA-*.json)
+  bigB = bigA + old-build `analyze big` (65,536 rows): first scan backfills 65,538 claims (big 65,536,
+    deps2k 2 = the shared rows), sigs byte-identical, generation 3 -> 3; second scan: same claims, flag v1.
+    backfill-timing.txt: scan1 3.21 s vs scan2 3.37 s, scan3 2.37 s on a warm page cache (user CPU
+    1.87 / 1.70 / 1.67 s), i.e. the one-time backfill of 65k claims is within noise (< 0.3 s CPU).

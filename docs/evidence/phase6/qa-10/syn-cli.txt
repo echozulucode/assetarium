@@ -1,0 +1,10 @@
+licence file found: License.txt (looks like CC0-1.0); record it with --license CC0-1.0 or 'assetarium-cli pack license'
+added qa10 release 1.0.0: 46 files, 42 assets (0 ignored, 0 unindexable)
+qa10: 43 files, 43 blobs: analyzed 43 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: blend 10, dxf 3, fbx 9, gltf 1, image 8, mtl 1, obj 1, swf 5, tiled 5
+complete in 66 ms
+0.06 s 19268 KB
+thumbs: qa10 11/42
+thumbs: 42 assets: rendered 38, cached 0, placeholders 3, failed 1; render p50 4.8 ms, p95 36.6 ms; 74 KB written in 456 ms
+0.46 s 35892 KB
+thumbs: 42 assets: rendered 0, cached 38, placeholders 3, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 17 ms

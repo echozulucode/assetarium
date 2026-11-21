@@ -1,0 +1,12 @@
+q-tmx-staggered-2048x4-real:2048	ast_s52jz6ca	status=200	bytes=102513	wall=1.45s	bridge_cpu=1.42s	VmHWM=104076kB	load1=3.07
+q-tmx-isometric-2048x4-real:2048	ast_nbkfq63t	status=200	bytes=3702738	wall=1.02s	bridge_cpu=0.99s	VmHWM=104064kB	load1=3.07
+q-tmx-hexagonal-2048x4-real:2048	ast_jjx09m16	status=200	bytes=5045851	wall=0.87s	bridge_cpu=0.86s	VmHWM=104288kB	load1=3.07
+q-dxf-bin-1m98-pairs:2048	ast_5jhd5cj1	status=200	bytes=1175373	wall=0.71s	bridge_cpu=0.68s	VmHWM=152760kB	load1=2.99
+q-dxf-bin-r12-escapes:2048	ast_jz9am3rn	status=200	bytes=2930023	wall=0.59s	bridge_cpu=0.57s	VmHWM=143712kB	load1=2.99
+q-swf-zws-128mib:1024:1	ast_knrk6w8s	status=200	bytes=22997	wall=0.64s	bridge_cpu=0.62s	VmHWM=276944kB	load1=2.99
+q-swf-zws-128mib:2048	ast_sc3be61j	status=200	bytes=86837	wall=0.77s	bridge_cpu=0.75s	VmHWM=276760kB	load1=2.91
+r-hex-16m-cells:2048	ast_0s1aagxx	status=200	bytes=159557	wall=0.76s	bridge_cpu=0.73s	VmHWM=137448kB	load1=2.91
+q-fbx-3m9-tris:256	ast_rb49m16x	status=200	bytes=6154	wall=1.51s	bridge_cpu=1.49s	VmHWM=470508kB	load1=2.83
+q-fbx-chain-100k:256	ast_67thp1fq	status=200	bytes=1378	wall=0.57s	bridge_cpu=0.56s	VmHWM=165052kB	load1=2.83
+q-blend-test-1024-zstd:2048	ast_2r9a4vts	status=200	bytes=14679873	wall=0.14s	bridge_cpu=0.11s	VmHWM=98204kB	load1=2.83
+q-tmx-iso-infinite-far:2048	ast_xg8wcx7q	status=200	bytes=54540	wall=0.18s	bridge_cpu=0.17s	VmHWM=70100kB	load1=2.83

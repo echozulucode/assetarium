@@ -1,0 +1,38 @@
+/tmp/qa10/scripts/probes10.py:22: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  for p in im.getdata():
+/tmp/qa10/scripts/probes10.py:40: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  xs = [(i % 512, p) for i, p in enumerate(im.getdata()) if p[3] > 200 and (p[0] < 200 or p[2] < 200)]
+## FBX 256 thumbnails: dominant opaque colours (quantized) and opaque pixel count
+  crate_b7400          image/webp (256, 256) ([((0, 32, 0), 14719), ((0, 64, 0), 14661)], 39174)
+  barrel_b7500z        image/webp (256, 256) ([((160, 32, 0), 14762), ((128, 32, 0), 14480)], 39174)
+  rock_ascii           image/webp (256, 256) ([((96, 96, 192), 34566), ((64, 64, 128), 12714)], 48298)
+  fence_fallback       image/webp (256, 256) ([((96, 0, 32), 14663), ((128, 0, 64), 14626)], 39174)
+  escape_rel           image/webp (256, 256) ([((192, 96, 96), 15000), ((128, 64, 64), 14617)], 39174)
+  escape_abs           image/webp (256, 256) ([((192, 96, 96), 15000), ((128, 64, 64), 14617)], 39174)
+  escape_dotdot_deep   image/webp (256, 256) ([((192, 96, 96), 15000), ((128, 64, 64), 14617)], 39174)
+  embedded             image/webp (256, 256) ([((0, 32, 0), 14719), ((0, 64, 0), 14661)], 39174)
+  tree                 image/webp (256, 256) ([((192, 192, 192), 9245)], 9245)
+## .blend 1024 view: corners (expect TL red, TR green, BL blue, BR yellow)
+  v0500_new_gzip     image/png (1024, 544) TL(255, 0, 0) TR(0, 255, 0) BL(0, 0, 255) BR(255, 255, 0)
+  v0500_new_plain    image/png (1024, 544) TL(255, 0, 0) TR(0, 255, 0) BL(0, 0, 255) BR(255, 255, 0)
+  v0500_new_zstd     image/png (1024, 544) TL(255, 0, 0) TR(0, 255, 0) BL(0, 0, 255) BR(255, 255, 0)
+  v279_l4be_gzip     image/png (1024, 544) TL(255, 0, 0) TR(0, 255, 0) BL(0, 0, 255) BR(255, 255, 0)
+  v279_l4be_plain    image/png (1024, 544) TL(255, 0, 0) TR(0, 255, 0) BL(0, 0, 255) BR(255, 255, 0)
+  v279_l4be_zstd     image/png (1024, 544) TL(255, 0, 0) TR(0, 255, 0) BL(0, 0, 255) BR(255, 255, 0)
+  v300_l8le_gzip     image/png (1024, 544) TL(255, 0, 0) TR(0, 255, 0) BL(0, 0, 255) BR(255, 255, 0)
+  v300_l8le_plain    image/png (1024, 544) TL(255, 0, 0) TR(0, 255, 0) BL(0, 0, 255) BR(255, 255, 0)
+  v300_l8le_zstd     image/png (1024, 544) TL(255, 0, 0) TR(0, 255, 0) BL(0, 0, 255) BR(255, 255, 0)
+## SWF frames 512: red/blue square x position (centroid of non-white pixels) per sampled frame
+  walk10: f1:x32:red f2:x80:red f3:x128:red f5:x228:red f6:x280:blue f7:x328:blue f9:x428:blue f10:x480:blue
+  walk10_lzma: f1:x32:red f2:x80:red f3:x128:red f5:x228:red f6:x280:blue f7:x328:blue f9:x428:blue f10:x480:blue
+  walk200: f1:x32:red f2:x32:red f4:x36:red f99:x252:red f101:x256:blue f103:x260:blue f198:x472:blue f200:x480:blue
+## TMX iso 1024: probes
+  top-centre: (0, 0, 0, 0)
+  left-mid: (0, 0, 0, 0)
+  corner-TL: (0, 0, 0, 0)
+  centre: (30, 30, 220, 255)
+  right-mid: (0, 0, 0, 0)
+  bottom-centre: (0, 0, 0, 0)
+## DXF views identical across encodings (2048)
+  r12==ascii True  r2000==ascii True
+VmHWM:	 22580 kB

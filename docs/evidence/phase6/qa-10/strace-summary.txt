@@ -1,0 +1,67 @@
+== strace-analyze.txt: 688 %file syscalls (strace -f -e trace=%file)
+paths outside the pack root /tmp/qa10/syn/qa10 (hpacks/q-fbx-textures-400 for tex400), the catalog dir and system libs (count path):
+     58 
+     56 /tmp/qa10
+     56 /tmp
+     50 /tmp/qa10/syn
+      8 /tmp/qa10/cats/synS
+      6 /tmp/qa10/cats
+      2 /tmp/qa10/bin/assetarium-cli
+      1 qa10
+      1 analyze
+      1 /etc/ld.so.preload
+      1 /etc/ld.so.cache
+      1 -q
+syscalls naming outside|evil|passwd|nope_: 0
+kinds of syscall on /tmp, /tmp/qa10, /tmp/qa10/syn (ancestor canonicalisation):      12 newfstatat     150 readlink 
+
+== strace-thumbs.txt: 2510 %file syscalls (strace -f -e trace=%file)
+paths outside the pack root /tmp/qa10/syn/qa10 (hpacks/q-fbx-textures-400 for tex400), the catalog dir and system libs (count path):
+    147 /tmp/qa10
+    147 /tmp
+    103 
+     96 /tmp/qa10/syn
+     53 /tmp/qa10/cats/synS
+     51 /tmp/qa10/cats
+      2 /tmp/qa10/bin/assetarium-cli
+      2 --size
+      1 thumbs
+      1 qa10
+      1 256
+      1 1024
+syscalls naming outside|evil|passwd|nope_: 0
+kinds of syscall on /tmp, /tmp/qa10, /tmp/qa10/syn (ancestor canonicalisation):     102 newfstatat     288 readlink 
+
+== strace-tex400.txt: 246 %file syscalls (strace -f -e trace=%file)
+paths outside the pack root /tmp/qa10/syn/qa10 (hpacks/q-fbx-textures-400 for tex400), the catalog dir and system libs (count path):
+     11 /tmp/qa10
+     11 /tmp
+     10 /tmp/qa10/cats/tex400
+     10 
+      8 /tmp/qa10/cats
+      3 /tmp/qa10/hpacks
+      2 /tmp/qa10/bin/assetarium-cli
+      1 thumbs
+      1 t400
+      1 /etc/ld.so.preload
+      1 /etc/ld.so.cache
+      1 -q
+syscalls naming outside|evil|passwd|nope_: 0
+kinds of syscall on /tmp, /tmp/qa10, /tmp/qa10/syn (ancestor canonicalisation):      16 newfstatat       6 readlink 
+
+== strace-bridge.txt: 46839 %file syscalls (strace -f -e trace=%file)
+paths outside the pack root /tmp/qa10/syn/qa10 (hpacks/q-fbx-textures-400 for tex400), the catalog dir and system libs (count path):
+   2300 /tmp/qa10
+   2300 /tmp
+   2146 /tmp/qa10/cats/synS2
+   2144 /tmp/qa10/cats
+    177 
+    156 /tmp/qa10/syn
+      2 /tmp/qa10/bin/assetarium-bridge
+      1 127.0.0.1:1444
+      1 /etc/ld.so.preload
+      1 /etc/ld.so.cache
+      1 --addr
+syscalls naming outside|evil|passwd|nope_: 0
+kinds of syscall on /tmp, /tmp/qa10, /tmp/qa10/syn (ancestor canonicalisation):    4288 newfstatat     468 readlink 
+
