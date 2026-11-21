@@ -2419,3 +2419,7 @@ CREATE TABLE IF NOT EXISTS cache_flags (name TEXT PRIMARY KEY, value TEXT NOT NU
   - `cargo tree -i lzma-rs`: only asset-analyze and asset-render depend on it;
   - `cargo tree -e features -i swf`: no `lzma` feature;
   - `cargo tree -i ruzstd`: no `twox-hash`.
+
+#### 19.26.14 Amendment after the 76U bridge run (lead, 2026-11-21)
+
+The hidden-formats dialog's reset button reads "Reset to meta, txt, url, xml" (the shared list formatter, as in the status note), not "… url and xml". The MCP line 7 and the `include_hidden_formats` description keep the "meta, txt, url and xml" wording.
