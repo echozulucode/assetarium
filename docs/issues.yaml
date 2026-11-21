@@ -438,7 +438,9 @@ issues:
       PNGs p95 is 1.6 ms. QA-9 D-1: a view of only unanalysed 3DS/TMX/TSX/MAT cards stays at p95
       10.5-12 ms after the pass too (empty versions are not memoised); it clears after analyze. Accepted
       for the prototype (lead, 2026-11-20); the fix is connection reuse for version lookups, or memoising
-      the empty version per generation.
+      the empty version per generation. WP-76C2/77C: memoised pending versions and one session per call;
+      unanalysed and after-pass states now meet the bar. On an analysed dependency catalog the first
+      ~1.5 s still measure p95 12-29 ms (QA-10 measured 16-46 ms on the pre-WP-76 build too).
     attempts: []
     resolution: null
     lesson: null
@@ -464,4 +466,15 @@ issues:
       analysing a 929-blob pack reloaded a 250k-file pack (17 s) over 2 shared blobs.
     attempts: []
     resolution: "Scope the analysis marker to the pack's own blobs' rows changed in this job, or skip the reload when only shared rows changed"
+    lesson: null
+  - id: 35
+    date: 2026-11-21
+    title: "Scrubber cannot tell a 404 frame from a 503 in the app"
+    status: open
+    description: |
+      WP-77C L7: an <img> error has no HTTP status and the app CSP connect-src does not allow thumb:, so in the
+      Tauri app a missing frame is retried 3 times (0.5, 1, 2 s) before it is marked failed. Adding thumb: to
+      connect-src would let the scrubber read the status; kept out for now to keep the CSP tight.
+    attempts: []
+    resolution: null
     lesson: null
