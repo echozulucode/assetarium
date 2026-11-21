@@ -1,0 +1,18 @@
+QA-8 evidence notes (candidate b5595a5; 2 vCPU, 8 GB, nothing else building)
+
+cards-deps.jsonl
+- Lines labelled head-noanalysis-* (big catalog, 250k png + 44k deps-format assets): only the first per-format line
+  (head-noanalysis-obj) is valid. The harness piped the bench into a one-line reader, SIGPIPE killed the runner before
+  it stopped its bridge, so later bridges failed to bind and the 3ds..png lines measured the first bridge. Discard them.
+- Lines labelled dcat-* (deps-only catalog, 48k files, 44k assets) were rerun with a fixed runner (one fresh bridge per line).
+
+N1 (index sync replacing a large pack): measured on a copy of the big catalog index (298k files, 294k representations,
+12k file_refs), PRAGMA foreign_keys=ON, defer_foreign_keys=ON, inside a transaction:
+  DELETE FROM files WHERE id=? x 2000 (pack deps):                         18.3 s (13.4 s in a second run)
+  same after CREATE INDEX ON representations(file_id), file_refs(target_file_id):  0.035 s
+  `assetarium-cli scan` after `analyze deps` was killed after 10 min in delete_pack (gdb: delete_pack ->
+  sqlite3BtreeNext; /proc io rchar 852 GB). Child FK columns without an index: representations.file_id,
+  file_refs.target_file_id, handles.asset_id, regions.parent_id.
+
+D1 OBJ/3DS 8.3 path: gdb-card-versions-obj.txt (card-versions thread in OnceLock<HashMap> init inside
+PackView::resolve_dep, i.e. resolve_short_name's per-view folder map, rebuilt for every asset by prepare_rec).

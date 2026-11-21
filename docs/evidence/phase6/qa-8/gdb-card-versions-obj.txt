@@ -1,0 +1,290 @@
+[New LWP 1001]
+[New LWP 1000]
+[New LWP 999]
+[New LWP 998]
+[New LWP 997]
+[New LWP 996]
+[New LWP 995]
+[New LWP 994]
+[New LWP 993]
+[New LWP 992]
+[New LWP 991]
+[New LWP 990]
+[New LWP 988]
+[New LWP 987]
+[New LWP 986]
+[New LWP 985]
+[New LWP 984]
+[New LWP 983]
+[New LWP 982]
+[New LWP 981]
+[New LWP 980]
+[New LWP 979]
+[New LWP 978]
+[New LWP 976]
+[New LWP 975]
+[New LWP 963]
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+0x00007f3605898e51 in __futex_abstimed_wait_common64 (private=128, cancel=true, abstime=0x0, op=265, expected=985, futex_word=0x7f35f71f8990) at ./nptl/futex-internal.c:57
+
+Thread 27 (Thread 0x7f36057ff6c0 (LWP 963) "thumb-0"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628df9fa1a9 in <parking_lot::condvar::Condvar>::wait_until_internal ()
+#2  0x00005628df787d2b in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::thumbs::ThumbPool>::new::{closure#0}, ()> ()
+#3  0x00005628df7bb304 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::thumbs::ThumbPool>::new::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 26 (Thread 0x7f36047fe6c0 (LWP 975) "assetarium-brid"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfa084b7 in <rayon_core::sleep::Sleep>::sleep::<<rayon_core::registry::WorkerThread>::wait_until_cold::{closure#0}> ()
+#2  0x00005628dfa0c89d in <rayon_core::registry::WorkerThread>::wait_until_cold ()
+#3  0x00005628dfa0bc52 in <rayon_core::registry::ThreadBuilder>::run ()
+#4  0x00005628dfa0b277 in std::sys::backtrace::__rust_begin_short_backtrace::<<rayon_core::registry::DefaultSpawn as rayon_core::registry::ThreadSpawn>::spawn::{closure#0}, ()> ()
+#5  0x00005628dfa0b80b in <std::thread::lifecycle::spawn_unchecked<<rayon_core::registry::DefaultSpawn as rayon_core::registry::ThreadSpawn>::spawn::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#6  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#7  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#8  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 25 (Thread 0x7f36045fd6c0 (LWP 976) "assetarium-brid"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfa084b7 in <rayon_core::sleep::Sleep>::sleep::<<rayon_core::registry::WorkerThread>::wait_until_cold::{closure#0}> ()
+#2  0x00005628dfa0c89d in <rayon_core::registry::WorkerThread>::wait_until_cold ()
+#3  0x00005628dfa0bc52 in <rayon_core::registry::ThreadBuilder>::run ()
+#4  0x00005628dfa0b277 in std::sys::backtrace::__rust_begin_short_backtrace::<<rayon_core::registry::DefaultSpawn as rayon_core::registry::ThreadSpawn>::spawn::{closure#0}, ()> ()
+#5  0x00005628dfa0b80b in <std::thread::lifecycle::spawn_unchecked<<rayon_core::registry::DefaultSpawn as rayon_core::registry::ThreadSpawn>::spawn::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#6  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#7  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#8  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 24 (Thread 0x7f35f7fff6c0 (LWP 978) "card-versions"):
+#0  0x00005628df841621 in core::slice::memchr::memrchr ()
+#1  0x00005628df3fc1cc in <core::str::pattern::CharSearcher as core::str::pattern::ReverseSearcher>::next_match_back ()
+#2  0x00005628df30cf9e in <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<std::collections::hash::map::HashMap<alloc::string::String, alloc::vec::Vec<alloc::string::String>>>>::initialize<<std::sync::once_lock::OnceLock<std::collections::hash::map::HashMap<alloc::string::String, alloc::vec::Vec<alloc::string::String>>>>::get_or_init<<asset_catalog::analysis::PackView>::resolve_short_name::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0} ()
+#3  0x00005628dfc25d99 in <std::sys::sync::once::futex::Once>::call ()
+#4  0x00005628df24f493 in <std::sync::once_lock::OnceLock<std::collections::hash::map::HashMap<alloc::string::String, alloc::vec::Vec<alloc::string::String>>>>::initialize::<<std::sync::once_lock::OnceLock<std::collections::hash::map::HashMap<alloc::string::String, alloc::vec::Vec<alloc::string::String>>>>::get_or_init<<asset_catalog::analysis::PackView>::resolve_short_name::{closure#0}>::{closure#0}, !> ()
+#5  0x00005628df333f36 in <asset_catalog::analysis::PackView>::resolve_dep ()
+#6  0x00005628df3866b6 in asset_catalog::preview::prepare_rec ()
+#7  0x00005628df38d3e2 in asset_catalog::preview::thumb_versions ()
+#8  0x00005628df7c1439 in <assetarium_app::commands::Session>::card_versions ()
+#9  0x00005628df78622e in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::commands::Session>::warm_versions::{closure#1}, ()> ()
+#10 0x00005628df7bb1a4 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::commands::Session>::warm_versions::{closure#1}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#11 0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#12 0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#13 0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 23 (Thread 0x7f35f7dfe6c0 (LWP 979) "index-refresh"):
+#0  0x00007f36058ecbdf in __GI___clock_nanosleep (clock_id=1, flags=0, req=0x7f35f7dfda20, rem=0x7f35f7dfda20) at ../sysdeps/unix/sysv/linux/clock_nanosleep.c:78
+#1  0x00005628df78c393 in std::sys::backtrace::__rust_begin_short_backtrace::<assetarium_app::commands::start_with::{closure#4}, ()> ()
+#2  0x00005628df7bb5d9 in <std::thread::lifecycle::spawn_unchecked<assetarium_app::commands::start_with::{closure#4}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#3  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#4  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#5  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 22 (Thread 0x7f35f7bfd6c0 (LWP 980) "assetarium-brid"):
+#0  0x00007f360592bb74 in accept4 (fd=8, addr=..., addr_len=0x7f35f7bfc8e4, flags=524288) at ../sysdeps/unix/sysv/linux/accept4.c:31
+#1  0x00005628dfc2cac4 in <std::net::tcp::TcpListener>::accept ()
+#2  0x00005628dfcfa75e in std::sys::backtrace::__rust_begin_short_backtrace::<<tiny_http::Server>::from_listener<tiny_http::connection::Listener>::{closure#0}, ()> ()
+#3  0x00005628dfd014e7 in <std::thread::lifecycle::spawn_unchecked<<tiny_http::Server>::from_listener<tiny_http::connection::Listener>::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 21 (Thread 0x7f35f79fc6c0 (LWP 981) "assetarium-brid"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfcfad55 in std::sys::backtrace::__rust_begin_short_backtrace::<<tiny_http::util::task_pool::TaskPool>::add_thread::{closure#0}, ()> ()
+#2  0x00005628dfd01659 in <std::thread::lifecycle::spawn_unchecked<<tiny_http::util::task_pool::TaskPool>::add_thread::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#3  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#4  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#5  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 20 (Thread 0x7f35f77fb6c0 (LWP 982) "assetarium-brid"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfcfad55 in std::sys::backtrace::__rust_begin_short_backtrace::<<tiny_http::util::task_pool::TaskPool>::add_thread::{closure#0}, ()> ()
+#2  0x00005628dfd01659 in <std::thread::lifecycle::spawn_unchecked<<tiny_http::util::task_pool::TaskPool>::add_thread::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#3  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#4  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#5  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 19 (Thread 0x7f35f75fa6c0 (LWP 983) "assetarium-brid"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfcfad55 in std::sys::backtrace::__rust_begin_short_backtrace::<<tiny_http::util::task_pool::TaskPool>::add_thread::{closure#0}, ()> ()
+#2  0x00005628dfd01659 in <std::thread::lifecycle::spawn_unchecked<<tiny_http::util::task_pool::TaskPool>::add_thread::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#3  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#4  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#5  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 18 (Thread 0x7f35f73f96c0 (LWP 984) "assetarium-brid"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfcfad55 in std::sys::backtrace::__rust_begin_short_backtrace::<<tiny_http::util::task_pool::TaskPool>::add_thread::{closure#0}, ()> ()
+#2  0x00005628dfd01659 in <std::thread::lifecycle::spawn_unchecked<<tiny_http::util::task_pool::TaskPool>::add_thread::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#3  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#4  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#5  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 17 (Thread 0x7f35f71f86c0 (LWP 985) "bridge-0"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 16 (Thread 0x7f35f6ff76c0 (LWP 986) "bridge-1"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 15 (Thread 0x7f35f6df66c0 (LWP 987) "bridge-2"):
+#0  0x00007f36058ab264 in _int_free (av=0x7f35c0000030, p=0x7f35c09c8180, have_lock=0) at ./malloc/malloc.c:4499
+#1  0x00007f36058adeae in __GI___libc_free (mem=0x7f35c09c8190) at ./malloc/malloc.c:3398
+#2  0x00005628df28a669 in core::ptr::drop_glue::<std::collections::hash::map::HashMap<alloc::string::String, alloc::vec::Vec<alloc::string::String>>> ()
+#3  0x00005628df386f8b in asset_catalog::preview::prepare_rec ()
+#4  0x00005628df38d3e2 in asset_catalog::preview::thumb_versions ()
+#5  0x00005628df7c1439 in <assetarium_app::commands::Session>::card_versions ()
+#6  0x00005628df7ff174 in assetarium_app::commands::get_cards ()
+#7  0x00005628df7fa2f1 in assetarium_app::commands::dispatch ()
+#8  0x00005628df76fe36 in assetarium_app::commands::guarded::<assetarium_app::commands::Reply, assetarium_app::bridge::handle::{closure#6}> ()
+#9  0x00005628df78b774 in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#10 0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#11 0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#12 0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#13 0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 14 (Thread 0x7f35f6bf56c0 (LWP 988) "bridge-3"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 13 (Thread 0x7f35f69f46c0 (LWP 990) "bridge-4"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 12 (Thread 0x7f35f67f36c0 (LWP 991) "bridge-5"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 11 (Thread 0x7f35f65f26c0 (LWP 992) "bridge-6"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 10 (Thread 0x7f35f63f16c0 (LWP 993) "bridge-7"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 9 (Thread 0x7f35f61f06c0 (LWP 994) "bridge-8"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 8 (Thread 0x7f35f5fef6c0 (LWP 995) "bridge-9"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 7 (Thread 0x7f35f5dee6c0 (LWP 996) "bridge-10"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 6 (Thread 0x7f35f5bed6c0 (LWP 997) "bridge-11"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 5 (Thread 0x7f35f59ec6c0 (LWP 998) "bridge-12"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 4 (Thread 0x7f35f57eb6c0 (LWP 999) "bridge-13"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 3 (Thread 0x7f35f55ea6c0 (LWP 1000) "bridge-14"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 2 (Thread 0x7f35f53e96c0 (LWP 1001) "bridge-15"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x00005628dfd059e5 in <tiny_http::Server>::recv ()
+#2  0x00005628df78902f in std::sys::backtrace::__rust_begin_short_backtrace::<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()> ()
+#3  0x00005628df7bb470 in <std::thread::lifecycle::spawn_unchecked<<assetarium_app::bridge::Bridge>::run::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#4  0x00005628dfc45ac4 in <std::sys::thread::unix::Thread>::new::thread_start ()
+#5  0x00007f360589cb84 in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:447
+#6  0x00007f3605929ecc in clone3 () at ../sysdeps/unix/sysv/linux/x86_64/clone3.S:78
+
+Thread 1 (Thread 0x7f3605a50e00 (LWP 960) "assetarium-brid"):
+#0  0x00007f3605898e51 in __futex_abstimed_wait_common64 (private=128, cancel=true, abstime=0x0, op=265, expected=985, futex_word=0x7f35f71f8990) at ./nptl/futex-internal.c:57
+#1  __futex_abstimed_wait_common (cancel=true, private=128, abstime=0x0, clockid=0, expected=985, futex_word=0x7f35f71f8990) at ./nptl/futex-internal.c:87
+#2  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7f35f71f8990, expected=985, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=128) at ./nptl/futex-internal.c:139
+#3  0x00007f360589e883 in __pthread_clockjoin_ex (threadid=139869756032704, thread_return=0x0, clockid=0, abstime=0x0, block=<optimized out>) at ./nptl/pthread_join_common.c:102
+#4  0x00005628df7ca14a in <std::thread::lifecycle::JoinInner<()>>::join ()
+#5  0x00005628df7cd669 in <assetarium_app::bridge::Bridge>::run ()
+#6  0x00005628df83364b in assetarium_bridge::main ()
+#7  0x00005628df832253 in std::sys::backtrace::__rust_begin_short_backtrace::<fn() -> std::process::ExitCode, std::process::ExitCode> ()
+#8  0x00005628df832349 in std::rt::lang_start::<std::process::ExitCode>::{closure#0} ()
+#9  0x00005628dfc3b087 in std::rt::lang_start_internal ()
+#10 0x00005628df833db5 in main ()
+[Inferior 1 (process 960) detached]

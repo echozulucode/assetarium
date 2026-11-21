@@ -1,0 +1,12 @@
+qa/maps/escape               card thumbVersion='bf86c1d772e1'   served etag=None cc=no-cache
+qa/maps/level                card thumbVersion='90f623edec37'   served etag="90f623edec37" cc=max-age=31536000, immutable
+qa/maps/tiles                card thumbVersion='f1ae4197ef85'   served etag="f1ae4197ef85" cc=max-age=31536000, immutable
+qa/materials/red             card thumbVersion='650d4dc75565'   served etag="650d4dc75565" cc=max-age=31536000, immutable
+qa/models3ds/crate1          card thumbVersion='d71781ee4a03'   served etag="d71781ee4a03" cc=max-age=31536000, immutable
+qa/models3ds/crate2          card thumbVersion='8892fecfa046'   served etag="8892fecfa046" cc=max-age=31536000, immutable
+qa/models3ds/crate9          card thumbVersion='c265dfa7150b'   served etag="c265dfa7150b" cc=max-age=31536000, immutable
+qa/models3ds/escape          card thumbVersion='9f0dc6e8d61c'   served etag="9f0dc6e8d61c" cc=max-age=31536000, immutable
+qa/modelsobj/box             card thumbVersion='7b025ae7d8de'   served etag="7b025ae7d8de" cc=max-age=31536000, immutable
+qa/modelsobjdirect/box       card thumbVersion='7015aebf0e1a'   served etag="7015aebf0e1a" cc=max-age=31536000, immutable
+qa/modelsobjnone/box         card thumbVersion='299f1744e7b7'   served etag="299f1744e7b7" cc=max-age=31536000, immutable
+VmHWM:	 55256 kB

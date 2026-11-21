@@ -1,0 +1,48 @@
+### cc0-html
+licence file found: License.html (looks like CC0-1.0); record it with --license CC0-1.0 or 'assetarium-cli pack license'
+added cc0-html release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= CC0-1.0 ambiguous= False [('License.html', 'license', 'CC0-1.0', 'lic domain: https://creativecommons.org/publicdomain/zero/1.0/ cc0 1.0')]
+### cc0-kenney
+licence file found: License.txt (looks like CC0-1.0); record it with --license CC0-1.0 or 'assetarium-cli pack license'
+added cc0-kenney release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= CC0-1.0 ambiguous= False [('License.txt', 'license', 'CC0-1.0', 'kenney game assets license: (creative commons zero, cc0) http://creati')]
+### cc0-legalcode
+licence file found: LICENSE (looks like CC0-1.0); record it with --license CC0-1.0 or 'assetarium-cli pack license'
+added cc0-legalcode release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= CC0-1.0 ambiguous= False [('LICENSE', 'license', 'CC0-1.0', 'creative commons legal code cc0 1.0 universal creative commons corpora')]
+### cc0-readme
+licence file found: README.md (looks like CC0-1.0); record it with --license CC0-1.0 or 'assetarium-cli pack license'
+added cc0-readme release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= CC0-1.0 ambiguous= False [('README.md', 'readme', 'CC0-1.0', '# pack all assets are released under cc0 1.0 (public domain).')]
+### html-attr
+added html-attr release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= None ambiguous= False [('License.html', 'license', None, '')]
+### html-comment
+added html-comment release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= None ambiguous= False [('License.html', 'license', None, '')]
+### html-href
+licence file found: License.html (looks like CC0-1.0); record it with --license CC0-1.0 or 'assetarium-cli pack license'
+added html-href release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= CC0-1.0 ambiguous= False [('License.html', 'license', 'CC0-1.0', 'le studio. https://example.invalid/shop/cc0-alternatives store')]
+### html-style
+added html-style release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= None ambiguous= False [('License.html', 'license', None, '')]
+### html-text
+added html-text release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= None ambiguous= False [('License.html', 'license', None, '')]
+### negation
+licence file found: License.txt (looks like CC0-1.0); record it with --license CC0-1.0 or 'assetarium-cli pack license'
+added negation release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= CC0-1.0 ambiguous= False [('License.txt', 'license', 'CC0-1.0', 'this pack is not cc0. this end user license agreement is a commercial ')]
+### rtf-blipuid
+added rtf-blipuid release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= None ambiguous= False [('EULA.rtf', 'license', None, '')]
+### rtf-objdata
+added rtf-objdata release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= None ambiguous= False [('EULA.rtf', 'license', None, '')]
+### rtf-pict
+added rtf-pict release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= None ambiguous= False [('EULA.rtf', 'license', None, '')]
+### txt-hex
+added txt-hex release 1.0.0: 2 files, 2 assets (0 ignored, 0 unindexable)
+  suggested= None ambiguous= False [('License.txt', 'license', None, '')]

@@ -1,0 +1,21 @@
+sheet.png asset ast_zzfb54g0
+== CLI thumbs as nobody while sheet.png is unreadable
+thumbs: 5 assets: rendered 1, cached 0, placeholders 3, failed 1; render p50 1.8 ms, p95 1.8 ms; 0 KB written in 21 ms
+== CLI thumbs again (no --force) after the fix
+thumbs: 5 assets: rendered 3, cached 1, placeholders 0, failed 1; render p50 4.3 ms, p95 9.3 ms; 1 KB written in 20 ms
+== CLI thumbs --force
+thumbs: 5 assets: rendered 0, cached 4, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 57 ms
+== bridge after --force: 512 for sheet.png v=286d0e323590
+HTTP/1.1 200 OK
+cache-control: max-age=31536000, immutable
+etag: "286d0e323590"
+/tmp/qa8/m2/s.png: RIFF (little-endian) data, Web/P image, VP8 encoding, 128x64, Scaling: [none]x[none], YUV color, decoders should clamp
+== changed on disk (same size+mtime), size 1024 never rendered (sheet.png is not raster -> try 64)
+HTTP/1.1 200 OK
+cache-control: no-cache
+95a38d289d
+== restored, same URL
+HTTP/1.1 200 OK
+cache-control: max-age=31536000, immutable
+etag: "286d0e323590"
+2cc4ecbd36

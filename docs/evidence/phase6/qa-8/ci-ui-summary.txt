@@ -1,0 +1,3 @@
+ Test Files  25 passed (25)
+      Tests  227 passed | 2 skipped (229)
+   Duration  50.57s (tests 75%, environment 21%, import 3%)

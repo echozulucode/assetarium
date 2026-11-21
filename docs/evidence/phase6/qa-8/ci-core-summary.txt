@@ -1,0 +1,5 @@
+ci-core: passed 821 failed 0 ignored 3
+real	5m10.851s
+user	7m20.884s
+sys	0m42.614s
+test thumbs_job_rate_does_not_decay ... ignored, debug-build rate gate (minutes); run with --ignored, see the module docs

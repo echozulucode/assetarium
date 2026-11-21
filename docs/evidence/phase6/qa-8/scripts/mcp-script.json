@@ -1,0 +1,10 @@
+[["tools/list",{}],
+ ["tools/call",{"name":"get_asset","arguments":{"id":"ast_rm9dwc18"}}],
+ ["tools/call",{"name":"get_asset","arguments":{"id":"ast_642sr8h7"}}],
+ ["tools/call",{"name":"get_asset","arguments":{"id":"ast_43xerh8c","include_analysis":true}}],
+ ["tools/call",{"name":"search_assets","arguments":{"query":"site"}}],
+ ["tools/call",{"name":"search_assets","arguments":{"query":"atlas"}}],
+ ["tools/call",{"name":"search_assets","arguments":{"query":"site","include_hidden_formats":true}}],
+ ["tools/call",{"name":"list_taxonomy","arguments":{}}],
+ ["tools/call",{"name":"list_packs","arguments":{}}],
+ ["tools/call",{"name":"find_related","arguments":{"id":"ast_642sr8h7","mode":"rig"}}]]

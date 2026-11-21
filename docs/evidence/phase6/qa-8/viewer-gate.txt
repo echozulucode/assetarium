@@ -1,0 +1,5 @@
+fe7-h2-empty-trimesh {"kind": "none", "format": null, "problem": "the analysis of this file is partial (limits reached or not parsed); showing the thumbnail", "note": null, "main": null}
+qa8-l3-binary-5000000 {"kind": "none", "format": null, "problem": "5000000 triangles is more than the 3D view opens (2000000); showing the thumbnail", "note": null, "main": null}
+fe7-l3-binary-1100000 {"kind": "model", "format": "stl", "problem": null, "note": null, "main": {"packPath": "fe7-l3-binary-1100000/fe7_l3_binary_1100000.stl", "rel": "fe7_l3_binary_1100000.stl", "size": 55000084}}
+qa8-h2-trimesh-with-vertex-chunk {"kind": "none", "format": null, "problem": "the analysis of this file is partial (limits reached or not parsed); showing the thumbnail", "note": null, "main": null}
+VmHWM:	 15524 kB

@@ -1,0 +1,3 @@
+syn/st-add.txt: 798 calls; outside-pack touches: 0; evil: 0
+syn/st-analyze.txt: 714 calls; outside-pack touches: 0; evil: 0
+syn/st-thumbs.txt: 4355 calls; outside-pack touches: 0; evil: 0

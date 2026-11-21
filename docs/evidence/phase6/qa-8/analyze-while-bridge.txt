@@ -1,0 +1,6 @@
+bridge threads: 1 card-versions
+  by analyzer: 3ds 4000, gltf 4000, image 256, mtl 1, obj 4000, tiled 5, unitymat 4000
+complete in 9697 ms
+9.75 s
+card-versions still running: 1
+VmHWM:	 495576 kB

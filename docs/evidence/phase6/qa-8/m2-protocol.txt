@@ -1,0 +1,41 @@
+== 1 failing: plain.png and sheet.png (TMX dependency) unreadable (chmod 000), SWF fails its paint budget
+{'plain.png': ('ast_zds71xv6', '9c2bec387b00'), 'overdraw.swf': ('ast_hcv6ph6p', 'c4f32d24bc29'), 'level.tmx': ('ast_p5y87pve', '631a3e140a37'), 'sheet.png': ('ast_zzfb54g0', '286d0e323590'), 'tiles.tsx': ('ast_995khkee', '72d8fd82d80b')}
+failing-io                   plain.png       256 v=9c2bec387b00 200 cc=no-cache                       etag=None problem=None sha=05eafd40db 1760B
+    
+failing-io                   level.tmx       256 v=631a3e140a37 200 cc=no-cache                       etag=None problem=None sha=9501684acb 2448B
+    
+failing-io                   level.tmx      2048 v=631a3e140a37 200 cc=no-cache                       etag=None problem=None sha=5a43f42486 159557B
+    
+failing-io                   overdraw.swf    256 v=c4f32d24bc29 200 cc=no-cache                       etag=None problem=None sha=05eafd40db 1760B
+    
+failing-io                   overdraw.swf   2048 v=c4f32d24bc29 200 cc=no-cache                       etag=None problem=None sha=66a5feec65 163687B
+    
+== 2 same URLs again while failing
+{'plain.png': ('ast_zds71xv6', '9c2bec387b00'), 'overdraw.swf': ('ast_hcv6ph6p', 'c4f32d24bc29'), 'level.tmx': ('ast_p5y87pve', '631a3e140a37'), 'sheet.png': ('ast_zzfb54g0', '286d0e323590'), 'tiles.tsx': ('ast_995khkee', '72d8fd82d80b')}
+failing-io-again             plain.png       256 v=9c2bec387b00 200 cc=no-cache                       etag=None problem=None sha=05eafd40db 1760B
+    
+failing-io-again             level.tmx       256 v=631a3e140a37 200 cc=no-cache                       etag=None problem=None sha=9501684acb 2448B
+    
+failing-io-again             level.tmx      2048 v=631a3e140a37 200 cc=no-cache                       etag=None problem=None sha=5a43f42486 159557B
+    
+failing-io-again             overdraw.swf    256 v=c4f32d24bc29 200 cc=no-cache                       etag=None problem=None sha=05eafd40db 1760B
+    
+failing-io-again             overdraw.swf   2048 v=c4f32d24bc29 200 cc=no-cache                       etag=None problem=None sha=66a5feec65 163687B
+    
+== 3 fixed: chmod 644
+{'plain.png': ('ast_zds71xv6', '9c2bec387b00'), 'overdraw.swf': ('ast_hcv6ph6p', 'c4f32d24bc29'), 'level.tmx': ('ast_p5y87pve', '631a3e140a37'), 'sheet.png': ('ast_zzfb54g0', '286d0e323590'), 'tiles.tsx': ('ast_995khkee', '72d8fd82d80b')}
+fixed                        plain.png       256 v=9c2bec387b00 200 cc=max-age=31536000, immutable    etag="9c2bec387b00" problem=None sha=f9da0e147a 386B
+    IMMUTABLE
+fixed                        level.tmx       256 v=631a3e140a37 200 cc=max-age=31536000, immutable    etag="631a3e140a37" problem=None sha=ba8be06056 390B
+    IMMUTABLE
+fixed                        level.tmx      2048 v=631a3e140a37 200 cc=max-age=31536000, immutable    etag="631a3e140a37" problem=None sha=cff4c87270 61301B
+    IMMUTABLE
+fixed                        overdraw.swf    256 v=c4f32d24bc29 200 cc=no-cache                       etag=None problem=None sha=05eafd40db 1760B
+    
+fixed                        overdraw.swf   2048 v=c4f32d24bc29 200 cc=no-cache                       etag=None problem=None sha=66a5feec65 163687B
+    
+== 4 changed on disk: same size, other bytes, then restored (mtime restored too)
+{'plain.png': ('ast_zds71xv6', '9c2bec387b00'), 'overdraw.swf': ('ast_hcv6ph6p', 'c4f32d24bc29'), 'level.tmx': ('ast_p5y87pve', '631a3e140a37'), 'sheet.png': ('ast_zzfb54g0', '286d0e323590'), 'tiles.tsx': ('ast_995khkee', '72d8fd82d80b')}
+changed-on-disk              plain.png       256 v=9c2bec387b00 200 cc=max-age=31536000, immutable    etag="9c2bec387b00" problem=None sha=f9da0e147a 386B
+{'plain.png': ('ast_zds71xv6', '9c2bec387b00'), 'overdraw.swf': ('ast_hcv6ph6p', 'c4f32d24bc29'), 'level.tmx': ('ast_p5y87pve', '631a3e140a37'), 'sheet.png': ('ast_zzfb54g0', '286d0e323590'), 'tiles.tsx': ('ast_995khkee', '72d8fd82d80b')}
+restored                     plain.png       256 v=9c2bec387b00 200 cc=max-age=31536000, immutable    etag="9c2bec387b00" problem=None sha=f9da0e147a 386B

@@ -1,0 +1,58 @@
+fe7-arc-angle-1e300	analyze	rc=0	0.01	15228	panic=0	fe7-arc-angle-1e300: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: dxf 1 complete in 7 ms 
+fe7-arc-angle-1e300	thumbs	rc=0	0.01	18716	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 3.4 ms, p95 3.7 ms; 0 KB written in 9 ms 
+fe7-h1a-insert-polyline	analyze	rc=0	0.12	25972	panic=0	fe7-h1a-insert-polyline: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: dxf 1 complete in 121 ms 
+fe7-h1a-insert-polyline	thumbs	rc=0	0.42	89788	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 194.4 ms, p95 220.6 ms; 0 KB written in 418 ms 
+fe7-h1b-insert-comments	analyze	rc=0	0.06	45244	panic=0	fe7-h1b-insert-comments: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: dxf 1 complete in 60 ms 
+fe7-h1b-insert-comments	thumbs	rc=0	0.16	53696	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 73.0 ms, p95 76.9 ms; 0 KB written in 152 ms 
+fe7-h2-empty-trimesh	analyze	rc=0	0.01	21144	panic=0	fe7-h2-empty-trimesh: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: 3ds 1 complete in 10 ms 
+fe7-h2-empty-trimesh	thumbs	rc=0	0.01	23276	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 10 ms 
+fe7-h3-image-use-19000	analyze	rc=0	0.01	16596	panic=0	fe7-h3-image-use-19000: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: svg 1 complete in 10 ms 
+fe7-h3-image-use-19000	thumbs	rc=0	0.60	93344	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 249.1 ms, p95 343.3 ms; 0 KB written in 594 ms 
+fe7-h3-image-use-chain	analyze	rc=0	0.00	15468	panic=0	fe7-h3-image-use-chain: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: svg 1 complete in 5 ms 
+fe7-h3-image-use-chain	thumbs	rc=0	1.14	183528	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 549.2 ms, p95 572.6 ms; 0 KB written in 1137 ms 
+fe7-l1-data-outside-layer	analyze	rc=0	0.00	15244	panic=0	fe7-l1-data-outside-layer: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: tiled 1 complete in 5 ms 
+fe7-l1-data-outside-layer	thumbs	rc=0	0.01	16452	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 7 ms 
+fe7-l2-open-4900000	analyze	rc=0	0.02	29772	panic=0	fe7-l2-open-4900000: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: tiled 1 complete in 18 ms 
+fe7-l2-open-4900000	thumbs	rc=0	0.02	30744	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 16 ms 
+fe7-l3-binary-1100000	analyze	rc=0	0.09	69316	panic=0	fe7-l3-binary-1100000: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: stl 1 complete in 88 ms 
+fe7-l3-binary-1100000	thumbs	rc=0	0.40	144508	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 184.4 ms, p95 210.9 ms; 6 KB written in 398 ms 
+fe7-m1-overdraw	analyze	rc=0	0.00	15996	panic=0	fe7-m1-overdraw: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: swf 1 complete in 6 ms 
+fe7-m1-overdraw	thumbs	rc=0	0.05	17752	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 53 ms 
+fe7-svg-split-chars	analyze	rc=0	0.00	15684	panic=0	fe7-svg-split-chars: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: svg 1 complete in 5 ms 
+fe7-svg-split-chars	thumbs	rc=0	0.02	20848	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 2.8 ms, p95 9.7 ms; 0 KB written in 15 ms 
+qa8-h1-minsert-circles	analyze	rc=0	0.53	15524	panic=0	qa8-h1-minsert-circles: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: dxf 1 complete in 535 ms 
+qa8-h1-minsert-circles	thumbs	rc=0	0.48	83632	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 230.5 ms, p95 244.7 ms; 9 KB written in 478 ms 
+qa8-h1-spline-fanout	analyze	rc=0	0.05	17736	panic=0	qa8-h1-spline-fanout: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: dxf 1 complete in 55 ms 
+qa8-h1-spline-fanout	thumbs	rc=0	0.28	48388	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 132.2 ms, p95 141.2 ms; 0 KB written in 276 ms 
+qa8-h1a-polyline	analyze	rc=0	0.12	25676	panic=0	qa8-h1a-polyline: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: dxf 1 complete in 118 ms 
+qa8-h1a-polyline	thumbs	rc=0	0.43	89512	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 202.7 ms, p95 215.9 ms; 0 KB written in 424 ms 
+qa8-h1b-comments	analyze	rc=0	0.10	45324	panic=0	qa8-h1b-comments: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: dxf 1 complete in 96 ms 
+qa8-h1b-comments	thumbs	rc=0	0.15	54924	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 66.1 ms, p95 72.6 ms; 0 KB written in 141 ms 
+qa8-h2-empty-trimesh-1m	analyze	rc=0	0.00	13156	panic=0	qa8-h2-empty-trimesh-1m: 1 files, 1 blobs: analyzed 0 (failed 0), cached 1, changed on disk 0, missing 0   by analyzer: 3ds 1 complete in 0 ms 
+qa8-h2-empty-trimesh-1m	thumbs	rc=0	0.01	17028	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 4 ms 
+qa8-h2-empty-trimesh-3m	analyze	rc=0	0.02	33020	panic=0	qa8-h2-empty-trimesh-3m: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: 3ds 1 complete in 18 ms 
+qa8-h2-empty-trimesh-3m	thumbs	rc=0	0.02	35008	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 18 ms 
+qa8-h2-trimesh-with-vertex-chunk	analyze	rc=0	0.02	32264	panic=0	qa8-h2-trimesh-with-vertex-chunk: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: 3ds 1 complete in 18 ms 
+qa8-h2-trimesh-with-vertex-chunk	thumbs	rc=0	0.02	34044	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 19 ms 
+qa8-h3-200-distinct	analyze	rc=0	0.02	20208	panic=0	qa8-h3-200-distinct: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: svg 1 complete in 16 ms 
+qa8-h3-200-distinct	thumbs	rc=0	0.37	47264	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 177.8 ms, p95 189.7 ms; 0 KB written in 370 ms 
+qa8-h3-pattern-feimage	analyze	rc=0	0.01	16296	panic=0	qa8-h3-pattern-feimage: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: svg 1 complete in 7 ms 
+qa8-h3-pattern-feimage	thumbs	rc=0	0.09	46784	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 83 ms 
+qa8-h3-use-1	analyze	rc=0	0.00	16324	panic=0	qa8-h3-use-1: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: svg 1 complete in 6 ms 
+qa8-h3-use-1	thumbs	rc=0	0.18	82412	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 79.9 ms, p95 95.1 ms; 0 KB written in 178 ms 
+qa8-h3-use-19000	analyze	rc=0	0.01	17108	panic=0	qa8-h3-use-19000: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: svg 1 complete in 10 ms 
+qa8-h3-use-19000	thumbs	rc=0	0.37	94528	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 178.3 ms, p95 183.4 ms; 0 KB written in 363 ms 
+qa8-h3-use-50	analyze	rc=0	0.00	16508	panic=0	qa8-h3-use-50: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: svg 1 complete in 6 ms 
+qa8-h3-use-50	thumbs	rc=0	0.29	83116	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 133.7 ms, p95 151.5 ms; 0 KB written in 287 ms 
+qa8-l1-data-outside-layer	analyze	rc=0	0.00	15372	panic=0	qa8-l1-data-outside-layer: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: tiled 1 complete in 5 ms 
+qa8-l1-data-outside-layer	thumbs	rc=0	0.01	17044	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 6 ms 
+qa8-l2-open-4900000	analyze	rc=0	0.00	13232	panic=0	qa8-l2-open-4900000: 1 files, 1 blobs: analyzed 0 (failed 0), cached 1, changed on disk 0, missing 0   by analyzer: tiled 1 complete in 0 ms 
+qa8-l2-open-4900000	thumbs	rc=0	0.01	16688	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 4 ms 
+qa8-l3-binary-5000000	analyze	rc=0	0.31	258444	panic=0	qa8-l3-binary-5000000: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: stl 1 complete in 316 ms 
+qa8-l3-binary-5000000	thumbs	rc=0	0.98	336244	panic=0	thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 462.0 ms, p95 511.8 ms; 2 KB written in 976 ms 
+qa8-m1-bigstage	analyze	rc=0	0.00	15948	panic=0	qa8-m1-bigstage: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: swf 1 complete in 6 ms 
+qa8-m1-bigstage	thumbs	rc=0	0.01	17240	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 6 ms 
+qa8-m1-overdraw	analyze	rc=0	0.00	16024	panic=0	qa8-m1-overdraw: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: swf 1 complete in 5 ms 
+qa8-m1-overdraw	thumbs	rc=0	0.05	17296	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 51 ms 
+qa8-m1-strokes	analyze	rc=0	0.00	15768	panic=0	qa8-m1-strokes: 1 files, 1 blobs: analyzed 1 (failed 0), cached 0, changed on disk 0, missing 0   by analyzer: swf 1 complete in 6 ms 
+qa8-m1-strokes	thumbs	rc=0	0.08	17568	panic=0	thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 79 ms 

@@ -1,0 +1,6 @@
+thumbs: qa8-h2-empty-trimesh-3m 1/1 thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 32 ms 0.04 s 52424 KB 
+thumbs: qa8-h2-trimesh-with-vertex-chunk 1/1 thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 27 ms 0.03 s 42732 KB 
+thumbs: fe7-l2-open-4900000 1/1 thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 26 ms 0.03 s 45728 KB 
+thumbs: fe7-l1-data-outside-layer 1/1 thumbs: 1 assets: rendered 0, cached 0, placeholders 0, failed 1; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 6 ms 0.01 s 16976 KB 
+thumbs: qa8-h1a-polyline 1/1 thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 203.0 ms, p95 290.9 ms; 0 KB written in 496 ms 0.50 s 89472 KB 
+thumbs: qa8-h1-minsert-circles 1/1 thumbs: 1 assets: rendered 1, cached 0, placeholders 0, failed 0; render p50 291.6 ms, p95 336.3 ms; 9 KB written in 630 ms 0.64 s 83124 KB 

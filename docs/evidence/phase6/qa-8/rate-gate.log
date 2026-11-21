@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 06s
+     Running tests/wp71_jobs.rs (target/debug/deps/wp71_jobs-e7643abc7ee0e316)
+
+running 1 test
+window 1 (assets 0..1010): 13293 assets/min
+window 2 (assets 1010..2026): 12327 assets/min
+window 3 (assets 2026..3032): 12639 assets/min
+window 4 (assets 3032..4051): 12584 assets/min
+window 5 (assets 4051..5000): 11950 assets/min
+median 12584/min; last/first 0.899; min/median 0.950; job 23.9 s
+test thumbs_job_rate_does_not_decay ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 27.19s
+
+
+real	1m33.786s
+user	2m16.490s
+sys	0m6.449s

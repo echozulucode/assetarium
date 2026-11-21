@@ -1,0 +1,5 @@
+show rc=0
+invalid id rc=2
+unknown pack rc=3
+locked rc=0
+locked rc=5

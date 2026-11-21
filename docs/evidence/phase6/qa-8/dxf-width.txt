@@ -1,0 +1,4 @@
+256 (256, 256) median stroke run 2
+1024 (1024, 1024) median stroke run 3
+2048 (2048, 2048) median stroke run 7
+VmHWM:	 15932 kB

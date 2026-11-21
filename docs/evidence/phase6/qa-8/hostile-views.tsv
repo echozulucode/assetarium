@@ -1,0 +1,116 @@
+fe7-arc-angle-1e300	ast_423nz89g	2048	200	22ms	123074	image/png	no-cache	
+fe7-arc-angle-1e300	ast_423nz89g	1024	200	7ms	39181	image/png	no-cache	
+fe7-arc-angle-1e300	ast_423nz89g	256	200	1ms	600	image/webp	no-cache	
+VmHWM:	 28792 kB
+fe7-h1a-insert-polyline	ast_14ryz6f2	2048	200	327ms	302	image/png	no-cache	
+fe7-h1a-insert-polyline	ast_14ryz6f2	1024	200	382ms	196	image/png	no-cache	
+fe7-h1a-insert-polyline	ast_14ryz6f2	256	200	1ms	318	image/webp	no-cache	
+VmHWM:	 149744 kB
+fe7-h1b-insert-comments	ast_dap8z7d4	2048	200	368ms	31310	image/png	no-cache	
+fe7-h1b-insert-comments	ast_dap8z7d4	1024	200	202ms	15802	image/png	no-cache	
+fe7-h1b-insert-comments	ast_dap8z7d4	256	200	2ms	318	image/webp	no-cache	
+VmHWM:	 91220 kB
+fe7-h2-empty-trimesh	ast_tr9m34ej	2048	404	10ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+fe7-h2-empty-trimesh	ast_tr9m34ej	1024	404	1ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+fe7-h2-empty-trimesh	ast_tr9m34ej	256	200	4ms	1810	image/webp	no-cache	
+VmHWM:	 16928 kB
+fe7-h3-image-use-19000	ast_dpc8da77	2048	200	396ms	94837	image/png	no-cache	
+fe7-h3-image-use-19000	ast_dpc8da77	1024	200	306ms	26997	image/png	no-cache	
+fe7-h3-image-use-19000	ast_dpc8da77	256	200	2ms	230	image/webp	no-cache	
+VmHWM:	 126440 kB
+fe7-h3-image-use-chain	ast_7qjfh8ce	2048	200	659ms	88888	image/png	no-cache	
+fe7-h3-image-use-chain	ast_7qjfh8ce	1024	200	672ms	24091	image/png	no-cache	
+fe7-h3-image-use-chain	ast_7qjfh8ce	256	200	1ms	436	image/webp	no-cache	
+VmHWM:	 187280 kB
+fe7-l1-data-outside-layer	ast_bcv3kbsp	2048	200	29ms	159557	image/png	no-cache	
+fe7-l1-data-outside-layer	ast_bcv3kbsp	1024	200	7ms	60794	image/png	no-cache	
+fe7-l1-data-outside-layer	ast_bcv3kbsp	256	200	4ms	2448	image/webp	no-cache	
+VmHWM:	 36096 kB
+fe7-l2-open-4900000	ast_mz54d2ej	2048	200	57ms	159557	image/png	no-cache	
+fe7-l2-open-4900000	ast_mz54d2ej	1024	200	12ms	60794	image/png	no-cache	
+fe7-l2-open-4900000	ast_mz54d2ej	256	200	5ms	2448	image/webp	no-cache	
+VmHWM:	 65272 kB
+fe7-l3-binary-1100000	ast_bnxfwptq	2048	404	8ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+fe7-l3-binary-1100000	ast_bnxfwptq	1024	404	1ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+fe7-l3-binary-1100000	ast_bnxfwptq	256	200	1ms	4884	image/webp	no-cache	
+VmHWM:	 15252 kB
+fe7-m1-overdraw	ast_0yy5t5cw	2048	200	330ms	163687	image/png	no-cache	
+fe7-m1-overdraw	ast_0yy5t5cw	1024	200	226ms	62997	image/png	no-cache	
+fe7-m1-overdraw	ast_0yy5t5cw	256	200	4ms	1760	image/webp	no-cache	
+VmHWM:	 50396 kB
+fe7-svg-split-chars	ast_27pkergj	2048	200	49ms	88693	image/png	no-cache	
+fe7-svg-split-chars	ast_27pkergj	1024	200	10ms	23925	image/png	no-cache	
+fe7-svg-split-chars	ast_27pkergj	256	200	1ms	276	image/webp	no-cache	
+VmHWM:	 42044 kB
+qa8-h1-minsert-circles	ast_pga3w2mf	2048	200	475ms	4329408	image/png	no-cache	
+qa8-h1-minsert-circles	ast_pga3w2mf	1024	200	494ms	1666007	image/png	no-cache	
+qa8-h1-minsert-circles	ast_pga3w2mf	256	200	3ms	8712	image/webp	no-cache	
+VmHWM:	 175484 kB
+qa8-h1-spline-fanout	ast_na62n4hd	2048	200	365ms	4273	image/png	no-cache	
+qa8-h1-spline-fanout	ast_na62n4hd	1024	200	371ms	1444	image/png	no-cache	
+qa8-h1-spline-fanout	ast_na62n4hd	256	200	1ms	234	image/webp	no-cache	
+VmHWM:	 47056 kB
+qa8-h1a-polyline	ast_yxre3fy2	2048	200	351ms	302	image/png	no-cache	
+qa8-h1a-polyline	ast_yxre3fy2	1024	200	371ms	196	image/png	no-cache	
+qa8-h1a-polyline	ast_yxre3fy2	256	200	1ms	318	image/webp	no-cache	
+VmHWM:	 88188 kB
+qa8-h1b-comments	ast_24xf2rcj	2048	200	401ms	31310	image/png	no-cache	
+qa8-h1b-comments	ast_24xf2rcj	1024	200	172ms	15802	image/png	no-cache	
+qa8-h1b-comments	ast_24xf2rcj	256	200	2ms	318	image/webp	no-cache	
+VmHWM:	 52516 kB
+qa8-h2-empty-trimesh-1m	ast_dcxztkew	2048	404	7ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+qa8-h2-empty-trimesh-1m	ast_dcxztkew	1024	404	1ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+qa8-h2-empty-trimesh-1m	ast_dcxztkew	256	200	3ms	1810	image/webp	no-cache	
+VmHWM:	 16952 kB
+qa8-h2-empty-trimesh-3m	ast_8svt90pt	2048	404	8ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+qa8-h2-empty-trimesh-3m	ast_8svt90pt	1024	404	1ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+qa8-h2-empty-trimesh-3m	ast_8svt90pt	256	200	3ms	1810	image/webp	no-cache	
+VmHWM:	 16912 kB
+qa8-h2-trimesh-with-vertex-chunk	ast_4xgx0dxx	2048	404	8ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+qa8-h2-trimesh-with-vertex-chunk	ast_4xgx0dxx	1024	404	2ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+qa8-h2-trimesh-with-vertex-chunk	ast_4xgx0dxx	256	200	3ms	1810	image/webp	no-cache	
+VmHWM:	 16768 kB
+qa8-h3-200-distinct	ast_7a2nzpkf	2048	200	277ms	91075	image/png	no-cache	
+qa8-h3-200-distinct	ast_7a2nzpkf	1024	200	195ms	24748	image/png	no-cache	
+qa8-h3-200-distinct	ast_7a2nzpkf	256	200	1ms	380	image/webp	no-cache	
+VmHWM:	 60972 kB
+qa8-h3-pattern-feimage	ast_0hsv70xn	2048	200	114ms	163687	image/png	no-cache	
+qa8-h3-pattern-feimage	ast_0hsv70xn	1024	200	66ms	62997	image/png	no-cache	
+qa8-h3-pattern-feimage	ast_0hsv70xn	256	200	3ms	1760	image/webp	no-cache	
+VmHWM:	 63756 kB
+qa8-h3-use-1	ast_st1drwat	2048	200	296ms	94837	image/png	no-cache	
+qa8-h3-use-1	ast_st1drwat	1024	200	145ms	26997	image/png	no-cache	
+qa8-h3-use-1	ast_st1drwat	256	200	2ms	230	image/webp	no-cache	
+VmHWM:	 119864 kB
+qa8-h3-use-19000	ast_5jzfpe9c	2048	200	355ms	94837	image/png	no-cache	
+qa8-h3-use-19000	ast_5jzfpe9c	1024	200	314ms	26997	image/png	no-cache	
+qa8-h3-use-19000	ast_5jzfpe9c	256	200	1ms	230	image/webp	no-cache	
+VmHWM:	 146540 kB
+qa8-h3-use-50	ast_j0edfn90	2048	200	294ms	94837	image/png	no-cache	
+qa8-h3-use-50	ast_j0edfn90	1024	200	251ms	26997	image/png	no-cache	
+qa8-h3-use-50	ast_j0edfn90	256	200	2ms	230	image/webp	no-cache	
+VmHWM:	 114420 kB
+qa8-l1-data-outside-layer	ast_brp69e8g	2048	200	30ms	159557	image/png	no-cache	
+qa8-l1-data-outside-layer	ast_brp69e8g	1024	200	7ms	60794	image/png	no-cache	
+qa8-l1-data-outside-layer	ast_brp69e8g	256	200	3ms	2448	image/webp	no-cache	
+VmHWM:	 42296 kB
+qa8-l2-open-4900000	ast_2qntc46e	2048	200	21ms	159557	image/png	no-cache	
+qa8-l2-open-4900000	ast_2qntc46e	1024	200	5ms	60794	image/png	no-cache	
+qa8-l2-open-4900000	ast_2qntc46e	256	200	4ms	2448	image/webp	no-cache	
+VmHWM:	 37444 kB
+qa8-l3-binary-5000000	ast_qge2pg03	2048	404	9ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+qa8-l3-binary-5000000	ast_qge2pg03	1024	404	1ms	52	text/plain; charset=utf-8	no-store	b'not_found: only raster-viewer assets hav'
+qa8-l3-binary-5000000	ast_qge2pg03	256	200	1ms	2118	image/webp	no-cache	
+VmHWM:	 15140 kB
+qa8-m1-bigstage	ast_ghvygzbv	2048	200	29ms	163687	image/png	no-cache	
+qa8-m1-bigstage	ast_ghvygzbv	1024	200	10ms	62997	image/png	no-cache	
+qa8-m1-bigstage	ast_ghvygzbv	256	200	4ms	1760	image/webp	no-cache	
+VmHWM:	 38300 kB
+qa8-m1-overdraw	ast_2ak1s58b	2048	200	305ms	163687	image/png	no-cache	
+qa8-m1-overdraw	ast_2ak1s58b	1024	200	198ms	62997	image/png	no-cache	
+qa8-m1-overdraw	ast_2ak1s58b	256	200	4ms	1760	image/webp	no-cache	
+VmHWM:	 54720 kB
+qa8-m1-strokes	ast_8hcm5fmf	2048	200	295ms	163687	image/png	no-cache	
+qa8-m1-strokes	ast_8hcm5fmf	1024	200	172ms	62997	image/png	no-cache	
+qa8-m1-strokes	ast_8hcm5fmf	256	200	3ms	1760	image/webp	no-cache	
+VmHWM:	 54396 kB
