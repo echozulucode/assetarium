@@ -118,18 +118,61 @@ pub fn dep_ext(source: &PreviewSource) -> Option<&str> {
     }
 }
 
+/// The representation path a source reads, if it reads one.
+pub fn source_path(source: &PreviewSource) -> Option<&str> {
+    match source {
+        PreviewSource::Model { path, .. }
+        | PreviewSource::Format { path, .. }
+        | PreviewSource::Font { path }
+        | PreviewSource::Image { path }
+        | PreviewSource::Audio { path } => Some(path.as_str()),
+        PreviewSource::Placeholder { .. } => None,
+    }
+}
+
 /// The source is shown by the `raster` viewer (§19.25.5): svg, swf, tmx, dxf, mat.
 pub fn is_raster(source: &PreviewSource) -> bool {
     matches!(source, PreviewSource::Format { ext, .. } if RASTER_FORMATS.contains(&ext.as_str()))
 }
 
-/// `rk:` + BLAKE3(`<ext>\n` + source blob + `\n` + sorted dependency blobs joined by `\n`)
-/// (contract v5 §19.25.3).
-pub fn dep_key(ext: &str, source_hash: &str, dep_hashes: &[String]) -> String {
-    let mut parts: Vec<&str> = dep_hashes.iter().map(String::as_str).collect();
+/// `rk:` + BLAKE3(`<ext>\n` + source blob + `\n` + the resolved dependencies joined by `\n`)
+/// (contract v5 §19.25.3). Each dependency is its `(uri, blob)` pair, written
+/// `<uri length>:<uri>\t<blob>` (the URI is untrusted text, so its length keeps two lists from
+/// writing the same bytes), sorted and without repeats, so the key is the same in any request
+/// order. FE-7 L5: pairs, not a set of blobs, so swapping the contents of two dependencies
+/// changes the key. With no resolved dependency the text is the same as before.
+pub fn dep_key(ext: &str, source_hash: &str, deps: &[(String, String)]) -> String {
+    let mut parts: Vec<String> = deps
+        .iter()
+        .map(|(uri, blob)| format!("{}:{uri}\t{blob}", uri.len()))
+        .collect();
     parts.sort_unstable();
+    parts.dedup();
     let text = format!("{ext}\n{source_hash}\n{}", parts.join("\n"));
     format!("rk:{}", blake3::hash(text.as_bytes()).to_hex())
+}
+
+/// An OBJ's render key extended by the files its MTL maps resolve to outside its grouping
+/// companions (FE-7 D2: a DOS 8.3 name such as `WOODTE~1.PNG`): `rk:` + BLAKE3(`key\n+deps\n`
+/// + the `(uri, blob)` lines of [`dep_key`]). Unchanged when there are none.
+pub fn extend_key(key: &str, extra: &[(String, String)]) -> String {
+    if extra.is_empty() {
+        return key.to_owned();
+    }
+    let inner = dep_key("obj+", key, extra);
+    format!(
+        "rk:{}",
+        blake3::hash(format!("{key}\n+deps\n{inner}").as_bytes()).to_hex()
+    )
+}
+
+/// The analyzer whose row lists a source's fetched dependencies: a dependency format's own
+/// (§19.25.3), or `obj` for an OBJ model (FE-7 D2).
+pub fn row_ext(source: &PreviewSource) -> Option<&str> {
+    match source {
+        PreviewSource::Model { format, .. } if format == "obj" => Some("obj"),
+        other => dep_ext(other),
+    }
 }
 
 /// Choose from an asset's representations (tombstoned assets: placeholder).
@@ -405,14 +448,59 @@ mod tests {
         let d = detail("other", &[("mat", "m.mat", "b3:4a")], &[]);
         assert!(is_raster(&choose(&d)));
         // dependency keys: order-independent, change with any dependency blob
-        let k1 = dep_key("tmx", "b3:01", &["b3:bb".into(), "b3:aa".into()]);
-        let k2 = dep_key("tmx", "b3:01", &["b3:aa".into(), "b3:bb".into()]);
-        let k3 = dep_key("tmx", "b3:01", &["b3:aa".into(), "b3:cc".into()]);
+        let d = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs
+                .iter()
+                .map(|(u, b)| ((*u).to_owned(), (*b).to_owned()))
+                .collect()
+        };
+        let k1 = dep_key(
+            "tmx",
+            "b3:01",
+            &d(&[("b.png", "b3:bb"), ("a.png", "b3:aa")]),
+        );
+        let k2 = dep_key(
+            "tmx",
+            "b3:01",
+            &d(&[("a.png", "b3:aa"), ("b.png", "b3:bb")]),
+        );
+        let k3 = dep_key(
+            "tmx",
+            "b3:01",
+            &d(&[("a.png", "b3:aa"), ("b.png", "b3:cc")]),
+        );
         assert_eq!(k1, k2);
         assert_ne!(k1, k3);
         assert_ne!(
             k1,
-            dep_key("tsx", "b3:01", &["b3:aa".into(), "b3:bb".into()])
+            dep_key(
+                "tsx",
+                "b3:01",
+                &d(&[("a.png", "b3:aa"), ("b.png", "b3:bb")])
+            )
         );
+        // FE-7 L5: swapping the contents of two dependencies changes the key.
+        let swapped = dep_key(
+            "tmx",
+            "b3:01",
+            &d(&[("a.png", "b3:bb"), ("b.png", "b3:aa")]),
+        );
+        assert_ne!(k1, swapped);
+        // A repeated pair counts once; the URI length keeps `\t` in a URI from colliding.
+        assert_eq!(
+            k1,
+            dep_key(
+                "tmx",
+                "b3:01",
+                &d(&[("a.png", "b3:aa"), ("b.png", "b3:bb"), ("a.png", "b3:aa")])
+            )
+        );
+        assert_ne!(
+            dep_key("tmx", "b3:01", &d(&[("a\tb3:x", "b3:y")])),
+            dep_key("tmx", "b3:01", &d(&[("a", "b3:x\tb3:y")]))
+        );
+        // No resolved dependency: the key text is unchanged from WP-72 (no re-render).
+        let empty = format!("rk:{}", blake3::hash("tmx\nb3:01\n".as_bytes()).to_hex());
+        assert_eq!(dep_key("tmx", "b3:01", &[]), empty);
     }
 }

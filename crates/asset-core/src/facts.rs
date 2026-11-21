@@ -164,3 +164,76 @@ pub fn parse_envelope(json: &str) -> Option<AnalysisEnvelope> {
         .ok()
         .filter(|e| e.format == 1)
 }
+
+// ------------------------------------------------------------------------------------------
+// Display text from files (FE-7 L10)
+// ------------------------------------------------------------------------------------------
+
+/// Characters that are not text to show: controls (Cc), line and paragraph separators (Zl, Zp)
+/// and format characters (Cf: soft hyphen, zero-width characters, the bidi embeddings,
+/// overrides and isolates U+202A-E and U+2066-9, the Unicode tag block). A file name, a joint
+/// name, a fact or a licence excerpt that carries them could reorder or hide what the GUI and
+/// the CLI show next to it.
+pub fn is_unprintable(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{00AD}' | '\u{0600}'..='\u{0605}' | '\u{061C}' | '\u{06DD}' | '\u{070F}'
+            | '\u{0890}'..='\u{0891}' | '\u{08E2}' | '\u{180E}' | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{110BD}' | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}' | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}' | '\u{E0020}'..='\u{E007F}')
+}
+
+/// `raw` as display text (FE-7 L10): tab, line feed, carriage return and the line and
+/// paragraph separators become one space; every other [`is_unprintable`] character is removed.
+/// The one place where untrusted strings read from asset and pack files are cleaned before they
+/// reach a DTO (licence evidence, rig joint names, analysis facts), so the GUI, the CLI and MCP
+/// all show the same text.
+pub fn display_text(raw: &str) -> std::borrow::Cow<'_, str> {
+    if !raw.chars().any(is_unprintable) {
+        return std::borrow::Cow::Borrowed(raw);
+    }
+    std::borrow::Cow::Owned(
+        raw.chars()
+            .filter_map(|c| match c {
+                '\t' | '\n' | '\r' | '\u{2028}' | '\u{2029}' => Some(' '),
+                c if is_unprintable(c) => None,
+                c => Some(c),
+            })
+            .collect(),
+    )
+}
+
+/// [`display_text`] on every string of a JSON value (object keys are analyzer-defined and kept).
+pub fn display_value(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::String(s) => {
+            if let std::borrow::Cow::Owned(clean) = display_text(s) {
+                *s = clean;
+            }
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(display_value),
+        serde_json::Value::Object(m) => m.values_mut().for_each(display_value),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::*;
+
+    #[test]
+    fn bidi_and_format_controls_are_removed() {
+        let raw = "CC0\u{202E}txt.exe\u{2066}x\u{2069}\u{200B}y\u{FEFF}\u{E0041}z\u{7}";
+        assert_eq!(display_text(raw), "CC0txt.exexyz");
+        assert_eq!(display_text("a\tb\nc\u{2028}d"), "a b c d");
+        assert!(matches!(
+            display_text("plain é ü 日本"),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        let mut v = serde_json::json!({"names": ["a\u{202D}b", {"n": "\u{2067}c"}], "k": 1});
+        display_value(&mut v);
+        assert_eq!(v, serde_json::json!({"names": ["ab", {"n": "c"}], "k": 1}));
+    }
+}

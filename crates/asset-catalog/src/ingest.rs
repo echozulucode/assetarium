@@ -1341,8 +1341,8 @@ pub fn set_license(
 ) -> Result<SetLicenseResult, CatalogError> {
     let catalog = cfg.catalog()?.to_path_buf();
     let pack = pack_arg(&req.pack)?;
-    let manifest = committed_manifest(&catalog, &pack)?;
-    // What the request asks for, validated before the lock: (id, file, commit_to_repo or keep).
+    // What the request asks for, checked for form before the lock: (id, file, commit_to_repo or
+    // keep). The file is checked against the manifest under the lock (FE-7 L9).
     let wanted = match &req.license {
         None => None,
         Some(spec) => {
@@ -1367,17 +1367,7 @@ pub fn set_license(
                             f.chars().take(200).collect::<String>()
                         ))
                     })?;
-                    let key = rel.key();
-                    let entry = manifest
-                        .entries
-                        .iter()
-                        .find(|e| e.path.key() == key)
-                        .ok_or_else(|| {
-                            CatalogError::Invalid(format!(
-                                "licence file {rel} is not a file of the pack's current release"
-                            ))
-                        })?;
-                    Some(entry.path.to_string())
+                    Some(rel)
                 }
             };
             let commit = match spec.commit_to_repo.as_deref().map(str::trim) {
@@ -1396,6 +1386,32 @@ pub fn set_license(
     };
     let yaml_path = PackYaml::path_in(&catalog, &pack);
     let lock = CatalogLock::acquire_default(&catalog).map_err(map_core)?;
+    // The manifest is read under the lock, so a pack update that commits a new release while
+    // this call waits is the release the file is checked against (FE-7 L9).
+    let manifest = committed_manifest(&catalog, &pack)?;
+    let wanted = match wanted {
+        None => None,
+        Some((id, file, commit)) => {
+            let file = match file {
+                None => None,
+                Some(rel) => {
+                    let key = rel.key();
+                    let entry = manifest
+                        .entries
+                        .iter()
+                        .find(|e| e.path.key() == key)
+                        .ok_or_else(|| {
+                            CatalogError::Invalid(format!(
+                                "licence file {rel} is not a file of the pack's current release"
+                            ))
+                        })?;
+                    Some(entry.path.to_string())
+                }
+            };
+            Some((id, file, commit))
+        }
+    };
+    drop(manifest);
     let before_yaml = PackYaml::load(&yaml_path).map_err(map_data)?;
     let before = before_yaml.license.clone();
     let after: Option<License> = wanted.map(|(id, file, commit)| License {

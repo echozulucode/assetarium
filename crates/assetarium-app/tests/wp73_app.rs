@@ -213,23 +213,16 @@ fn tds_viewer_lists_the_short_name_texture() {
         .iter()
         .find(|c| c.pack == "tx" && c.formats.iter().any(|f| f == "3ds"))
         .unwrap();
+    // FE-7 H2: before `analyze` the WebView gets no 3D viewer for a 3DS (its bytes are not
+    // known to be within limits): the thumbnail, with a note.
     let v = commands::get_asset_view(&core, &model.id).unwrap().viewer;
-    assert_eq!(
-        (v.kind.as_str(), v.format.as_deref()),
-        ("model", Some("3ds"))
-    );
-    let files: Vec<(&str, &str)> = v
-        .files
-        .iter()
-        .map(|f| (f.rel.as_str(), f.pack_path.as_str()))
-        .collect();
-    assert_eq!(
-        files,
-        [
-            ("Mesh/barrel_diffuse.png", "tx/Mesh/barrel_diffuse.png"),
-            // The name as the 3DS asks for it, served from the resolved file only.
-            ("Mesh/BARREL~1.PNG", "tx/Mesh/barrel_diffuse.png"),
-        ]
+    assert_eq!(v.kind, "none");
+    assert!(
+        v.problem
+            .as_deref()
+            .is_some_and(|p| p.contains("thumbnail")),
+        "{:?}",
+        v.problem
     );
     // The 3DS card's version: its key covers the texture, which needs a read before
     // `analyze`, so the card has no version until the key is known; here from its first
@@ -265,6 +258,25 @@ fn tds_viewer_lists_the_short_name_texture() {
         .find(|x| x.id == model.id)
         .unwrap();
     assert_eq!(fresh.thumb_version, c.thumb_version);
+    // After `analyze` the 3DS is within limits: the 3D viewer, with its texture files.
+    let v = commands::get_asset_view(&core, &model.id).unwrap().viewer;
+    assert_eq!(
+        (v.kind.as_str(), v.format.as_deref()),
+        ("model", Some("3ds"))
+    );
+    let files: Vec<(&str, &str)> = v
+        .files
+        .iter()
+        .map(|f| (f.rel.as_str(), f.pack_path.as_str()))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ("Mesh/barrel_diffuse.png", "tx/Mesh/barrel_diffuse.png"),
+            // The name as the 3DS asks for it, served from the resolved file only.
+            ("Mesh/BARREL~1.PNG", "tx/Mesh/barrel_diffuse.png"),
+        ]
+    );
 }
 
 #[test]

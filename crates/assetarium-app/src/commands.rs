@@ -200,6 +200,48 @@ pub(crate) struct Session {
     rigs: Mutex<Option<Arc<RigIndex>>>,
     /// Held while `rigs` is built, so concurrent lookups build it once.
     rigs_build: Mutex<()>,
+    /// Card `thumbVersion`s of this snapshot by row (FE-7 M4), filled by `get_cards` and by a
+    /// background pass after a search.
+    versions: Mutex<Option<VersionMemo>>,
+    /// The background pass over every row of the snapshot is running.
+    versions_warming: AtomicBool,
+    /// (epoch, generation) of the last snapshot the background pass finished.
+    versions_warmed: Mutex<Option<(String, i64)>>,
+}
+
+/// Known `thumbVersion`s of one snapshot, by row. Only versions that are known are kept: a
+/// dependency format without its analysis row (or a MAT whose GUIDs need a read) is asked again
+/// on the next call, so a row that lands later is picked up within the same generation. Every
+/// other input of a version is in the index (generation) or a committed manifest (release).
+struct VersionMemo {
+    epoch: String,
+    generation: i64,
+    by_row: Vec<Option<[u8; VERSION_LEN]>>,
+}
+
+/// `asset_catalog::preview::key_version` is 12 hex digits.
+const VERSION_LEN: usize = 12;
+/// Rows per batch of the background version pass.
+const VERSION_WARM_CHUNK: usize = 2000;
+
+impl VersionMemo {
+    fn fits(&self, snap: &Catalog) -> bool {
+        self.generation == snap.generation() && self.epoch == snap.epoch()
+    }
+
+    fn get(&self, row: u32) -> Option<String> {
+        let v = self.by_row.get(row as usize).copied().flatten()?;
+        std::str::from_utf8(&v).ok().map(str::to_owned)
+    }
+
+    fn put(&mut self, row: u32, v: &str) {
+        if let (Some(slot), Ok(b)) = (
+            self.by_row.get_mut(row as usize),
+            <[u8; VERSION_LEN]>::try_from(v.as_bytes()),
+        ) {
+            *slot = Some(b);
+        }
+    }
 }
 
 /// Active rigged or animated assets of one snapshot by ID (from the cached analysis), so a
@@ -489,6 +531,9 @@ impl Inner {
             warming: AtomicBool::new(false),
             rigs: Mutex::new(None),
             rigs_build: Mutex::new(()),
+            versions: Mutex::new(None),
+            versions_warming: AtomicBool::new(false),
+            versions_warmed: Mutex::new(None),
         }))
     }
 
@@ -499,6 +544,11 @@ impl Inner {
         };
         match opened {
             Ok(s) => {
+                // Card versions of the new snapshot are made in the background from the start,
+                // so the first gallery pages are lookups (FE-7 M4).
+                if let Some(s) = &s {
+                    s.warm_versions();
+                }
                 *self.session.write() = s;
                 *self.setup_problem.write() = None;
             }
@@ -569,6 +619,122 @@ impl Inner {
 }
 
 impl Session {
+    /// `thumbVersion`s of `rows` (with their asset IDs) of `snap` (FE-7 M4): known versions
+    /// from the memo; then a single-file source from the snapshot itself; the rest from the
+    /// thumbnail source in one batch (one index session, at most one cache connection). New
+    /// versions are remembered.
+    fn card_versions(&self, snap: &Catalog, rows: &[(u32, &str)]) -> Vec<Option<String>> {
+        let mut out: Vec<Option<String>> = vec![None; rows.len()];
+        let mut miss: Vec<usize> = Vec::new();
+        {
+            let memo = self.versions.lock();
+            let m = memo.as_ref().filter(|m| m.fits(snap));
+            for (i, (row, _)) in rows.iter().enumerate() {
+                match m.and_then(|m| m.get(*row)) {
+                    Some(v) => out[i] = Some(v),
+                    None => miss.push(i),
+                }
+            }
+        }
+        if miss.is_empty() {
+            return out;
+        }
+        let mut fresh: Vec<usize> = Vec::new();
+        let mut need: Vec<usize> = Vec::new();
+        for i in miss {
+            match self.thumbs.snapshot_version(snap, rows[i].0) {
+                Some(v) => {
+                    out[i] = Some(v);
+                    fresh.push(i);
+                }
+                None => need.push(i),
+            }
+        }
+        if !need.is_empty() {
+            let ids: Vec<&str> = need.iter().map(|&i| rows[i].1).collect();
+            let got = guarded("thumbnail version", || {
+                Ok(self.thumbs.versions(&self.reader, &ids))
+            })
+            .unwrap_or_default();
+            for (&i, v) in need.iter().zip(got) {
+                if v.is_some() {
+                    fresh.push(i);
+                }
+                out[i] = v;
+            }
+        }
+        if !fresh.is_empty() {
+            let mut memo = self.versions.lock();
+            if !memo.as_ref().is_some_and(|m| m.fits(snap)) {
+                *memo = Some(VersionMemo {
+                    epoch: snap.epoch().to_owned(),
+                    generation: snap.generation(),
+                    by_row: vec![None; snap.asset_count()],
+                });
+            }
+            let m = memo.as_mut().expect("set above");
+            for i in fresh {
+                if let Some(v) = &out[i] {
+                    m.put(rows[i].0, v);
+                }
+            }
+        }
+        out
+    }
+
+    /// Fill the version memo for every row of the current snapshot on a background thread, in
+    /// batches, stopping when the snapshot moves on (FE-7 M4); then a card costs one lookup. At most one pass per snapshot; each batch is followed by a
+    /// pause as long as the batch took, so the pass uses at most half a core.
+    fn warm_versions(self: &Arc<Self>) {
+        let snap = self.reader.snapshot();
+        let done = self
+            .versions_warmed
+            .lock()
+            .as_ref()
+            .is_some_and(|(e, g)| *g == snap.generation() && *e == snap.epoch());
+        if done || self.versions_warming.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let s = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("card-versions".into())
+            .spawn(move || {
+                let snap = s.reader.snapshot();
+                let n = snap.asset_count() as u32;
+                let mut start = 0u32;
+                let mut complete = true;
+                while start < n {
+                    let now = s.reader.snapshot();
+                    if now.generation() != snap.generation() || now.epoch() != snap.epoch() {
+                        complete = false;
+                        break;
+                    }
+                    let t = Instant::now();
+                    let end = (start + VERSION_WARM_CHUNK as u32).min(n);
+                    let pairs: Vec<(u32, &str)> = {
+                        let memo = s.versions.lock();
+                        let m = memo.as_ref().filter(|m| m.fits(&snap));
+                        (start..end)
+                            .filter(|r| m.is_none_or(|m| m.get(*r).is_none()))
+                            .filter_map(|r| snap.asset_id(r).map(|id| (r, id)))
+                            .collect()
+                    };
+                    if !pairs.is_empty() {
+                        s.card_versions(&snap, &pairs);
+                    }
+                    start = end;
+                    std::thread::sleep(t.elapsed().max(Duration::from_millis(1)));
+                }
+                if complete {
+                    *s.versions_warmed.lock() = Some((snap.epoch().to_owned(), snap.generation()));
+                }
+                s.versions_warming.store(false, Ordering::Release);
+            });
+        if spawned.is_err() {
+            self.versions_warming.store(false, Ordering::Release);
+        }
+    }
+
     fn flag_sets(&self, snap: &Catalog) -> Arc<FlagSets> {
         if let Some(f) = self.flags.lock().as_ref() {
             if f.epoch == snap.epoch() && f.generation == snap.generation() {
@@ -903,6 +1069,8 @@ pub fn search(core: &AppCore, q: &SearchQuery) -> Result<Vec<u8>, AppError> {
             s.warming.store(false, Ordering::Release);
         }
     }
+    // ... and their `thumbVersion`s (FE-7 M4).
+    s.warm_versions();
     Ok(encode_rows(ranked.generation, &ranked.rows))
 }
 
@@ -970,18 +1138,19 @@ pub fn get_cards(
     // catalog and the cache; the token of the last thumbnail served only where the key needs a
     // read (a dependency format before `analyze`). The token is the same version once served
     // (`protocol::thumb_token`), so the two never disagree.
-    let versions: Vec<Option<String>> = hits
+    // FE-7 M4: from the per-snapshot memo, the rest in one batch (one index session and at
+    // most one cache connection per call, not per card).
+    let wanted: Vec<(usize, (u32, &str))> = rows
         .iter()
-        .map(|h| {
-            h.as_ref().and_then(|h| {
-                guarded("thumbnail version", || {
-                    Ok(s.thumbs.version(&s.reader, &h.id))
-                })
-                .ok()
-                .flatten()
-            })
-        })
+        .zip(&hits)
+        .enumerate()
+        .filter_map(|(i, (&row, h))| h.as_ref().map(|h| (i, (row, h.id.as_str()))))
         .collect();
+    let pairs: Vec<(u32, &str)> = wanted.iter().map(|(_, p)| *p).collect();
+    let mut versions: Vec<Option<String>> = vec![None; hits.len()];
+    for ((i, _), v) in wanted.iter().zip(s.card_versions(&snap, &pairs)) {
+        versions[*i] = v;
+    }
     let tokens = core.inner.tokens.lock();
     let cards = rows
         .iter()
@@ -1329,6 +1498,12 @@ fn format_viewer(
     v.problem = None;
     match fv.ext.as_str() {
         "stl" | "3ds" => {
+            // FE-7 H2: the WebView parses these bytes itself (three.js), so the 3D viewer is
+            // offered only when the analysis says the file is within limits; otherwise the
+            // thumbnail stays, with a note.
+            if let Err(why) = mesh_viewable(rep) {
+                return Some(none_view(format!("{why}; showing the thumbnail")));
+            }
             v.kind = "model".into();
             v.format = Some(fv.ext.clone());
             v.main = Some(packfile(&fv.path, size));
@@ -1392,6 +1567,45 @@ fn format_viewer(
         }
     }
     Some(v)
+}
+
+/// Most triangles an STL or 3DS may have to open in the 3D viewer (FE-7 H2).
+pub const MAX_VIEWER_TRIANGLES: u64 = 2_000_000;
+/// Most meshes a 3DS may have to open in the 3D viewer (three.js builds one per mesh chunk).
+pub const MAX_VIEWER_MESHES: u64 = 4_096;
+
+/// Whether an STL or 3DS may open in the WebView's 3D viewer (FE-7 H2): only with a current
+/// analysis that parsed it whole (`ok`, not truncated) and within [`MAX_VIEWER_TRIANGLES`] and
+/// [`MAX_VIEWER_MESHES`]. The error says why not.
+fn mesh_viewable(rep: Option<&asset_catalog::analysis::RepAnalysis>) -> Result<(), String> {
+    let Some(r) = rep else {
+        return Err("the 3D view needs the file's analysis (run analyze)".into());
+    };
+    if r.status != "ok" {
+        return Err(format!(
+            "the analysis of this file is {} (limits reached or not parsed)",
+            r.status
+        ));
+    }
+    if facts_obj(r, "truncated").and_then(Value::as_bool) == Some(true) {
+        return Err("the analysis of this file was cut at a limit".into());
+    }
+    let n = |k: &str| fact(r, k).and_then(Value::as_u64);
+    match n("triangles") {
+        None => return Err("the analysis gives no triangle count".into()),
+        Some(t) if t > MAX_VIEWER_TRIANGLES => {
+            return Err(format!(
+                "{t} triangles is more than the 3D view opens ({MAX_VIEWER_TRIANGLES})"
+            ))
+        }
+        Some(_) => {}
+    }
+    if let Some(m) = n("meshes").filter(|m| *m > MAX_VIEWER_MESHES) {
+        return Err(format!(
+            "{m} meshes is more than the 3D view opens ({MAX_VIEWER_MESHES})"
+        ));
+    }
+    Ok(())
 }
 
 /// The name a 3DS asks for, in the folder of the file it resolved to, when its basename differs
@@ -2246,6 +2460,46 @@ pub fn dispatch(core: &AppCore, name: &str, args: &serde_json::Value) -> Result<
 
 #[cfg(test)]
 mod tests {
+
+    /// FE-7 H2: STL and 3DS open in the 3D viewer only with an analysis within limits.
+    #[test]
+    fn mesh_viewer_needs_an_analysis_within_limits() {
+        let rep = |status: &str, facts: Value| asset_catalog::analysis::RepAnalysis {
+            format: "3ds".into(),
+            path: "m.3ds".into(),
+            analyzer: "3ds".into(),
+            status: status.into(),
+            reason: None,
+            facts,
+        };
+        let ok = |t: u64, m: u64, trunc: bool| {
+            rep(
+                "ok",
+                serde_json::json!({"index": {"triangles": t}, "facts": {"triangles": t, "meshes": m, "truncated": trunc}}),
+            )
+        };
+        assert!(mesh_viewable(Some(&ok(12, 1, false))).is_ok());
+        assert!(mesh_viewable(Some(&ok(MAX_VIEWER_TRIANGLES, 1, false))).is_ok());
+        assert!(mesh_viewable(None).is_err(), "no analysis yet");
+        assert!(mesh_viewable(Some(&ok(MAX_VIEWER_TRIANGLES + 1, 1, false))).is_err());
+        assert!(mesh_viewable(Some(&ok(12, MAX_VIEWER_MESHES + 1, false))).is_err());
+        assert!(mesh_viewable(Some(&ok(12, 1, true))).is_err(), "truncated");
+        for st in ["partial", "failed", "missing"] {
+            assert!(
+                mesh_viewable(Some(&rep(
+                    st,
+                    serde_json::json!({"index": {"triangles": 1}})
+                )))
+                .is_err(),
+                "{st}"
+            );
+        }
+        assert!(
+            mesh_viewable(Some(&rep("ok", serde_json::json!({"facts": {}})))).is_err(),
+            "no triangle count"
+        );
+    }
+
     use super::*;
     use serde_json::json;
 

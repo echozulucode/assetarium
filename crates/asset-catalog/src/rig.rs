@@ -182,10 +182,11 @@ fn table(reader: &CatalogReader) -> Result<Arc<RigTable>, CatalogError> {
     Ok(t)
 }
 
-/// A joint name as shown: control characters removed, at most 128 characters.
+/// A joint name as shown: [`asset_core::facts::display_text`] (controls, bidi and other format
+/// characters removed, FE-7 L10), at most 128 characters.
 fn shown_name(raw: &str) -> String {
-    raw.chars()
-        .filter(|c| !c.is_control())
+    asset_core::facts::display_text(raw)
+        .chars()
         .take(MAX_NAME_CHARS)
         .collect()
 }

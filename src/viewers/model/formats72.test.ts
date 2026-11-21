@@ -99,6 +99,23 @@ describe("3DS texture names (§19.25.4)", () => {
     expect(unresolved).toEqual(["crate_diffuse.png"]);
   });
 
+  it("FE-7 L8: a name with folders matches its own file by path before the basename", () => {
+    const unresolved: string[] = [];
+    const two = [pf("Mesh/a/wood.png"), pf("Mesh/b/wood.png"), pf("Mesh/stone.png")];
+    const resolve = tdsTextureResolver(two, packUrl, PACK, unresolved);
+    expect(resolve("a/wood.png")).toBe(PACK + two[0].packPath);
+    expect(resolve("B\\WOOD.PNG")).toBe(PACK + two[1].packPath);
+    expect(resolve("./b/wood.png")).toBe(PACK + two[1].packPath);
+    // No folder, or a path that is not a pack path: the basename rule (first entry wins).
+    expect(resolve("wood.png")).toBe(PACK + two[0].packPath);
+    expect(resolve("c/wood.png")).toBe(PACK + two[0].packPath);
+    expect(resolve("C:\\art\\b\\wood.png")).toBe(PACK + two[0].packPath);
+    expect(resolve("../b/wood.png")).toBe(PACK + two[0].packPath);
+    expect(resolve("x/stone.png")).toBe(PACK + two[2].packPath);
+    expect(unresolved).toEqual([]);
+    expect(resolve("../../secret.png")).toBe(EMPTY_TEXTURE_URL);
+  });
+
   it("basename: last segment after / or \\, lowercased", () => {
     expect(textureBasename("A/B\\C.PNG")).toBe("c.png");
     expect(textureBasename("x")).toBe("x");

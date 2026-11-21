@@ -13,9 +13,9 @@
 //! content-addressed and also changes when the renderer version changes (the key does not carry
 //! it). A request whose `v` is not the token of what is served (an empty `v` from a card whose
 //! token is not known yet, or an old one) gets the bytes with `Cache-Control: no-cache`, and so
-//! does a placeholder for a transient problem (`unavailable`, `changed_on_disk`, `no_hash`:
-//! the file may come back), so a WebView never pins a thumbnail under a URL that later means
-//! different content.
+//! does every placeholder that marks a problem (FE-7 M2: only renders and `no_preview`
+//! placeholders are [`cacheable`]), so a WebView never pins a thumbnail under a URL that later
+//! means different content.
 
 use http::{header, HeaderValue, Method, Request, Response, StatusCode};
 
@@ -59,18 +59,14 @@ pub fn thumb_token(t: &Thumb) -> String {
     asset_catalog::preview::key_version(&t.key)
 }
 
-/// Problems of WP-43 placeholders that are not stored and may resolve on the next request.
-pub const TRANSIENT_PROBLEMS: [&str; 3] = ["unavailable", "changed_on_disk", "no_hash"];
-
-/// A thumbnail whose URL may be cached for good: a render, an unsupported-format placeholder or
-/// a remembered render failure (stable until the renderer changes, which changes the token).
-/// Not a placeholder for a transient problem, and not a picture drawn while a companion was
-/// unavailable (`unavailable:companion`): the token names the key, not the bytes, so such a
-/// picture must never be pinned under it.
+/// A thumbnail whose URL may be cached for good: the flag `PreviewService` sets (FE-7 M2). Only
+/// a render and the `no_preview` placeholder of a source without a renderer are fixed by the
+/// render key; every placeholder that marks a problem (`io_error`, `refused`, `unavailable`, a
+/// failed render, remembered or not, a tombstone) and a picture drawn while a companion was
+/// unavailable can change under the same key and token, so they are served `no-cache`. After
+/// `thumbs --force` turns a failure into a picture, the WebView therefore fetches again.
 pub fn cacheable(t: &Thumb) -> bool {
-    !t.problem
-        .as_deref()
-        .is_some_and(|p| TRANSIENT_PROBLEMS.contains(&p) || p.starts_with("unavailable"))
+    t.cacheable
 }
 
 /// `{pack}/{rel}` with each segment percent-encoded (RFC 3986 unreserved characters kept), the
@@ -170,16 +166,21 @@ pub(crate) fn thumb_response(t: &Thumb, v: Option<&str>, head: bool) -> Response
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(t.mime));
     h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    let pinned_ok = cacheable(t);
     h.insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static(if cacheable(t) && v == Some(token.as_str()) {
+        HeaderValue::from_static(if pinned_ok && v == Some(token.as_str()) {
             IMMUTABLE
         } else {
             "no-cache"
         }),
     );
-    if let Ok(e) = HeaderValue::from_str(&format!("\"{token}\"")) {
-        h.insert(header::ETAG, e);
+    // The token names the key, not the bytes: a problem placeholder and the picture that later
+    // replaces it share it, so only a pinned response carries it as an entity tag.
+    if pinned_ok {
+        if let Ok(e) = HeaderValue::from_str(&format!("\"{token}\"")) {
+            h.insert(header::ETAG, e);
+        }
     }
     h.insert(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -289,6 +290,7 @@ mod tests {
             key: key.into(),
             placeholder: problem.is_some(),
             problem: problem.map(str::to_owned),
+            cacheable: problem.is_none(),
         };
         let a = t("b3:abc", b"x", None);
         assert_eq!(thumb_token(&a), thumb_token(&a.clone()));
@@ -300,21 +302,51 @@ mod tests {
         );
         assert_eq!(thumb_token(&a), thumb_token(&t("b3:abc", b"y", None)));
         assert_eq!(thumb_token(&a).len(), 12);
-        // A picture drawn without a companion is shown, never pinned.
-        let mut partial = t("rk:1", b"x", None);
-        partial.problem = Some("unavailable:companion".into());
-        assert!(!cacheable(&partial));
-        assert!(cacheable(&a));
-        assert!(cacheable(&t("ph:model:FBX", b"x", Some("no_preview:fbx"))));
-        assert!(cacheable(&t("rk:1", b"x", Some("decode: bad accessor"))));
-        for p in TRANSIENT_PROBLEMS {
-            assert!(!cacheable(&t("rk:1", b"x", Some(p))), "{p}");
-            let r = thumb_response(
-                &t("rk:1", b"x", Some(p)),
-                Some(&thumb_token(&t("rk:1", b"x", Some(p)))),
-                false,
-            );
-            assert_eq!(r.headers()[header::CACHE_CONTROL], "no-cache");
+    }
+
+    /// FE-7 M2: the header follows the service's flag, never a list of problem names. Only a
+    /// render or a `no_preview` placeholder is pinned; every problem placeholder is `no-cache`
+    /// and carries no entity tag, even when `v` is the key's token.
+    #[test]
+    fn only_cacheable_thumbs_are_pinned() {
+        let t = |problem: Option<&str>, cacheable: bool| Thumb {
+            bytes: b"x".to_vec(),
+            mime: "image/webp",
+            key: "rk:1".into(),
+            placeholder: problem.is_some(),
+            problem: problem.map(str::to_owned),
+            cacheable,
+        };
+        let token = thumb_token(&t(None, true));
+        let cc = |th: &Thumb| {
+            let r = thumb_response(th, Some(&token), false);
+            (
+                r.headers()[header::CACHE_CONTROL]
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+                r.headers().contains_key(header::ETAG),
+            )
+        };
+        assert_eq!(cc(&t(None, true)), (IMMUTABLE.to_owned(), true));
+        assert_eq!(
+            cc(&t(Some("no_preview:fbx"), true)),
+            (IMMUTABLE.to_owned(), true)
+        );
+        for p in [
+            "io_error",
+            "refused",
+            "unavailable",
+            "unavailable:companion",
+            "changed_on_disk",
+            "no_hash",
+            "limit:file_bytes",
+            "decode: bad accessor",
+            "tombstoned",
+        ] {
+            let th = t(Some(p), false);
+            assert!(!cacheable(&th), "{p}");
+            assert_eq!(cc(&th), ("no-cache".to_owned(), false), "{p}");
         }
     }
 }

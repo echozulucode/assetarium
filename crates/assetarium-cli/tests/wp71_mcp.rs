@@ -439,7 +439,7 @@ async fn get_asset_carries_the_rig_and_its_matches() {
     assert!(sc.get("analysis").is_none());
     // One rig line in the text.
     let t = text(&r);
-    let want = format!("rig {SIG_MEDIUM} (21 joints): compatible with {SIG_LARGE} (2 assets, 1 animations; missing here: handslot.l, handslot.r)");
+    let want = format!("rig {SIG_MEDIUM} (21 joints): compatible with {SIG_LARGE} (2 assets, 1 animation; missing here: handslot.l, handslot.r)");
     assert_eq!(
         t.lines().filter(|l| l.starts_with("rig ")).count(),
         1,
@@ -466,7 +466,7 @@ async fn get_asset_carries_the_rig_and_its_matches() {
     assert_eq!(sc["rig"]["matches"][0]["relation"], "exact", "{sc}");
     assert_eq!(sc["rig"]["matches"][0]["signature"], SIG_LARGE);
     assert!(
-        text(&r).contains(&format!("exact with {SIG_LARGE} (1 assets, 1 animations)")),
+        text(&r).contains(&format!("exact with {SIG_LARGE} (1 asset, 1 animation)")),
         "{}",
         text(&r)
     );

@@ -703,6 +703,16 @@ impl CatalogReader {
             .map_err(map_core_key)?
             .ok_or_else(|| CatalogError::NotFound(format!("no asset {}", key.trim())))
     }
+
+    /// [`Self::asset_rows`] for many asset IDs over one index session (FE-7 M4): one read lock,
+    /// one connection, batched statements. Tags and facets are not read. `None` for an unknown
+    /// ID; handles are not resolved.
+    pub(crate) fn asset_rows_many(
+        &self,
+        ids: &[&str],
+    ) -> Result<Vec<Option<AssetRecord>>, CatalogError> {
+        db_assets_files(&self.cfg.index, ids).map_err(map_core)
+    }
 }
 
 /// The hidden formats a search applies (contract v5 §19.25.6): `exclude` minus the formats named
@@ -786,6 +796,10 @@ fn db_packs(index: &Path, roots: &Roots) -> Result<Vec<PackRecord>, CoreError> {
 
 fn db_asset(index: &Path, key: &str) -> Result<Option<AssetRecord>, CoreError> {
     with_index!(index, |conn| core_read::get_asset(&conn, key))
+}
+
+fn db_assets_files(index: &Path, ids: &[&str]) -> Result<Vec<Option<AssetRecord>>, CoreError> {
+    with_index!(index, |conn| core_read::get_assets_files(&conn, ids))
 }
 
 // ---------------------------------------------------------------------------------------------
