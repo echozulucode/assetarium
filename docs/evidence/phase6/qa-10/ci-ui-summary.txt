@@ -1,0 +1,4 @@
+ Test Files  27 passed (27)
+      Tests  268 passed | 2 skipped (270)
+real	1m27.629s
+exit 0

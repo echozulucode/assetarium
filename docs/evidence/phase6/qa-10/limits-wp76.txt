@@ -1,0 +1,54 @@
+QA-10 check 3: WP-76 inputs beyond the repo's pathological set (generators: scripts/gen_hostile10.py,
+scripts/gen_extra10.py). Bar (§19.25.4): < 2 s, peak RSS < 512 MB, no panic. Release f429b17 binaries.
+The machine was shared with the fresh-eyes reviewer and later a WP-77A worktree (load 2-5 on 2 vCPU), so
+each over-bar wall time was repeated and checked against the process's own CPU time.
+
+A. cold single requests, fresh catalog + fresh bridge per line (scripts/cpu_req.py; cpu-req.tsv):
+   all under the bar: TMX staggered/iso/hex 2048x2048x4 layers 0.86-1.42 s CPU (first CLI run showed
+   2.17 s wall for staggered at load 5), DXF 1.98M binary pairs 0.68 s, ZWS 128 MiB 0.62-0.75 s
+   (RSS 277 MB), FBX 3.9M-triangle grid 1.49 s / 470 MB, FBX 100k-model chain 0.56 s, .blend 1024^2
+   TEST 0.11 s. CLI `thumbs` of the 3.9M grid: 2.27-2.36 s wall at load 4.5 with 1.53 s CPU, 470 MB.
+
+B. defects (repro: generate with gen_extra10.py, then `pack add`, `analyze`, `thumbs --threads 1 --size N`
+   under /usr/bin/time -v, or a bridge GET /thumb/<id>/<N> with scripts/cpu_req.py):
+
+ B1 FBX fill cost is unbounded (High).
+    q-fbx-overdraw/od.fbx, 6,652 bytes: 200,000 triangles (two halves of one quad, repeated, zlib arrays).
+      CLI thumbs --size 64:   6.0 s wall, 3.97 s CPU, 43 MB
+      bridge /thumb/<id>/256: 64.6 s wall, 56.9 s CPU
+      bridge /thumb/<id>/512: 292 s wall, 229.7 s CPU
+    q-fbx-overdraw-3m9/od.fbx, 114 KB, 3.9M triangles (under the 4M cap): /256 was stopped after ~3 min.
+    Cost grows with triangles x covered pixels; nothing bounds it (no pixel/fill budget, no deadline).
+    While it runs it holds a thumbnail-pool thread (bridge) or the CLI job.
+    Control: the same 200,000 triangles as a 10 MB binary STL take 2.25 s CPU at 64 px in both f429b17 and
+    the pre-WP-76 build (2.29 s), so the shared mesh rasterizer had this gap before WP-76; FBX's zlib arrays
+    make it reachable from a few KB.
+
+ B2 FBX within every documented cap exceeds the RSS and time bar (Medium).
+    q-fbx-worst/worst.fbx, 19.3 MB: 1000x1000 vertices, 3,990,000 triangles (< 4M), ByVertice normals,
+    17.97M decoded elements (< 20M budget).
+      bridge cold /256: 2.19 s wall, 2.17 s CPU, VmHWM 701 MB;  /64: 2.26 s, 2.19 s CPU, 735 MB
+      CLI thumbs --threads 1 --size 256: 2.54 s / 3.29 s wall, 2.13 / 2.23 s CPU (user+sys), 701 MB
+      CLI thumbs --threads 1 (128 + 256): 4.22 s, 766 MB
+      bridge, 4 sizes requested at once (64/128/256/512): serialized, 2.4-8.9 s each, VmHWM 973 MB
+    Each size re-reads and re-renders the file; peak RSS > 512 MB in every run.
+
+ B3 TMX tall tiles: the draw budget fires only after ~7 s (Medium).
+    q-tmx-tall-tiles: isometric 2048x2048 cells x 4 layers, 64x32 cells, tiles 64x4096.
+      bridge cold /2048: 13.5 s wall, 6.91 s CPU -> 200 with the ERR problem image (hdr check: 10.8 s)
+      bridge cold /1024: 10.8 s wall, 7.21 s CPU -> ERR
+      CLI thumbs --size 256: 1.74 s wall, 1.06 s CPU, rendered (fine)
+    The view sizes spend 3.5x the 2 s bar before giving up.
+
+C. no defect:
+   texture bomb (16384^2 PNG as an FBX texture): refused before decoding, 0.10 s, 25 MB.
+   400 texture lookups incl. ../../../../tmp/nope_N.png: no read outside the pack (strace-summary.txt).
+   100,000 models sharing one 20k-triangle geometry (2e9 triangles requested): Limit in 0.36 s.
+   4.2M-triangle grid: Limit in 0.6 s, 196 MB.
+   SWF: 65,535 frames x 3 Modify tags: frames 1/25209/49998 in 11-41 ms; nested sprites 10 deep: ERR
+   (nesting limit), 5-17 ms; morph 50k records x 120 ratios: 25-77 ms; ZWS at the 128 MiB cap: 0.6-0.9 s
+   per frame request (each request decodes the file again; 4 concurrent frame requests are serialized,
+   2.8 s for the 4th, VmHWM 278 MB).
+   Observation (Low): q-swf-65535-frames-3mods has 65,535 ShowFrame tags but shownFrames = timeline.frames =
+   49,998 (the walk stops at MAX_TAGS = 200,000 tags; analysis status partial). The scrubber shows
+   "frame k / 49998" for a 65,535-frame file.

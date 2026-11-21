@@ -215,6 +215,141 @@ fn aabb(sc: &Scene) -> Result<(V3, V3), String> {
     Ok((mn, mx))
 }
 
+// ---------- decoded textures (FE-8 H3)
+
+/// Decoded texture pixels one model render may hold, in all (192 MB as RGBA8: three 4096 x 4096
+/// textures). Distinct contents only: the same bytes are decoded once per render.
+pub(crate) const TEXTURE_BUDGET_PIXELS: u64 = 48 * 1024 * 1024;
+/// Pixels one model render may decode, in all, before any reduction (bounds the decode time:
+/// ~90 ms per 4000 x 4000 PNG measured, so about 0.75 s).
+pub(crate) const TEXTURE_DECODE_PIXELS: u64 = 128 * 1024 * 1024;
+/// A texture never keeps more than 16 texels per output sample (4 per side), and never fewer
+/// than this cap allows (so textures up to 2048 x 2048 are always kept whole).
+const MIN_TEXTURE_CAP: u64 = 4 * 1024 * 1024;
+/// Largest reduction per side; a texture that would need more is left out (colour only).
+const MAX_REDUCE: u32 = 16;
+
+/// The decoded textures of one model render (FE-8 H3): a total pixel budget for what is kept and
+/// one for what is decoded, one decode per distinct content (BLAKE3 of the encoded bytes), and a
+/// reduction (a power-of-two box filter after the decode) when a texture is larger than the
+/// output can use or than the budget has room for. Textures within both are decoded exactly as
+/// before, so normal models keep their pixels. The dimensions are read from the header first, so
+/// a texture with no room left is never decoded.
+pub(crate) struct TexBudget {
+    left: u64,
+    decode_left: u64,
+    cap: u64,
+    max_pixels: u64,
+    seen: std::collections::HashMap<[u8; 32], Result<Arc<Img>, RenderError>>,
+    /// Decodes saved by an earlier equal content.
+    pub reused: usize,
+    /// Textures reduced to fit.
+    pub reduced: usize,
+    /// Textures left out (no room).
+    pub refused: usize,
+}
+
+impl TexBudget {
+    /// For a render at `size` px with supersampling `ss`; `max_pixels` is the per-image decode
+    /// limit (`ModelOptions::max_texture_pixels`).
+    pub(crate) fn new(size: u32, ss: u32, max_pixels: u64) -> TexBudget {
+        let n = size.max(1) as u64 * ss.clamp(1, 4) as u64;
+        TexBudget {
+            left: TEXTURE_BUDGET_PIXELS,
+            decode_left: TEXTURE_DECODE_PIXELS,
+            cap: n.saturating_mul(n).saturating_mul(16).max(MIN_TEXTURE_CAP),
+            max_pixels,
+            seen: std::collections::HashMap::new(),
+            reused: 0,
+            reduced: 0,
+            refused: 0,
+        }
+    }
+
+    /// `bytes` as a texture: `full` decodes them at full size (the caller's decoder).
+    pub(crate) fn decode(
+        &mut self,
+        bytes: &[u8],
+        full: impl FnOnce(&[u8]) -> Result<Arc<Img>, RenderError>,
+    ) -> Result<Arc<Img>, RenderError> {
+        let key = *asset_core::types::BlobHash::of(bytes).as_bytes();
+        if let Some(r) = self.seen.get(&key) {
+            self.reused += 1;
+            return r.clone();
+        }
+        let r = self.decode_new(bytes, full);
+        self.seen.insert(key, r.clone());
+        r
+    }
+
+    fn decode_new(
+        &mut self,
+        bytes: &[u8],
+        full: impl FnOnce(&[u8]) -> Result<Arc<Img>, RenderError>,
+    ) -> Result<Arc<Img>, RenderError> {
+        let (w, h) = match crate::image2d::dimensions(bytes, self.max_pixels) {
+            Ok(d) => d,
+            // the full decode reports the same failure as before
+            Err(_) => return full(bytes),
+        };
+        let px = w as u64 * h as u64;
+        if px == 0 || px > self.max_pixels {
+            return full(bytes);
+        }
+        if px > self.decode_left {
+            self.refused += 1;
+            return Err(RenderError::Limit("texture decode budget".into()));
+        }
+        let room = self.cap.min(self.left);
+        let mut f = 1u32;
+        while w.div_ceil(f) as u64 * h.div_ceil(f) as u64 > room {
+            if f >= MAX_REDUCE {
+                self.refused += 1;
+                return Err(RenderError::Limit("texture budget".into()));
+            }
+            f *= 2;
+        }
+        self.decode_left -= px;
+        let img = full(bytes)?;
+        let img = if f > 1 {
+            self.reduced += 1;
+            Arc::new(reduce(&img, f))
+        } else {
+            img
+        };
+        self.left = self.left.saturating_sub((img.w * img.h) as u64);
+        Ok(img)
+    }
+}
+
+/// `img` reduced `f` times per side (the last row and column average what they cover):
+/// a box filter on the RGBA8 values, rounded.
+fn reduce(img: &Img, f: u32) -> Img {
+    let f = f as usize;
+    let (w, h) = (img.w.div_ceil(f), img.h.div_ceil(f));
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        let (y0, y1) = (y * f, ((y + 1) * f).min(img.h));
+        for x in 0..w {
+            let (x0, x1) = (x * f, ((x + 1) * f).min(img.w));
+            let mut acc = [0u32; 4];
+            for yy in y0..y1 {
+                let row = &img.rgba[(yy * img.w + x0) * 4..(yy * img.w + x1) * 4];
+                for p in row.chunks_exact(4) {
+                    for k in 0..4 {
+                        acc[k] += p[k] as u32;
+                    }
+                }
+            }
+            let cnt = ((y1 - y0) * (x1 - x0)) as u32;
+            for k in 0..4 {
+                rgba[(y * w + x) * 4 + k] = ((acc[k] + cnt / 2) / cnt) as u8;
+            }
+        }
+    }
+    Img { w, h, rgba }
+}
+
 // ---------- camera
 struct Cam {
     eye: V3,
@@ -442,13 +577,35 @@ fn project(cam: &Cam, v: V3, n: usize) -> Option<Pv> {
     })
 }
 
-/// Render the scene once from `yaw_deg`.
+/// Fill budget of one model render (FE-8 H2), in samples: the clipped screen-space bounding box
+/// of every triangle that reaches the sample loop is charged before the loop runs, and the first
+/// render and the coverage retry share it. A triangle cap does not bound time (100k triangles
+/// that each cover the frame are 100k frames of work), and every model format (glTF, OBJ, 3DS,
+/// STL, FBX) draws through this one loop. Past the budget the render stops with
+/// [`RenderError::Limit`]: no partial image, which would be cached as the model's thumbnail.
+///
+/// One number for every size: the bar (2 s) does not scale with the output, and small renders
+/// of dense models cost more per output sample (every triangle costs at least one sample).
+/// Measured (2 cores, shared, load ~4.5): ~7 ns per fully shaded sample, ~2.7 ns per sample
+/// that fails the depth test, so 64 Mi samples is under 0.5 s of shading. The normal-model
+/// corpus of `tests/wp77_fe8.rs` needs ~3-9 samples per output sample (1.2M samples for a
+/// 1M-triangle grid at 64 px); 20 nested double-sided boxes need ~30, which passes at thumbnail
+/// sizes and exceeds the budget at 2048 x 2048 samples (the FBX 1024 and 2048 views).
+pub(crate) const FILL_BUDGET: u64 = 64 * 1024 * 1024;
+
+fn fill_limit() -> RenderError {
+    RenderError::Limit("fill budget".into())
+}
+
+/// Render the scene once from `yaw_deg`, charging every triangle's clipped bounding box to
+/// `fill` (samples left); past it, [`RenderError::Limit`].
 pub(crate) fn render_scene(
     sc: &Scene,
     size: u32,
     ss: u32,
     textures: bool,
     yaw_deg: f32,
+    fill: &mut u64,
 ) -> Result<Raster, RenderError> {
     let (mn, mx) = aabb(sc).map_err(RenderError::Malformed)?;
     let cam = make_camera(mn, mx, sc, yaw_deg)?;
@@ -496,7 +653,8 @@ pub(crate) fn render_scene(
                     lut,
                     l,
                     false,
-                );
+                    fill,
+                )?;
             }
         }
         if pass == 1 {
@@ -516,7 +674,19 @@ pub(crate) fn render_scene(
                 ) else {
                     continue;
                 };
-                raster_tri(&mut fb, sc, p, m, ids, (&a, &b, &c), textures, lut, l, true);
+                raster_tri(
+                    &mut fb,
+                    sc,
+                    p,
+                    m,
+                    ids,
+                    (&a, &b, &c),
+                    textures,
+                    lut,
+                    l,
+                    true,
+                    fill,
+                )?;
             }
         }
     }
@@ -557,9 +727,10 @@ pub(crate) fn render_best(
     if sc.tris == 0 {
         return Err(RenderError::Empty);
     }
-    let first = render_scene(sc, size, ss, textures, YAW_FIRST)?;
+    let mut fill = FILL_BUDGET;
+    let first = render_scene(sc, size, ss, textures, YAW_FIRST, &mut fill)?;
     let best = if first.coverage() < MIN_COVERAGE {
-        let second = render_scene(sc, size, ss, textures, YAW_RETRY)?;
+        let second = render_scene(sc, size, ss, textures, YAW_RETRY, &mut fill)?;
         if second.coverage() > first.coverage() {
             second
         } else {
@@ -586,22 +757,26 @@ fn raster_tri(
     lut: &Luts,
     l: V3,
     blend: bool,
-) {
+    fill: &mut u64,
+) -> Result<(), RenderError> {
     let (a, b, c) = pv;
     let n = fb.n;
     let area = (b.sx - a.sx) * (c.sy - a.sy) - (c.sx - a.sx) * (b.sy - a.sy);
     if !area.is_finite() || area.abs() < 1e-12 {
-        return;
+        return Ok(());
     }
     // y-down screen space: CCW (front) in glTF appears with area < 0
     let front = (area < 0.0) != p.flip;
     if !front && !m.double {
-        return;
+        return Ok(());
     }
     let minx = a.sx.min(b.sx).min(c.sx).floor().max(0.0) as usize;
     let maxx = (a.sx.max(b.sx).max(c.sx).ceil().min(n as f32)) as usize;
     let miny = a.sy.min(b.sy).min(c.sy).floor().max(0.0) as usize;
     let maxy = (a.sy.max(b.sy).max(c.sy).ceil().min(n as f32)) as usize;
+    // The samples the loops below visit (FE-8 H2), charged before any is visited.
+    let cost = (maxx.saturating_sub(minx) as u64) * (maxy.saturating_sub(miny) as u64);
+    *fill = fill.checked_sub(cost).ok_or_else(fill_limit)?;
     let inv_area = 1.0 / area;
     let (i0, i1, i2) = ids;
     let flat = if p.nrm.is_none() {
@@ -704,6 +879,7 @@ fn raster_tri(
             }
         }
     }
+    Ok(())
 }
 
 // ======================================================================================

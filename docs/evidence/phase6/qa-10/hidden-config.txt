@@ -1,0 +1,5 @@
+cfg=[ ] search count 39 hiddenFormats ['meta', 'txt', 'url', 'xml'] hiddenExcluded 3
+cfg=[[search]\nhidden_formats = [] ] search count 42 hiddenFormats [] hiddenExcluded 0
+cfg=[[search]\nhidden_formats = ["png"] ] search count 36 hiddenFormats ['png'] hiddenExcluded 6
+qa10/notes/changelog  ast_3vzaedxb  document  [txt]
+1 of 1

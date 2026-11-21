@@ -2423,3 +2423,13 @@ CREATE TABLE IF NOT EXISTS cache_flags (name TEXT PRIMARY KEY, value TEXT NOT NU
 #### 19.26.14 Amendment after the 76U bridge run (lead, 2026-11-21)
 
 The hidden-formats dialog's reset button reads "Reset to meta, txt, url, xml" (the shared list formatter, as in the status note), not "… url and xml". The MCP line 7 and the `include_hidden_formats` description keep the "meta, txt, url and xml" wording.
+
+#### 19.26.15 Amendments after FE-8 and QA-10 (lead, 2026-11-21, WP-77)
+
+1. **FBX caps.** `MAX_TRIANGLES` is 1,000,000. §19.26.2's 4,000,000 cannot meet the 512 MB bar. The element budget stays at 20M, and a transform budget of 3 × the triangle cap applies.
+2. **Fill budget.** Every mesh render (FBX, glTF, OBJ, 3DS, STL) charges each triangle's clipped bounding box against 64 Mi samples per render, across both passes. Over the budget the render returns `Limit("fill budget")`, never a partial image.
+3. **Texture budget per render.** Each distinct content is decoded once. At most 48 Mpx are kept and 128 Mpx decoded. Sizes come from the header before decoding. A power-of-two reduction applies above 16 texels per output sample, never below 2048².
+4. **ZWS.** `ZWS_MAX_UNCOMPRESSED` is 32 MiB, the §19.26 floor.
+5. **TMX draw budget.** 48M (pixels written + one per tile), with an estimate at output scale that refuses maps over 1.5× the budget before drawing.
+6. **SWF frame count.** A cheap scan of tag headers counts ShowFrame tags without the `MAX_TAGS` stop. A frame request still walks at most 200,000 tags; later frames end in `Limit`.
+7. **Analyzer versions unchanged.** No catalog has v2 SWF rows yet except test catalogs.

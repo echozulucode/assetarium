@@ -1,0 +1,6 @@
+load average: 2.58, 3.31, 3.95
+{"label": "bigA-250k-run1", "total": 251669, "get_cards_200": {"n": 22, "p50": 2.7, "p95": 5.7, "max": 7.7, "emptyThumbVersion": 0}, "get_cards_2000": {"n": 22, "p50": 27.7, "p95": 37.8, "max": 39.7, "emptyThumbVersion": 0}, "search": {"n": 24, "p50": 36.0, "p95": 51.3, "max": 81.3}, "facet_counts": {"n": 24, "p50": 54.2, "p95": 201.3, "max": 236.0}}
+VmHWM:	 657120 kB
+load average: 2.70, 3.32, 3.95
+{"label": "bigA-250k-run2", "total": 251669, "get_cards_200": {"n": 22, "p50": 2.4, "p95": 6.0, "max": 7.5, "emptyThumbVersion": 0}, "get_cards_2000": {"n": 22, "p50": 29.1, "p95": 51.6, "max": 60.0, "emptyThumbVersion": 0}, "search": {"n": 24, "p50": 46.9, "p95": 142.4, "max": 165.3}, "facet_counts": {"n": 24, "p50": 87.9, "p95": 187.6, "max": 196.8}}
+VmHWM:	 655884 kB

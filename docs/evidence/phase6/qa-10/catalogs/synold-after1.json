@@ -1,0 +1,26 @@
+{
+ "packs": {
+  "qa10": "140a9c4bf7512d5972ab991d367f6ef853c3eab001f0caa554ccc056cc243207+fmt2+r1.3+a33.41783237122042"
+ },
+ "meta": [
+  "a90926ae",
+  2
+ ],
+ "index_user_version": 1,
+ "cache_user_version": 2,
+ "cache_tables": [
+  "analysis",
+  "analysis_claims",
+  "cache_flags",
+  "llm_cache",
+  "thumb_failures",
+  "thumbs"
+ ],
+ "claims": 33,
+ "claims_by_pack": {
+  "qa10": 33
+ },
+ "flags": {
+  "claims": "v1"
+ }
+}

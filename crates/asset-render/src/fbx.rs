@@ -17,7 +17,7 @@
 //!   `textures[].lookup` (the default limits: 512 entries, names cut at 128 chars).
 
 use crate::model::ModelOptions;
-use crate::raster::{render_best, Img, Mat, Prim, Scene, TexRef, V3};
+use crate::raster::{render_best, Img, Mat, Prim, Scene, TexBudget, TexRef, V3};
 use crate::{Fetch, Raster, RenderError};
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -32,10 +32,18 @@ use node::{ArrayRef, ElementBudget, Prop, Props, Visit};
 /// Most models and geometries read.
 pub const MAX_MODELS: usize = 100_000;
 pub const MAX_GEOMETRIES: usize = 100_000;
-/// Most triangles drawn; more is `Limit`.
-pub const MAX_TRIANGLES: u64 = 4_000_000;
+/// Most triangles drawn; more is `Limit`. FE-8 H2: 1,000,000, not the 4,000,000 of contract v5
+/// §19.26.2. The draw lists cost ~50 bytes per corner (position, normal, UV, index and the
+/// rasterizer's projection), so 4M triangles of one 94 KB file (zlib index array, `AllSame`
+/// layers) peaked at 780 MB and took 2.5 s before the first sample, past the §19.25.4 bar
+/// (512 MB, 2 s) whatever the fill budget does. 1M triangles is plenty for a 512 px thumbnail.
+pub const MAX_TRIANGLES: u64 = 1_000_000;
 /// Longest model parent chain followed.
 pub const MAX_CHAIN: usize = 256;
+/// Vertex transforms one render may make (FE-8 H1): each (model, geometry) pair transforms the
+/// vertices its polygons use, once. Drawn corners are at most 3 per triangle, so within the
+/// triangle cap this is never reached; it bounds the work if that ever changes.
+pub const MAX_TRANSFORMS: u64 = 3 * MAX_TRIANGLES;
 /// Most `fetch` calls one render makes.
 const MAX_FETCH_CALLS: usize = 256;
 /// Largest embedded `Video` `Content` decoded, and all embedded content kept, in bytes.
@@ -63,6 +71,13 @@ pub struct FbxReport {
     pub fetched: Vec<String>,
     /// Textures decoded from embedded `Video` content.
     pub embedded: usize,
+    /// Vertex transforms made (FE-8 H1: the used vertices of each (model, geometry) pair).
+    pub transforms: u64,
+    /// Texture decodes saved by equal content, textures reduced to fit, textures left out for
+    /// want of room (FE-8 H3, `raster::TexBudget`).
+    pub textures_reused: usize,
+    pub textures_reduced: usize,
+    pub textures_refused: usize,
 }
 
 /// Draw an FBX (§19.26.2). Textures only through `fetch`, called only with the
@@ -123,11 +138,11 @@ fn render_inner(
         });
     }
     let mut report = FbxReport::default();
-    let sc = build(&c, fetch, opts, &mut report)?;
-    report.triangles = sc.tris;
     let ss = opts
         .ss
         .min((MAX_SUPERSAMPLED_SIDE / opts.size.max(1)).max(1));
+    let sc = build(&c, fetch, opts, ss, &mut report)?;
+    report.triangles = sc.tris;
     let r = render_best(&sc, opts.size, ss, opts.textures)?;
     Ok((r, report))
 }
@@ -870,10 +885,17 @@ fn globals(c: &Collect, l: &Links, report: &mut FbxReport) -> HashMap<i64, D4> {
     out
 }
 
-/// Fan triangles of a polygon index list: `(corner positions of each polygon)`.
-fn polygons(poly: &[i32], nverts: usize, dropped: &mut u64) -> Vec<(usize, usize)> {
+/// Fan triangles of a polygon index list: `(corner positions of each polygon)` and the triangle
+/// count, or `None` as soon as the count passes `max_tris` (nothing larger is built).
+fn polygons(
+    poly: &[i32],
+    nverts: usize,
+    dropped: &mut u64,
+    max_tris: u64,
+) -> Option<(Vec<(usize, usize)>, u64)> {
     // (first corner, corner count) of each valid polygon
     let mut out = Vec::new();
+    let mut tris = 0u64;
     let mut start = 0usize;
     let mut ok = true;
     for (k, &raw) in poly.iter().enumerate() {
@@ -888,6 +910,10 @@ fn polygons(poly: &[i32], nverts: usize, dropped: &mut u64) -> Vec<(usize, usize
         if raw < 0 || k + 1 == poly.len() {
             let n = k + 1 - start;
             if ok && n >= 3 {
+                tris += (n - 2) as u64;
+                if tris > max_tris {
+                    return None;
+                }
                 out.push((start, n));
             } else {
                 *dropped += 1;
@@ -896,7 +922,24 @@ fn polygons(poly: &[i32], nverts: usize, dropped: &mut u64) -> Vec<(usize, usize
             ok = true;
         }
     }
-    out
+    Some((out, tris))
+}
+
+/// The vertices the polygons of `list` use, in first-use order, and each vertex's place in that
+/// list (`u32::MAX`: unused) (FE-8 H1).
+fn used_vertices(poly: &[i32], list: &[(usize, usize)], nverts: usize) -> (Vec<u32>, Vec<u32>) {
+    let mut slot = vec![u32::MAX; nverts];
+    let mut used = Vec::new();
+    for (start, n) in list {
+        for &raw in &poly[*start..*start + *n] {
+            let vi = vidx(raw);
+            if slot[vi] == u32::MAX {
+                slot[vi] = used.len() as u32;
+                used.push(vi as u32);
+            }
+        }
+    }
+    (used, slot)
 }
 
 fn vidx(raw: i32) -> usize {
@@ -942,16 +985,26 @@ struct Textures<'f> {
     by_video: HashMap<i64, Option<usize>>,
     fetches: usize,
     fetch_bytes: u64,
+    /// Decoded pixels of this render, one decode per distinct content (FE-8 H3).
+    budget: TexBudget,
 }
 
-fn decode_img(b: &[u8], opts: &ModelOptions, sc: &mut Scene) -> Option<usize> {
-    let r = crate::image2d::decode_rgba(b, "", opts.max_texture_pixels).ok()?;
-    sc.imgs.push(Some(Arc::new(Img {
-        w: r.width as usize,
-        h: r.height as usize,
-        rgba: r.rgba,
-    })));
-    Some(sc.imgs.len() - 1)
+impl Textures<'_> {
+    fn decode_img(&mut self, b: &[u8], opts: &ModelOptions, sc: &mut Scene) -> Option<usize> {
+        let img = self
+            .budget
+            .decode(b, |b| {
+                let r = crate::image2d::decode_rgba(b, "", opts.max_texture_pixels)?;
+                Ok(Arc::new(Img {
+                    w: r.width as usize,
+                    h: r.height as usize,
+                    rgba: r.rgba,
+                }))
+            })
+            .ok()?;
+        sc.imgs.push(Some(img));
+        Some(sc.imgs.len() - 1)
+    }
 }
 
 impl Textures<'_> {
@@ -972,10 +1025,14 @@ impl Textures<'_> {
         let video = video_id.and_then(|v| c.videos.get(&v));
         if let (Some(vid), Some(v)) = (video_id, video) {
             if let Some(content) = &v.content {
-                let img = *self
-                    .by_video
-                    .entry(vid)
-                    .or_insert_with(|| decode_img(content, opts, sc));
+                let img = match self.by_video.get(&vid) {
+                    Some(i) => *i,
+                    None => {
+                        let i = self.decode_img(content, opts, sc);
+                        self.by_video.insert(vid, i);
+                        i
+                    }
+                };
                 if img.is_some() {
                     report.embedded += 1;
                     return img;
@@ -999,7 +1056,7 @@ impl Textures<'_> {
             if let Ok(b) = (self.fetch)(&lookup) {
                 self.fetch_bytes += b.len() as u64;
                 if self.fetch_bytes <= opts.max_fetch_bytes {
-                    img = decode_img(&b, opts, sc);
+                    img = self.decode_img(&b, opts, sc);
                 }
             }
         }
@@ -1012,6 +1069,7 @@ fn build(
     c: &Collect,
     fetch: Fetch<'_>,
     opts: &ModelOptions,
+    ss: u32,
     report: &mut FbxReport,
 ) -> Result<Scene, RenderError> {
     let l = links(c);
@@ -1021,6 +1079,7 @@ fn build(
     // Triangle count first, so nothing large is built past the limit.
     let mut dropped = 0u64;
     let mut polys: HashMap<i64, Vec<(usize, usize)>> = HashMap::new();
+    let mut tris_of: HashMap<i64, u64> = HashMap::new();
     let mut total: u64 = 0;
     for m in &c.models {
         let Some(gs) = l.geoms_of.get(&m.id).filter(|_| world.contains_key(&m.id)) else {
@@ -1031,10 +1090,18 @@ fn build(
             let (Some(v), Some(p)) = (&g.verts, &g.poly) else {
                 continue;
             };
-            let list = polys
-                .entry(*gid)
-                .or_insert_with(|| polygons(p, v.len() / 3, &mut dropped));
-            total += list.iter().map(|(_, n)| (*n - 2) as u64).sum::<u64>();
+            let limit = || RenderError::Limit("FBX exceeds the triangle limit".into());
+            let n = match tris_of.get(gid) {
+                Some(n) => *n,
+                None => {
+                    let (list, n) =
+                        polygons(p, v.len() / 3, &mut dropped, MAX_TRIANGLES).ok_or_else(limit)?;
+                    polys.insert(*gid, list);
+                    tris_of.insert(*gid, n);
+                    n
+                }
+            };
+            total += n;
             if total > MAX_TRIANGLES {
                 return Err(RenderError::Limit("FBX exceeds the triangle limit".into()));
             }
@@ -1049,7 +1116,10 @@ fn build(
         by_video: HashMap::new(),
         fetches: 0,
         fetch_bytes: 0,
+        budget: TexBudget::new(opts.size, ss, opts.max_texture_pixels),
     };
+    // The used vertices of each geometry, found once (FE-8 H1).
+    let mut used_of: HashMap<i64, (Vec<u32>, Vec<u32>)> = HashMap::new();
     let mut mat_of: HashMap<Option<i64>, usize> = HashMap::new();
     for m in &c.models {
         let (Some(gs), Some(w)) = (l.geoms_of.get(&m.id), world.get(&m.id)) else {
@@ -1070,9 +1140,19 @@ fn build(
             if list.is_empty() {
                 continue;
             }
-            let pos: Vec<V3> = verts
-                .chunks_exact(3)
-                .map(|p| {
+            // Only the vertices the polygons use are transformed, once per (model, geometry)
+            // pair (FE-8 H1: one geometry shared by many models was transformed whole for each).
+            let (used, slot) = used_of
+                .entry(*gid)
+                .or_insert_with(|| used_vertices(poly, list, verts.len() / 3));
+            report.transforms += used.len() as u64;
+            if report.transforms > MAX_TRANSFORMS {
+                return Err(RenderError::Limit("FBX transform budget".into()));
+            }
+            let pos: Vec<V3> = used
+                .iter()
+                .map(|&vi| {
+                    let p = &verts[vi as usize * 3..vi as usize * 3 + 3];
                     let q = [
                         full[0][0] * p[0] + full[1][0] * p[1] + full[2][0] * p[2] + full[3][0],
                         full[0][1] * p[0] + full[1][1] * p[1] + full[2][1] * p[2] + full[3][1],
@@ -1142,7 +1222,7 @@ fn build(
                 let first = b.pos.len() as u32;
                 for (k, &raw) in poly.iter().enumerate().skip(*start).take(*n) {
                     let vi = vidx(raw);
-                    b.pos.push(pos[vi]);
+                    b.pos.push(pos[slot[vi] as usize]);
                     if nrm_ok {
                         let nl = g.normals.as_ref().unwrap();
                         match layer_index(nl, k, vi, pi)
@@ -1192,5 +1272,8 @@ fn build(
             report.models_drawn += 1;
         }
     }
+    report.textures_reused = texs.budget.reused;
+    report.textures_reduced = texs.budget.reduced;
+    report.textures_refused = texs.budget.refused;
     Ok(sc)
 }

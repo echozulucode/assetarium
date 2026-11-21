@@ -1,0 +1,25 @@
+{
+ "packs": {
+  "big": "3e53ae8c69acac5d59c3512d0d427510f2c31dd2c2459ac971b015ce04e8b1f5+fmt2",
+  "deps2k": "e89167e0705133cdd64648c30d7e399bf956d1bd6bd3b650e64b2143f94162a1+fmt2+r1.500"
+ },
+ "meta": [
+  "f09e5830",
+  2
+ ],
+ "index_user_version": 1,
+ "cache_user_version": 2,
+ "cache_tables": [
+  "analysis",
+  "analysis_claims",
+  "cache_flags",
+  "llm_cache",
+  "thumb_failures",
+  "thumbs"
+ ],
+ "claims": 0,
+ "claims_by_pack": {},
+ "flags": {
+  "claims": "v1"
+ }
+}

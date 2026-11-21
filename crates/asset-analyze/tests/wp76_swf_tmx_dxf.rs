@@ -145,8 +145,9 @@ fn zws_caps() {
     }
 }
 
-/// The §19.26.4 throughput gate: 128 MiB of zeros decoded (and the facts read) in the
-/// pathological profile. Over 1.5 s, `ZWS_MAX_UNCOMPRESSED` would have to come down.
+/// The §19.26.4 throughput gate: zeros at the cap decoded (and the facts read) in the
+/// pathological profile. The cap was 128 MiB; WP-77A (FE-8 M1) brought it to 32 MiB for
+/// literal-heavy streams (`tests/wp77_fe8.rs`).
 #[test]
 fn zws_throughput_128_mib_of_zeros() {
     let _s = serial();
@@ -408,7 +409,8 @@ fn binary_dxf_hostile() {
 
 // ------------------------------------------------------------------ the hostile set
 
-/// Every WP-76A2 hostile file, plus the 128 MiB ZWS at the cap, through `analyze` on a 16 MiB
+/// Every WP-76A2 hostile file, plus 128 MiB of ZWS zeros (over the cap since WP-77A: refused
+/// from the header), through `analyze` on a 16 MiB
 /// stack: no escaped panic, < 2 s each, failed/partial where the set says so, peak RSS < 512 MB.
 #[test]
 fn hostile_set_through_the_analyzers() {

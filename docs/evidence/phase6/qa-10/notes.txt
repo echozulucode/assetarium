@@ -1,0 +1,35 @@
+QA-10 evidence notes: WP-76 candidate f429b17 (main; HEAD was f429b17 at start. During the run the
+fresh-eyes reviewer committed afd55fa, docs/evidence/phase6/fe-8-review.md only, so the source under test
+is f429b17's). 2 vCPU, 8 GB. NOT a quiet machine: the FE-8 reviewer and later a WP-77A worktree were
+compiling and testing throughout (load average 2-5). Timings that missed a bar were repeated and checked
+against the process's own CPU time; the get_cards first-seconds gate could not be measured cleanly (below).
+
+Binaries: release f429b17 assetarium-cli 0db3b0b53703d2f7, assetarium-bridge cb47bc9316e6a52b,
+gen_pathological a2c124396fbb828f (sha256 prefixes), target /work/assetarium/target. Older build for the
+upgrade checks: bfd696d (= QA-9's 51c3128 code) built in /tmp/qa10/target-old; its sha256 prefixes equal
+QA-9's (cli 26b003cfd3bb9e5e, bridge 209867d3ceb7bfcb).
+
+Files
+- ci-core-summary.txt, ci-ui-summary.txt, replay-summary.txt: check 1.
+- syn-cli.txt, syn-facts.txt, syn-bridge.txt, probes.txt, mcp-stdio.json (images replaced by their length),
+  hidden-config.txt, dup.txt: check 2 (scripts/gen_pack10.py pack; syn_bridge10.py, probes10.py,
+  mcp-script10.json with QA-8's mcp_client.py).
+  syn-bridge.txt: the 256 column says "notpng" because thumbnails are WebP (probes.txt decodes them),
+  and its last 4 "probe" lines are a script bug (superseded by probes.txt).
+- hostile-cli.tsv, hostile-views.tsv, cpu-req.tsv, limits-wp76.txt: check 3. hpacks r-* = the repo's
+  pathological wp76/zws/swf/tmx/bin files (gen_pathological, one pack each, TMX packs get an 8x8 t.png);
+  q-* = gen_hostile10.py / gen_extra10.py.
+- o2.txt, catalogs/bigA-*: check 4. backfill-timing.txt, catalogs/bigB-*: claims backfill.
+- cards-bench-250k.jsonl (QA-8 cards_bench.py, fixed by WP-75), n2-timeline-new.jsonl (QA-9 n2_timeline.py,
+  paths /tmp/qa9 -> /tmp/qa10, plus a BRIDGE env override), n2-ab-old-vs-new.jsonl: check 5.
+  Catalog dcat = gen_deps10.py 20000 (QA-8 gen_deps.py plus FBX-only assets as a sixth type; pack deps,
+  46,667 files, 40,000 assets) + genbig 40000 (pack png40k): 86,667 files, 80,000 assets.
+  dcatold = the same files analysed by the old build, served by the old bridge (A/B).
+  Labels: -noanalysis-, -analyzed-, -rep/-quiet = repeats at load 2.5-3.5, -nice = python and bridge at
+  nice -15 (to approximate a quiet machine).
+- n3-license.txt: check 6 (scripts/gen_lic10.py = QA-9 gen_lic.py with the §19.26.10 expectations and
+  20 more boundary probes; verdict PASS/FAIL against the contract, OBS = outside the contract's rules).
+- strace-summary.txt, rerender-old-catalog.txt, catalogs/synold-*: checks 7 and 8.
+
+Not committed: asset or generated binary files, raw strace logs (46k lines), raw ci logs (in /tmp/qa10,
+deleted at the end).
