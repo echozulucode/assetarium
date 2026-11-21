@@ -19,7 +19,7 @@ fn pack_with_all(e: &Env) {
             ("Art/tile.png", synth::swatch(1)),
             ("Models/cube.glb", synth::model_glb("cube", 0)),
             ("Models/hostile.glb", bad),
-            ("Models/only.fbx", b"Kaydara FBX Binary  \0junk".to_vec()),
+            ("Models/only.dae", b"<COLLADA>junk".to_vec()),
             ("Audio/tone.wav", synth::wav(0.5)),
             ("Fonts/mini.ttf", synth::MINI_TTF.to_vec()),
         ],
@@ -38,7 +38,7 @@ fn render_key_prefixes_per_source() {
     };
     assert!(key("tile").starts_with("b3:"));
     assert!(key("cube").starts_with("rk:"));
-    assert_eq!(key("only"), "ph:model:FBX");
+    assert_eq!(key("only"), "ph:model:DAE");
     assert!(key("tone").starts_with("b3:"));
     assert!(key("mini").starts_with("b3:"));
 }
@@ -59,7 +59,7 @@ fn every_source_kind_renders_or_falls_back() {
     }
     let t = svc.thumb(&r, &e.id_of(&r, "pk", "only"), 128).unwrap();
     assert!(t.placeholder);
-    assert_eq!(t.problem.as_deref(), Some("no_preview:fbx"));
+    assert_eq!(t.problem.as_deref(), Some("no_preview:dae"));
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn legend_missing_and_problems() {
         vec![1, 2, 3]
     );
     assert!(l.cells[0].problem.is_none() && l.cells[0].shown.as_deref() == Some("png"));
-    assert_eq!(l.cells[1].problem.as_deref(), Some("no_preview:fbx"));
+    assert_eq!(l.cells[1].problem.as_deref(), Some("no_preview:dae"));
     assert!(l.cells[1].shown.is_none());
     assert_eq!(l.cells[2].shown.as_deref(), Some("glb"));
     // nothing resolves: not found; too many or none: usage
@@ -206,7 +206,7 @@ fn warm_reports_budget_and_resumes() {
     let a = svc.warm(&r, &req, &|_| {}).unwrap();
     assert!(a.complete);
     assert_eq!(a.assets, 6);
-    // tile, cube, tone, mini render; hostile fails; only.fbx is a placeholder: one count per
+    // tile, cube, tone, mini render; hostile fails; only.dae is a placeholder: one count per
     // asset (WP-34), two sizes each make 12 thumbnails
     assert_eq!((a.rendered, a.failed, a.placeholders), (4, 1, 1), "{a:?}");
     assert!(a.bytes_written > 0 && a.p95_ms >= a.p50_ms);

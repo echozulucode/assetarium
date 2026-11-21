@@ -1,6 +1,10 @@
 //! Tiled TMX/TSX parser shared by `asset-analyze` (facts) and `asset-render` (map drawing)
-//! (contract v5 §19.25.2). Owner: WP-72A. Self-contained (std + flate2): `asset-render` includes
-//! this file with `#[path]`.
+//! (contract v5 §19.25.2, §19.26.6). Owner: WP-72A, WP-76A2. Self-contained (std + flate2):
+//! `asset-render` includes this file with `#[path]`.
+//!
+//! Projections (§19.26.6): [`cell_box`] gives a cell's pixel box for orthogonal, isometric,
+//! staggered and hexagonal maps with Tiled's integer arithmetic, and [`map_rect`] the union of
+//! the boxes of every cell.
 //!
 //! The XML scanner is the atlas scanner's rules (a DOCTYPE is skipped whole and never
 //! interpreted; only the five predefined entities are decoded) plus the text between tags, which
@@ -261,6 +265,8 @@ pub struct Tileset {
     pub margin: u32,
     pub spacing: u32,
     pub image: Option<Image>,
+    /// `<tileoffset x y>` in px (+y down), §19.26.6.
+    pub tile_offset: (i32, i32),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -298,6 +304,8 @@ pub struct Layer {
     pub chunks: Vec<Chunk>,
     /// `unsupported:zstd`, `malformed:...`, `limit:...` when the data was not decoded.
     pub problem: Option<String>,
+    /// Effective pixel offset: its own `offsetx`/`offsety` plus its enclosing groups' (§19.26.6).
+    pub offset: (f64, f64),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -308,6 +316,14 @@ pub struct Map {
     pub tile_width: u32,
     pub tile_height: u32,
     pub infinite: bool,
+    /// `x` or `y` (default `y`), staggered and hexagonal maps (§19.26.6).
+    pub stagger_axis: String,
+    /// `odd` or `even` (default `odd`).
+    pub stagger_index: String,
+    /// `hexsidelength` (default 0), clamped to the tile size along the stagger axis.
+    pub hex_side_length: u32,
+    /// `right-down` (default), `right-up`, `left-down` or `left-up`; orthogonal maps only.
+    pub render_order: String,
     pub layers: Vec<Layer>,
     pub tilesets: Vec<TilesetRef>,
     pub objects: u64,
@@ -340,7 +356,28 @@ fn tileset_from(t: &Tag) -> Tileset {
         margin: u32a(t, "margin"),
         spacing: u32a(t, "spacing"),
         image: None,
+        tile_offset: (0, 0),
     }
+}
+
+fn i32a(t: &Tag, k: &str) -> i32 {
+    t.attr(k)
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|f| f.is_finite())
+        .map(|f| f.round().clamp(-1e6, 1e6) as i32)
+        .unwrap_or(0)
+}
+
+fn offset_of(t: &Tag, k: &str) -> f64 {
+    t.attr(k)
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|f| f.is_finite())
+        .unwrap_or(0.0)
+        .clamp(-1e7, 1e7)
+}
+
+fn tile_offset_of(t: &Tag) -> (i32, i32) {
+    (i32a(t, "x"), i32a(t, "y"))
 }
 
 fn image_from(t: &Tag) -> Image {
@@ -376,6 +413,10 @@ pub fn parse_tsx(bytes: &[u8]) -> Result<Tileset, String> {
                         if ts.image.is_none() {
                             ts.image = Some(image_from(&t));
                         }
+                    }
+                } else if t.name == "tileoffset" && depth == 1 {
+                    if let Some(ts) = ts.as_mut() {
+                        ts.tile_offset = tile_offset_of(&t);
                     }
                 }
                 if !t.empty {
@@ -419,8 +460,8 @@ struct DataState {
 /// Parse a `.tmx` map, decoding (or validating) its tile layers.
 pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
     let mut map: Option<Map> = None;
-    // Group stack: (visible, opacity) of enclosing groups.
-    let mut groups: Vec<(bool, f32)> = Vec::new();
+    // Group stack: (visible, opacity, offset x, offset y) of enclosing groups.
+    let mut groups: Vec<(bool, f32, f64, f64)> = Vec::new();
     // Open elements (name, and the tile layer it pushed), for context; at most MAX_OPEN_DEPTH.
     let mut open: Vec<(String, Option<usize>)> = Vec::new();
     let mut data: Option<DataState> = None;
@@ -445,8 +486,33 @@ pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
                         tile_width: u32a(&t, "tilewidth"),
                         tile_height: u32a(&t, "tileheight"),
                         infinite: t.attr("infinite") == Some("1"),
+                        stagger_axis: match t.attr("staggeraxis").map(str::trim) {
+                            Some("x") => "x",
+                            _ => "y",
+                        }
+                        .to_owned(),
+                        stagger_index: match t.attr("staggerindex").map(str::trim) {
+                            Some("even") => "even",
+                            _ => "odd",
+                        }
+                        .to_owned(),
+                        hex_side_length: u32a(&t, "hexsidelength"),
+                        render_order: t
+                            .attr("renderorder")
+                            .map(str::trim)
+                            .filter(|o| ["right-up", "left-down", "left-up"].contains(o))
+                            .unwrap_or("right-down")
+                            .to_owned(),
                         ..Map::default()
                     });
+                    if let Some(m) = map.as_mut() {
+                        let side = if m.stagger_axis == "x" {
+                            m.tile_width
+                        } else {
+                            m.tile_height
+                        };
+                        m.hex_side_length = m.hex_side_length.min(side);
+                    }
                     if !t.empty {
                         open.push((t.name, None));
                     }
@@ -465,6 +531,9 @@ pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
                 let (gv, go) = groups
                     .iter()
                     .fold((true, 1.0f32), |(v, o), g| (v && g.0, o * g.1));
+                let (gx, gy) = groups
+                    .iter()
+                    .fold((0.0f64, 0.0f64), |(x, y), g| (x + g.2, y + g.3));
                 let layer_like = matches!(
                     t.name.as_str(),
                     "layer" | "objectgroup" | "imagelayer" | "group"
@@ -487,6 +556,7 @@ pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
                         "imagelayer" => "image",
                         _ => "group",
                     };
+                    let (ox, oy) = (offset_of(&t, "offsetx"), offset_of(&t, "offsety"));
                     m.layers.push(Layer {
                         name: t.attr("name").unwrap_or("").chars().take(128).collect(),
                         kind,
@@ -495,6 +565,7 @@ pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
                         opacity: opacity * go,
                         width: u32a(&t, "width"),
                         height: u32a(&t, "height"),
+                        offset: (gx + ox, gy + oy),
                         ..Layer::default()
                     });
                     if kind == "tile" {
@@ -505,7 +576,7 @@ pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
                             m.stopped = Some("limit:group_depth".into());
                             return Err("stop".into());
                         }
-                        groups.push((visible, opacity));
+                        groups.push((visible, opacity, ox, oy));
                     }
                 } else if t.name == "tileset" && parent == "map" {
                     if m.tilesets.len() >= MAX_TILESETS {
@@ -527,6 +598,13 @@ pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
                         if ts.image.is_none() {
                             ts.image = Some(image_from(&t));
                         }
+                    }
+                } else if t.name == "tileoffset" && parent == "tileset" {
+                    if let Some(ts) = tileset_open
+                        .and_then(|i| m.tilesets.get_mut(i))
+                        .and_then(|r| r.tileset.as_mut())
+                    {
+                        ts.tile_offset = tile_offset_of(&t);
                     }
                 } else if t.name == "object" {
                     m.objects += 1;
@@ -800,6 +878,144 @@ fn decode(d: &mut DataState, w: u32, h: u32, opts: DecodeOpts) -> Result<Vec<u32
     };
     d.text.clear();
     Ok(if opts.keep { gids } else { Vec::new() })
+}
+
+// ------------------------------------------------------------------ projections
+
+/// How a map's cells are laid out (§19.26.6); `None` for orientations that are not drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Projection {
+    Orthogonal,
+    Isometric,
+    /// Staggered (side length 0) and hexagonal maps.
+    Hex {
+        axis_x: bool,
+        even: bool,
+        side: i64,
+    },
+}
+
+/// The projection of a map, or `None` (oblique and anything else: the `TMX` placeholder).
+pub fn projection(map: &Map) -> Option<Projection> {
+    let hex = |side: u32| Projection::Hex {
+        axis_x: map.stagger_axis == "x",
+        even: map.stagger_index == "even",
+        side: i64::from(side),
+    };
+    match map.orientation.as_str() {
+        "orthogonal" => Some(Projection::Orthogonal),
+        "isometric" => Some(Projection::Isometric),
+        "staggered" => Some(hex(0)),
+        "hexagonal" => Some(hex(map.hex_side_length)),
+        _ => None,
+    }
+}
+
+/// The pixel box `(x0, y0, w, h)` of cell `(x, y)` (§19.26.6, integer arithmetic as Tiled,
+/// computed wide and saturated, so hostile sizes cannot overflow). Oblique and other
+/// orientations use the orthogonal box (they are never drawn).
+pub fn cell_box(map: &Map, x: i64, y: i64) -> (i64, i64, i64, i64) {
+    let (tw, th) = (i128::from(map.tile_width), i128::from(map.tile_height));
+    let (x, y) = (i128::from(x), i128::from(y));
+    let (bx, by, bw, bh) = match projection(map).unwrap_or(Projection::Orthogonal) {
+        Projection::Orthogonal => (x * tw, y * th, tw, th),
+        Projection::Isometric => {
+            // ((x - y) tw / 2 + H tw / 2 - tw / 2, (x + y) th / 2), floored
+            let hgt = i128::from(map.height);
+            (
+                ((x - y + hgt - 1) * tw).div_euclid(2),
+                ((x + y) * th).div_euclid(2),
+                tw,
+                th,
+            )
+        }
+        Projection::Hex { axis_x, even, side } => {
+            let side = i128::from(side);
+            let side_x = if axis_x { side } else { 0 };
+            let side_y = if axis_x { 0 } else { side };
+            let off_x = (tw - side_x) / 2;
+            let off_y = (th - side_y) / 2;
+            let col_w = off_x + side_x;
+            let row_h = off_y + side_y;
+            let big_w = col_w + off_x;
+            let big_h = row_h + off_y;
+            let stagger = |i: i128| ((i & 1) == 1) ^ even;
+            if axis_x {
+                (
+                    x * col_w,
+                    y * (big_h + side_y) + if stagger(x) { row_h } else { 0 },
+                    big_w,
+                    big_h,
+                )
+            } else {
+                (
+                    x * (big_w + side_x) + if stagger(y) { col_w } else { 0 },
+                    y * row_h,
+                    big_w,
+                    big_h,
+                )
+            }
+        }
+    };
+    let c = |v: i128| v.clamp(-(1i128 << 62), 1i128 << 62) as i64;
+    (c(bx), c(by), c(bw), c(bh))
+}
+
+/// The union `(x0, y0, x1, y1)` of the boxes of the cells `x0..x1` by `y0..y1` (half-open),
+/// `None` when the range is empty. Exact without visiting every cell: the boxes move
+/// monotonically with x and y apart from the stagger parity, so the extremes are among the first
+/// two and last two columns and rows.
+fn cells_rect(map: &Map, cx: (i64, i64), cy: (i64, i64)) -> Option<(i64, i64, i64, i64)> {
+    if cx.1 <= cx.0 || cy.1 <= cy.0 {
+        return None;
+    }
+    let pick = |(a, b): (i64, i64)| {
+        let mut v = vec![a, (a + 1).min(b - 1), (b - 2).max(a), b - 1];
+        v.dedup();
+        v
+    };
+    let (xs, ys) = (pick(cx), pick(cy));
+    let mut r = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+    for &x in &xs {
+        for &y in &ys {
+            let (bx, by, bw, bh) = cell_box(map, x, y);
+            r = (r.0.min(bx), r.1.min(by), r.2.max(bx + bw), r.3.max(by + bh));
+        }
+    }
+    Some(r)
+}
+
+/// The map rectangle `(x0, y0, w, h)` in px (§19.26.6): the union of the cell boxes of every
+/// cell (finite maps: all width x height cells; infinite maps: every cell of every chunk of every
+/// tile layer). `None` when there is no cell.
+pub fn map_rect(map: &Map) -> Option<(i64, i64, i64, i64)> {
+    let mut r: Option<(i64, i64, i64, i64)> = None;
+    let mut add = |c: Option<(i64, i64, i64, i64)>| {
+        if let Some(c) = c {
+            r = Some(match r {
+                None => c,
+                Some(a) => (a.0.min(c.0), a.1.min(c.1), a.2.max(c.2), a.3.max(c.3)),
+            });
+        }
+    };
+    if map.infinite {
+        for l in map.layers.iter().filter(|l| l.kind == "tile") {
+            for c in &l.chunks {
+                add(cells_rect(
+                    map,
+                    (c.x, c.x + i64::from(c.w)),
+                    (c.y, c.y + i64::from(c.h)),
+                ));
+            }
+        }
+    } else {
+        add(cells_rect(
+            map,
+            (0, i64::from(map.width)),
+            (0, i64::from(map.height)),
+        ));
+    }
+    r.map(|(x0, y0, x1, y1)| (x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)))
 }
 
 // ------------------------------------------------------------------ references

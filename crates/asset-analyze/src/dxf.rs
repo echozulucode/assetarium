@@ -1,6 +1,7 @@
-//! DXF (contract v5 §19.25.2): ASCII header variables, extents, entity counts, layers, blocks
-//! (INSERT expansion bounded); binary DXF gives header facts only (status `partial`).
-//! Owner: WP-72A (analyzer-engineer). Pure over bytes; limits checked before allocating.
+//! DXF (contract v5 §19.25.2, §19.26.7): header variables, extents, entity counts, layers, blocks
+//! (INSERT expansion bounded). Version 2: binary DXF goes through the ASCII pipeline
+//! (`parse::binary_pairs`) and gets full facts plus `binaryCodeWidth`.
+//! Owner: WP-72A, WP-76A2 (analyzer-engineer). Pure over bytes; limits checked before allocating.
 
 use std::collections::BTreeMap;
 
@@ -34,30 +35,28 @@ pub struct DxfFacts {
     /// TEXT / MTEXT / ATTRIB / ATTDEF entities (not drawn).
     pub text_skipped: u64,
     pub truncated: bool,
+    /// Binary DXF only: 1 (before R13) or 2 (R13 and later) byte group codes (§19.26.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_code_width: Option<u8>,
 }
 
 /// Facts of a DXF file (§19.25.2).
 pub fn analyze_dxf(bytes: &[u8], limits: &Limits) -> AnalysisEnvelope {
     let v = crate::versions::DXF;
-    if bytes.starts_with(parse::BINARY_SENTINEL) {
-        let facts = DxfFacts {
-            encoding: "binary".into(),
-            acadver: parse::binary_acadver(bytes),
-            ..DxfFacts::default()
+    let binary;
+    let text;
+    let (pairs, encoding, code_width) = if bytes.starts_with(parse::BINARY_SENTINEL) {
+        binary = match parse::binary_pairs(bytes) {
+            Ok(b) => b,
+            Err(e) => return crate::failed("dxf", v, e),
         };
-        return envelope(
-            "dxf",
-            v,
-            AnalysisStatus::Partial,
-            Some("unsupported:binary_dxf".into()),
-            IndexFacts::default(),
-            &facts,
-        );
-    }
-    let text = String::from_utf8_lossy(bytes);
-    let pairs = match parse::pairs(&text) {
-        Ok(p) => p,
-        Err(e) => return crate::failed("dxf", v, e),
+        (binary.pairs(), "binary", Some(binary.code_width))
+    } else {
+        text = String::from_utf8_lossy(bytes);
+        match parse::pairs(&text) {
+            Ok(p) => (p, "ascii", None),
+            Err(e) => return crate::failed("dxf", v, e),
+        }
     };
     let d = parse::structure(&pairs);
     if d.entities.is_empty() && d.blocks.is_empty() && d.acadver.is_none() && d.layers.is_empty() {
@@ -65,7 +64,7 @@ pub fn analyze_dxf(bytes: &[u8], limits: &Limits) -> AnalysisEnvelope {
     }
     let g = parse::geometry(&d, false);
     let facts = DxfFacts {
-        encoding: "ascii".into(),
+        encoding: encoding.into(),
         acadver: d.acadver.clone(),
         insunits: d.insunits,
         extents: g.bounds,
@@ -76,6 +75,7 @@ pub fn analyze_dxf(bytes: &[u8], limits: &Limits) -> AnalysisEnvelope {
         blocks: d.blocks.len() as u32,
         text_skipped: g.text_skipped,
         truncated: g.stopped.is_some(),
+        binary_code_width: code_width,
     };
     let (status, reason) = match g.stopped {
         Some(r) => (AnalysisStatus::Partial, Some(r)),

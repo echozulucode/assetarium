@@ -1,11 +1,13 @@
-//! FBX facts and texture references (§19.2.4, §19.2.7). Owner: WP-41.
+//! FBX facts and texture references (§19.2.4, §19.2.7). Owner: WP-41; WP-76A1 (contract v5
+//! §19.26.2) moved it onto the shared node reader `parse/fbxnode.rs` with byte-identical output.
 //!
-//! Binary FBX (`Kaydara FBX Binary  \0`, versions 7100–7700; 64-bit offsets from 7500): a bounded,
-//! iterative walk of the node records. Array properties are never decompressed: element counts
-//! come from the array header (`arrayLength`), so no zlib is needed. ASCII FBX: line scan for the
-//! same nodes. Texture references: `Texture`/`Video` objects' `RelativeFilename` (preferred) and
-//! `FileName` (absolute paths from the artist's machine: only the final component is used, and it
-//! is matched in the FBX's own folder).
+//! Binary FBX (`Kaydara FBX Binary  \0`, versions 7000–7999; 64-bit offsets from 7500) and ASCII
+//! FBX: one bounded, iterative walk of the nodes (`fbxnode::walk`), with this file as its
+//! visitor. Array properties are never decompressed here: element counts come from the array
+//! header (`arrayLength`), and ASCII `a:` payload lines are never tokenized. Texture references:
+//! `Texture`/`Video` objects' `RelativeFilename` (preferred) and `FileName` (absolute paths from
+//! the artist's machine: only the final component is used, and it is matched in the FBX's own
+//! folder).
 
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +15,13 @@ use std::collections::{HashMap, HashSet};
 
 use crate::limits::{envelope, push_name};
 use crate::{AnalysisEnvelope, AnalysisStatus, IndexFacts, Limits};
+
+// The array decoders and accessors serve the renderer (`asset-render`, `#[path]`).
+#[allow(dead_code)]
+#[path = "parse/fbxnode.rs"]
+pub(crate) mod node;
+
+use node::{object_name, texture_name, Visit};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FbxFacts {
@@ -45,12 +54,27 @@ pub struct FbxTexture {
     pub lookup: String,
 }
 
-const BINARY_MAGIC: &[u8] = b"Kaydara FBX Binary  \0";
-
 /// The texture URIs the renderer will request for an FBX (contract v5 §19.26.2):
 /// `facts.textures[].lookup` in fact order, non-empty, first occurrence only.
-pub fn deps(_bytes: &[u8], _limits: &Limits) -> Vec<String> {
-    todo!("WP-76A1: §19.26.2 fbx::deps")
+pub fn deps(bytes: &[u8], limits: &Limits) -> Vec<String> {
+    crate::limits::no_panic(|| {
+        if bytes.len() as u64 > limits.max_file_bytes {
+            return Vec::new();
+        }
+        let Ok(env) = run(bytes, limits) else {
+            return Vec::new();
+        };
+        let mut seen = HashSet::new();
+        env.facts
+            .get("textures")
+            .and_then(|t| t.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t.get("lookup").and_then(|l| l.as_str()))
+            .filter(|l| !l.is_empty() && seen.insert(l.to_string()))
+            .map(str::to_owned)
+            .collect()
+    })
 }
 
 pub fn analyze_fbx(bytes: &[u8], limits: &Limits) -> AnalysisEnvelope {
@@ -157,25 +181,6 @@ enum Prop<'a> {
         data: &'a [u8],
         elem: u8,
     },
-}
-
-fn object_name(raw: &str) -> &str {
-    // Binary: `Name\0\x01Class`; ASCII: `Class::Name`.
-    if let Some(i) = raw.find('\0') {
-        &raw[..i]
-    } else if let Some(i) = raw.find("::") {
-        &raw[i + 2..]
-    } else {
-        raw
-    }
-}
-
-fn final_component(p: &str) -> &str {
-    p.rsplit(['/', '\\']).next().unwrap_or(p)
-}
-
-fn looks_absolute(p: &str) -> bool {
-    p.starts_with('/') || p.starts_with('\\') || p.as_bytes().get(1) == Some(&b':')
 }
 
 struct Collector<'l> {
@@ -317,13 +322,12 @@ impl<'l> Collector<'l> {
             }
             Kind::FileName | Kind::RelFileName => {
                 if let (Some(Prop::Str(s)), Some(t)) = (props.first(), self.cur_tex.as_mut()) {
-                    if !s.is_empty() {
-                        if kind == Kind::FileName {
-                            t.file_name = Some(crate::limits::cut(final_component(s), lim));
-                        } else if looks_absolute(s) {
-                            t.relative = Some(crate::limits::cut(final_component(s), lim));
+                    let file = kind == Kind::FileName;
+                    if let Some(name) = texture_name(file, s, lim.max_name_chars) {
+                        if file {
+                            t.file_name = Some(name);
                         } else {
-                            t.relative = Some(crate::limits::cut(s, lim));
+                            t.relative = Some(name);
                         }
                     }
                 }
@@ -430,368 +434,124 @@ impl<'l> Collector<'l> {
     }
 }
 
-// ------------------------------------------------------------------ binary
+// ------------------------------------------------------------------ the walk
 
-fn rd_u32(b: &[u8], at: u64) -> Option<u32> {
-    let at = usize::try_from(at).ok()?;
-    let s = b.get(at..at.checked_add(4)?)?;
-    Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-}
-
-fn rd_u64(b: &[u8], at: u64) -> Option<u64> {
-    let at = usize::try_from(at).ok()?;
-    let s = b.get(at..at.checked_add(8)?)?;
-    Some(u64::from_le_bytes([
-        s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
-    ]))
-}
-
-/// Read up to `max` properties of one node; stops quietly at the first malformed one.
-fn read_props<'a>(
-    b: &'a [u8],
-    start: u64,
-    end: u64,
-    count: u64,
-    max: usize,
-    limits: &Limits,
-    warn: &mut bool,
-) -> Vec<Prop<'a>> {
-    let mut out = Vec::new();
-    let mut p = start;
-    let n = count.min(max as u64);
-    for _ in 0..n {
-        if p >= end {
-            break;
-        }
-        let Some(&t) = b.get(p as usize) else { break };
-        p += 1;
-        let fixed = match t {
-            b'C' | b'B' => 1,
-            b'Y' => 2,
-            b'I' | b'F' => 4,
-            b'D' | b'L' => 8,
-            _ => 0,
-        };
-        if fixed > 0 {
-            if p + fixed > end {
-                break;
-            }
-            let s = &b[p as usize..(p + fixed) as usize];
-            let prop = match t {
-                b'C' | b'B' => Prop::Int(s[0] as i64),
-                b'Y' => Prop::Int(i16::from_le_bytes([s[0], s[1]]) as i64),
-                b'I' => Prop::Int(i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as i64),
-                b'F' => Prop::Float(f32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64),
-                b'D' => Prop::Float(f64::from_le_bytes([
-                    s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
-                ])),
-                _ => Prop::Int(i64::from_le_bytes([
-                    s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
-                ])),
-            };
-            out.push(prop);
-            p += fixed;
-        } else if t == b'S' || t == b'R' {
-            let Some(len) = rd_u32(b, p) else { break };
-            p += 4;
-            if p + len as u64 > end {
-                break;
-            }
-            if t == b'S' {
-                let take = (len as usize).min(limits.max_name_chars * 4 + 64);
-                let raw = &b[p as usize..p as usize + take];
-                out.push(Prop::Str(String::from_utf8_lossy(raw).into_owned()));
-            }
-            p += len as u64;
-        } else if matches!(t, b'f' | b'd' | b'l' | b'i' | b'b') {
-            let elem: u64 = match t {
-                b'b' => 1,
-                b'f' | b'i' => 4,
-                _ => 8,
-            };
-            let (Some(len), Some(enc), Some(clen)) =
-                (rd_u32(b, p), rd_u32(b, p + 4), rd_u32(b, p + 8))
-            else {
-                break;
-            };
-            p += 12;
-            let (len, clen) = (len as u64, clen as u64);
-            let compressed = enc == 1;
-            let data_len = if compressed { clen } else { len * elem };
-            let ok = (enc == 0 || enc == 1)
-                && p + data_len <= end
-                // zlib cannot expand more than ~1032:1; a larger claim is a decompression bomb
-                && (!compressed || len * elem <= clen.saturating_mul(1100) + 64);
-            if !ok {
-                *warn = true;
-                break;
-            }
-            let data = if compressed {
-                &b[0..0]
-            } else {
-                &b[p as usize..(p + data_len) as usize]
-            };
-            out.push(Prop::Array {
-                len,
-                compressed,
-                data,
-                elem: elem as u8,
-            });
-            p += data_len;
-        } else {
-            break;
-        }
-    }
-    out
-}
-
-fn run_binary(bytes: &[u8], limits: &Limits) -> Result<AnalysisEnvelope, String> {
-    if bytes.len() < 27 {
-        return Err("malformed".into());
-    }
-    let version = rd_u32(bytes, 23).unwrap_or(0);
-    if !(7000..=7999).contains(&version) {
-        return Err("unsupported:version".into());
-    }
-    let wide = version >= 7500;
-    let hdr: u64 = if wide { 25 } else { 13 };
-    let file_len = bytes.len() as u64;
-    let mut c = Collector::new(limits);
-    c.f.version = version;
-
-    let mut stack: Vec<(u64, Kind)> = Vec::new();
-    let mut pos: u64 = 27;
-    let mut nodes: u64 = 0;
-    let mut warn_arrays = false;
-    loop {
-        let (cend, parent) = stack
-            .last()
-            .map(|(e, k)| (*e, *k))
-            .unwrap_or((file_len, Kind::Root));
-        if pos >= cend {
-            match stack.pop() {
-                None => break,
-                Some((_, k)) => {
-                    c.close(k);
-                    continue;
-                }
-            }
-        }
-        if pos + hdr > cend {
-            return Err("malformed".into());
-        }
-        let (end, nprops, plen) = if wide {
-            (
-                rd_u64(bytes, pos).ok_or("malformed")?,
-                rd_u64(bytes, pos + 8).ok_or("malformed")?,
-                rd_u64(bytes, pos + 16).ok_or("malformed")?,
-            )
-        } else {
-            (
-                rd_u32(bytes, pos).ok_or("malformed")? as u64,
-                rd_u32(bytes, pos + 4).ok_or("malformed")? as u64,
-                rd_u32(bytes, pos + 8).ok_or("malformed")? as u64,
-            )
-        };
-        let name_len = *bytes.get((pos + hdr - 1) as usize).ok_or("malformed")? as u64;
-        if end == 0 {
-            // Null record: ends the children of the enclosing node.
-            match stack.pop() {
-                None => break,
-                Some((e, k)) => {
-                    c.close(k);
-                    pos = e;
-                    continue;
-                }
-            }
-        }
-        let props_start = pos + hdr + name_len;
-        if end < props_start || end > cend {
-            return Err("malformed".into());
-        }
-        let props_end = props_start.checked_add(plen).ok_or("malformed")?;
-        if props_end > end {
-            return Err("malformed".into());
-        }
-        nodes += 1;
-        if nodes > limits.max_fbx_nodes {
-            c.partial = true;
-            c.warn("limit:nodes");
-            break;
-        }
-        let name = &bytes[(pos + hdr) as usize..props_start as usize];
-        let mut kind = classify(parent, name);
-        if wants_props(kind) {
-            let props = read_props(
-                bytes,
-                props_start,
-                props_end,
-                nprops,
-                6,
-                limits,
-                &mut warn_arrays,
-            );
-            kind = c.open(kind, &props);
-        } else {
-            kind = c.open(kind, &[]);
-        }
-        if props_end < end {
-            if stack.len() + 1 > limits.max_fbx_depth {
-                return Err("limit:depth".into());
-            }
-            stack.push((end, kind));
-            pos = props_end;
-        } else {
-            c.close(kind);
-            pos = end;
-        }
-    }
-    if warn_arrays {
-        c.partial = true;
-        c.warn("array_bounds");
-    }
-    Ok(c.finish(true))
-}
-
-// ------------------------------------------------------------------ ASCII
-
-fn ascii_props(s: &str, max: usize) -> Vec<Prop<'static>> {
-    let mut out = Vec::new();
-    let b = s.as_bytes();
-    let mut i = 0;
-    while i < b.len() && out.len() < max {
-        while i < b.len() && (b[i] == b' ' || b[i] == b'\t' || b[i] == b',') {
-            i += 1;
-        }
-        if i >= b.len() {
-            break;
-        }
-        if b[i] == b'"' {
-            let st = i + 1;
-            let mut j = st;
-            while j < b.len() && b[j] != b'"' {
-                j += 1;
-            }
-            out.push(Prop::Str(s[st..j.min(b.len())].to_owned()));
-            i = j + 1;
-        } else {
-            let st = i;
-            while i < b.len() && b[i] != b',' {
-                i += 1;
-            }
-            let tok = s[st..i].trim();
-            if let Some(n) = tok.strip_prefix('*') {
-                out.push(Prop::Array {
-                    len: n.trim().parse().unwrap_or(0),
+/// The shared reader's properties in the shape the collector has always used: binary strings
+/// cut and converted as before, `R` dropped, arrays reduced to their header (never inflated).
+fn facts_props<'a>(list: &node::PropList<'a>, binary: bool, limits: &Limits) -> Vec<Prop<'a>> {
+    list.items
+        .iter()
+        .filter_map(|p| match *p {
+            node::Prop::Int(i) => Some(Prop::Int(i)),
+            node::Prop::Float(f) => Some(Prop::Float(f)),
+            node::Prop::Str(s) => Some(Prop::Str(node::prop_string(
+                s,
+                binary,
+                limits.max_name_chars,
+            ))),
+            node::Prop::Raw(_) => None,
+            node::Prop::Array(a) => Some(match a.data {
+                node::ArrayData::Raw(data) => Prop::Array {
+                    len: a.len,
+                    compressed: false,
+                    data,
+                    elem: node_elem(a.kind),
+                },
+                node::ArrayData::Zlib(_) => Prop::Array {
+                    len: a.len,
+                    compressed: true,
+                    data: &[],
+                    elem: node_elem(a.kind),
+                },
+                node::ArrayData::Ascii(_) => Prop::Array {
+                    len: a.len,
                     compressed: true,
                     data: &[],
                     elem: 0,
-                });
-            } else if let Ok(v) = tok.parse::<i64>() {
-                out.push(Prop::Int(v));
-            } else if let Ok(v) = tok.parse::<f64>() {
-                out.push(Prop::Float(v));
-            }
-        }
-    }
-    out
+                },
+            }),
+        })
+        .collect()
 }
 
-fn run_ascii(bytes: &[u8], limits: &Limits) -> Result<AnalysisEnvelope, String> {
-    let head = &bytes[..bytes.len().min(4096)];
-    let head_s = String::from_utf8_lossy(head);
-    if !(head_s.trim_start().starts_with("; FBX") || head_s.contains("FBXHeaderExtension")) {
-        return Err("malformed".into());
+fn node_elem(kind: u8) -> u8 {
+    match kind {
+        b'b' => 1,
+        b'f' | b'i' => 4,
+        _ => 8,
     }
-    let mut c = Collector::new(limits);
-    let mut stack: Vec<Kind> = Vec::new();
-    let mut lines = 0u64;
-    for raw in bytes.split(|b| *b == b'\n') {
-        lines += 1;
-        if lines > limits.max_text_lines {
-            c.partial = true;
-            c.warn("limit:text_lines");
-            break;
-        }
-        let line = String::from_utf8_lossy(raw);
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix(';') {
-            if c.f.version == 0 {
-                if let Some(v) = rest.trim().strip_prefix("FBX ") {
-                    let mut it = v.split(|ch: char| !ch.is_ascii_digit());
-                    let (a, b2) = (
-                        it.next().and_then(|x| x.parse::<u32>().ok()),
-                        it.next().and_then(|x| x.parse::<u32>().ok()),
-                    );
-                    if let (Some(a), Some(b2)) = (a, b2) {
-                        c.f.version = a * 1000 + b2 * 100;
-                    }
-                }
-            }
-            continue;
-        }
-        if line.starts_with('}') {
-            if let Some(k) = stack.pop() {
-                c.close(k);
-            }
-            continue;
-        }
-        let Some(colon) = line.find(':') else {
-            continue;
-        };
-        let name = line[..colon].trim();
-        if name.is_empty() || name.contains([' ', '"', ',']) {
-            continue;
-        }
-        if name == "a" {
-            continue; // array payload line: never tokenized
-        }
-        let rest = line[colon + 1..].trim();
-        if name == "FBXVersion" {
-            if let Ok(v) = rest.parse::<u32>() {
-                c.f.version = v;
-            }
-        }
-        let opens = rest.ends_with('{');
-        let body = if opens {
-            rest[..rest.len() - 1].trim_end()
-        } else {
-            rest
-        };
-        let parent = stack.last().copied().unwrap_or(Kind::Root);
-        let mut kind = classify(parent, name.as_bytes());
+}
+
+/// The collector as a visitor: each node's kind comes from its parent's kind and its name.
+struct Facts<'l> {
+    c: Collector<'l>,
+    kinds: Vec<Kind>,
+    binary: bool,
+    warn_arrays: bool,
+}
+
+impl node::Visitor for Facts<'_> {
+    fn open(&mut self, name: &[u8], _depth: usize, props: &node::Props<'_>) -> Visit {
+        let parent = self.kinds.last().copied().unwrap_or(Kind::Root);
+        let mut kind = classify(parent, name);
         if wants_props(kind) {
-            let props = ascii_props(body, 6);
-            kind = c.open(kind, &props);
-        } else {
-            kind = c.open(kind, &[]);
-        }
-        if opens {
-            if stack.len() + 1 > limits.max_fbx_depth {
-                return Err("limit:depth".into());
+            let list = props.read(6);
+            if list.fault {
+                self.warn_arrays = true;
             }
-            stack.push(kind);
+            let props = facts_props(&list, self.binary, self.c.limits);
+            kind = self.c.open(kind, &props);
         } else {
-            c.close(kind);
+            kind = self.c.open(kind, &[]);
+        }
+        self.kinds.push(kind);
+        Visit::Enter
+    }
+
+    fn close(&mut self, _name: &[u8], _depth: usize) {
+        if let Some(k) = self.kinds.pop() {
+            self.c.close(k);
         }
     }
-    if !stack.is_empty() {
-        c.partial = true;
-        c.warn("unterminated");
-    }
-    if c.f.version == 0 {
-        return Err("malformed".into());
-    }
-    Ok(c.finish(false))
 }
 
 fn run(bytes: &[u8], limits: &Limits) -> Result<AnalysisEnvelope, String> {
-    if bytes.starts_with(BINARY_MAGIC) {
-        run_binary(bytes, limits)
+    let binary = bytes.starts_with(node::BINARY_MAGIC);
+    let lim = node::NodeLimits {
+        max_nodes: limits.max_fbx_nodes,
+        max_depth: limits.max_fbx_depth,
+        max_lines: limits.max_text_lines,
+    };
+    let mut v = Facts {
+        c: Collector::new(limits),
+        kinds: Vec::new(),
+        binary,
+        warn_arrays: false,
+    };
+    let w = node::walk(bytes, &lim, &mut v)?;
+    let mut c = v.c;
+    c.f.version = w.version;
+    if binary {
+        if w.node_limit {
+            c.partial = true;
+            c.warn("limit:nodes");
+        }
+        if v.warn_arrays {
+            c.partial = true;
+            c.warn("array_bounds");
+        }
     } else {
-        run_ascii(bytes, limits)
+        if w.line_limit {
+            c.partial = true;
+            c.warn("limit:text_lines");
+        }
+        if w.unterminated {
+            c.partial = true;
+            c.warn("unterminated");
+        }
+        if w.version == 0 {
+            return Err("malformed".into());
+        }
     }
+    Ok(c.finish(binary))
 }

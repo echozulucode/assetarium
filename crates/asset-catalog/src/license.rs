@@ -431,41 +431,87 @@ fn word_positions<'t>(text: &'t str, word: &'t str) -> impl Iterator<Item = usiz
     })
 }
 
-/// Words that negate a `cc0` up to 3 words after them (contract v5 §19.25.9 item 4); `is not`
-/// is covered by `not`.
-const NEGATIONS: &[&str] = &["not", "no", "isn't", "non"];
+/// Words that negate a `cc0` or `creative commons zero` up to 6 words after them (contract v5
+/// §19.26.10); `is not` and `does not` are covered by `not`. Apostrophes are straight here: a
+/// curly one is read as straight.
+const NEGATIONS: &[&str] = &[
+    "not", "no", "non", "never", "isn't", "doesn't", "don't", "aren't", "wasn't", "weren't",
+];
 
-/// The `cc0` at `at` is negated: one of the 3 words before it, within its sentence, is a
-/// [`NEGATIONS`] word (`this pack is not cc0`, `non-cc0`). A sentence ends at `.`, `!`, `?` or
-/// `;` followed by a space, so `No attribution required. CC0 1.0` is not negated.
-fn negated(text: &str, at: usize) -> bool {
+/// How many words before a match a [`NEGATIONS`] word negates it (§19.26.10).
+const NEGATION_WINDOW: usize = 6;
+
+/// Where the sentence of the match at `at` starts: after the last `.`, `!`, `?` or `;` before it
+/// that is followed by whitespace or the end of the text (§19.26.10). A line break is whitespace,
+/// so `No credit required.\nCC0` puts the `cc0` in a sentence of its own.
+fn sentence_start(text: &str, at: usize) -> usize {
     let before = &text[..at];
-    let start = [". ", "! ", "? ", "; "]
-        .iter()
-        .filter_map(|p| before.rfind(p).map(|k| k + p.len()))
-        .max()
-        .unwrap_or(0);
-    before[start..]
+    before
+        .char_indices()
+        .rev()
+        .find(|&(k, c)| {
+            matches!(c, '.' | '!' | '?' | ';')
+                && text[k + 1..].chars().next().is_none_or(char::is_whitespace)
+        })
+        .map_or(0, |(k, _)| k + 1)
+}
+
+/// The match at `at` is negated: one of the [`NEGATION_WINDOW`] words before it, within its
+/// sentence ([`sentence_start`]), is a [`NEGATIONS`] word (`this pack is not licensed under the
+/// cc0 licence`, `non-cc0`, `never cc0`).
+fn negated(text: &str, at: usize) -> bool {
+    let start = sentence_start(text, at);
+    text[start..at]
         .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '\u{2019}'))
         .filter(|w| !w.is_empty())
         .rev()
-        .take(3)
+        .take(NEGATION_WINDOW)
         .any(|w| NEGATIONS.contains(&w.replace('\u{2019}', "'").as_str()))
 }
 
-/// The `cc0` at `at` sits inside a URL (`scheme://…` or `www.…`, up to the next space, quote,
-/// bracket or `>`) that is not a `creativecommons.org/publicdomain/zero/` one: a link target such
-/// as `https://example.invalid/shop/cc0-alternatives` says nothing of the licence. The text of a
-/// Markdown link (`[CC0](…)`) is not inside the URL.
+/// A scheme-less host directly before byte `slash` of `token` (which is a `/`): labels
+/// `[a-z0-9-]+` joined by `.`, at least two, the last (the TLD) `[a-z]{2,24}` (§19.26.10). Returns
+/// where the host starts.
+fn host_before(token: &str, slash: usize) -> Option<usize> {
+    let host_char = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.';
+    let run_len: usize = token[..slash]
+        .chars()
+        .rev()
+        .take_while(|c| host_char(*c))
+        .map(char::len_utf8)
+        .sum();
+    let mut labels = token[slash - run_len..slash].rsplit('.');
+    let tld = labels.next()?;
+    if !(2..=24).contains(&tld.len()) || !tld.bytes().all(|b| b.is_ascii_lowercase()) {
+        return None;
+    }
+    let (mut start, mut n) = (slash - tld.len(), 1);
+    for label in labels.take_while(|l| !l.is_empty()) {
+        start -= label.len() + 1;
+        n += 1;
+    }
+    (n >= 2).then_some(start)
+}
+
+/// The match at `at` sits inside a URL that is not a `creativecommons.org/publicdomain/zero/` one
+/// (§19.26.10): a link target such as `https://example.invalid/shop/cc0-alternatives` or
+/// `example.invalid/cc0-free` says nothing of the licence. The token around the match runs up to
+/// whitespace or `" ' ( ) [ ] < >`; a URL in it is `scheme://…`, `www.…` or a scheme-less
+/// `host.tld/…`, and runs to the end of the token. The text of a Markdown link (`[CC0](…)`) is
+/// not inside the URL.
 fn in_foreign_url(text: &str, at: usize) -> bool {
-    let start = text[..at].rfind(char::is_whitespace).map_or(0, |k| k + 1);
-    let end = text[at..]
-        .find(char::is_whitespace)
-        .map_or(text.len(), |k| at + k);
+    let stop =
+        |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>');
+    let start = text[..at]
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| stop(c))
+        .map_or(0, |(k, c)| k + c.len_utf8());
+    let end = text[at..].find(stop).map_or(text.len(), |k| at + k);
     let (token, rel) = (&text[start..end], at - start);
     let scheme = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
-    let stop = |c: char| matches!(c, '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>');
-    // Where each URL of the token starts: its scheme before a `://`, or a `www.`.
+    // Where each URL of the token starts: its scheme before a `://`, a `www.`, or the host of a
+    // scheme-less `host.tld/`.
     let schemes = token.match_indices("://").map(|(k, _)| {
         token[..k]
             .char_indices()
@@ -475,32 +521,33 @@ fn in_foreign_url(text: &str, at: usize) -> bool {
             .map_or(k, |(j, _)| j)
     });
     let wwws = token.match_indices("www.").map(|(k, _)| k);
-    schemes.chain(wwws).any(|u0| {
-        let u1 = token[u0..].find(stop).map_or(token.len(), |k| u0 + k);
-        (u0..u1).contains(&rel) && !token[u0..u1].contains("creativecommons.org/publicdomain/zero/")
-    })
+    let hosts = token
+        .match_indices('/')
+        .filter_map(|(k, _)| host_before(token, k));
+    schemes
+        .chain(wwws)
+        .chain(hosts)
+        .any(|u0| u0 <= rel && !token[u0..].contains("creativecommons.org/publicdomain/zero/"))
 }
 
-/// Where the text is CC0 evidence (contract v5 §19.24.3 with the guard of §19.25.9 item 4): the
-/// first `publicdomain/zero/1.0` or `creative commons zero`, or the first bare `cc0` that counts.
-/// A bare `cc0` does not count when it is negated ([`negated`]) or inside a foreign URL
-/// ([`in_foreign_url`]); in an RTF or HTML file (`markup`) none counts unless the file also has
-/// the `publicdomain/zero/` URL, `creative commons zero` or `public domain`.
+/// Where the text is CC0 evidence (contract v5 §19.24.3 with the guard v2 of §19.26.10): the first
+/// `publicdomain/zero/1.0` (never negated), or the first `creative commons zero` or bare `cc0`
+/// that counts. Those two do not count when negated ([`negated`]) or inside a foreign URL
+/// ([`in_foreign_url`]); in an RTF or HTML file (`markup`) a bare `cc0` counts only when the file
+/// also has the `publicdomain/zero/` URL, `creative commons zero` or `public domain` (unchanged).
 fn cc0_at(text: &str, markup: bool) -> Option<usize> {
-    let strong = first_of(text, &["publicdomain/zero/1.0", "creative commons zero"]);
+    let strong = find_word(text, "publicdomain/zero/1.0");
+    let counts = |at: usize| !negated(text, at) && !in_foreign_url(text, at);
+    let phrase = word_positions(text, "creative commons zero").find(|&at| counts(at));
     let markup_ok = !markup
         || strong.is_some()
         || text.contains("publicdomain/zero/")
+        || find_word(text, "creative commons zero").is_some()
         || find_word(text, "public domain").is_some();
     let bare = markup_ok
-        .then(|| {
-            word_positions(text, "cc0").find(|&at| !negated(text, at) && !in_foreign_url(text, at))
-        })
+        .then(|| word_positions(text, "cc0").find(|&at| counts(at)))
         .flatten();
-    match (strong, bare) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    }
+    [strong, phrase, bare].into_iter().flatten().min()
 }
 
 /// The byte offset of the first of `words` in `text` (each as a word, [`find_word`]).
@@ -956,7 +1003,7 @@ mod tests {
         let s = |t: &str, markup: bool| {
             suggest(&normalize_text(t), markup).map(|o| o.map(|(id, _)| id))
         };
-        // Negated within 3 words, in its sentence.
+        // Negated within 6 words (§19.26.10; v1 had 3), in its sentence.
         for t in [
             "This pack is NOT CC0.",
             "this pack is not cc0. this end user license agreement is a commercial licence",
@@ -970,7 +1017,7 @@ mod tests {
             assert_eq!(s(t, false), Ok(None), "{t}");
         }
         for t in [
-            // More than 3 words after the negation.
+            // More than 6 words after the negation (7), or another sentence.
             "Not for resale; the art itself is CC0.",
             "Not included in this bundle are the CC0 sound effects",
             // In another sentence.
@@ -1019,6 +1066,151 @@ mod tests {
         };
         assert!(ev.contains("art: cc0 1.0"), "{ev}");
         assert_eq!(cc0_at(&text, false), text.rfind("cc0"));
+    }
+
+    /// Contract v5 §19.26.10 (WP-76C1): the CC0 guard v2 must / must-not tables, end to end
+    /// through [`detect`] with the QA-9 N3 probe files (`docs/evidence/phase6/qa-9/scripts/
+    /// gen_lic.py`; the legal code abbreviated), plus the frozen positives and the documented
+    /// false negative.
+    #[test]
+    fn cc0_guard_v2() {
+        const LEGAL: &str = "Creative Commons Legal Code\n\nCC0 1.0 Universal\n\n    \
+            CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE\n    LEGAL \
+            SERVICES. DISTRIBUTION OF THIS DOCUMENT DOES NOT CREATE AN\n    ATTORNEY-CLIENT \
+            RELATIONSHIP. CREATIVE COMMONS PROVIDES THIS\n    INFORMATION ON AN \"AS-IS\" BASIS. \
+            CREATIVE COMMONS MAKES NO WARRANTIES\n\nStatement of Purpose\n\nFor these and/or \
+            other purposes and motivations, and without any\nexpectation of additional \
+            consideration or compensation, the person\nassociating CC0 with a Work (the \
+            \"Affirmer\"), to the extent that he or she\nis an owner of Copyright and Related \
+            Rights in the Work, voluntarily\nelects to apply CC0 to the Work and publicly \
+            distribute the Work under its\nterms.\n";
+        const KENNEY: &str = "\n\n\tBlocky Characters (1.0)\n\n\tCreated/distributed by Kenney \
+            (www.kenney.nl)\n\tCreation date: 01-02-2020\n\n\t\t\t------------------------------\n\n\
+            \tLicense: (Creative Commons Zero, CC0)\n\thttp://creativecommons.org/publicdomain/\
+            zero/1.0/\n\n\tThis content is free to use in personal, educational and commercial \
+            projects.\n\tSupport us by crediting Kenney or www.kenney.nl (this is not mandatory)\n\n\
+            \t\t\t------------------------------\n\n\tDonate:   http://support.kenney.nl\n\t\
+            Patreon:  http://patreon.com/kenney/\n";
+        let cc0 = Some("CC0-1.0");
+        let probes: &[(&str, &str, &str, Option<&str>)] = &[
+            // QA-9 N3 positives.
+            ("pos-kenney", "License.txt", KENNEY, cc0),
+            ("pos-legalcode", "LICENSE", LEGAL, cc0),
+            ("pos-html-pdzero", "License.html", "<!DOCTYPE html><html><body><p>Licence: <a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">CC0 1.0 Universal</a></p></body></html>", cc0),
+            ("pos-html-pdzero-text", "License.html", "<html><body><p>These assets are CC0.</p><p>See https://creativecommons.org/publicdomain/zero/1.0/ for details.</p></body></html>", cc0),
+            ("pos-readme", "README.md", "# Pack\nAll assets are released under CC0 1.0 (public domain).\n", cc0),
+            ("pos-no-attrib-then-cc0", "License.txt", "No attribution required. CC0 1.0\n", cc0),
+            ("rtf-pdzero", "EULA.rtf", r"{\rtf1\ansi{\fonttbl\f0 Arial;}\pard These assets are CC0. https://creativecommons.org/publicdomain/zero/1.0/\par}", cc0),
+            // Frozen positives of v2.
+            ("obs-period-newline", "License.txt", "No credit required.\nCC0\n", cc0),
+            ("seven-words", "License.txt", "Not included in this bundle are the CC0 sound effects\n", cc0),
+            // QA-9 N3 observations that v2 turns into negatives.
+            ("obs-4words", "License.txt", "This pack is not licensed under the CC0 licence.\n", None),
+            ("obs-doesnt", "License.txt", "This pack doesn't use CC0; commercial licence.\n", None),
+            ("obs-never", "License.txt", "These assets were never CC0. Commercial licence.\n", None),
+            ("obs-not-ccz", "License.txt", "This pack is not Creative Commons Zero. Commercial licence.\n", None),
+            ("obs-bare-domain", "License.txt", "Commercial licence. Terms: example.invalid/cc0-free\n", None),
+            // QA-9 N3 negatives (QA-8 and the v1 boundary probes) stay negative.
+            ("qa8-negation", "License.txt", "This pack is not CC0. This End User License Agreement is a commercial licence from Example Studio.\n", None),
+            ("qa8-html-href", "License.html", "<!DOCTYPE html><html><body><h1>End User Licence</h1><p>All rights reserved by Example Studio. <a href=\"https://example.invalid/shop/cc0-alternatives\">store</a></p></body></html>", None),
+            ("neg-isnt", "License.txt", "This asset pack isn't CC0; it is licensed for use in one game only.\n", None),
+            ("neg-isnt-curly", "License.txt", "This asset pack isn\u{2019}t CC0, it is a commercial licence.\n", None),
+            ("neg-is-not-upper", "License.txt", "THIS PACK IS NOT CC0.\n", None),
+            ("neg-non-hyphen", "License.txt", "A non-CC0 commercial licence.\n", None),
+            ("neg-no", "License.txt", "No CC0 here: commercial licence.\n", None),
+            ("neg-3words", "License.txt", "This pack is not under a CC0 licence.\n", None),
+            ("neg-newline", "License.txt", "This pack is not\nCC0 licensed.\n", None),
+            ("url-txt-foreign", "License.txt", "Commercial licence. More at https://example.invalid/cc0-free/terms\n", None),
+            ("url-www-foreign", "License.txt", "Commercial licence. More at www.example.invalid/cc0/terms\n", None),
+            ("html-bare-cc0", "License.html", "<html><body><p>CC0</p></body></html>", None),
+            ("rtf-bare-cc0", "EULA.rtf", r"{\rtf1\ansi{\fonttbl\f0 Arial;}\pard CC0 assets\par}", None),
+            // Accepted false negative (§19.26.10): one sentence, `no` 4 words before.
+            ("accepted-false-negative", "License.txt", "Free to use, no attribution required, CC0 1.0\n", None),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let mut failed = Vec::new();
+        for (name, file, text, want) in probes {
+            let root = dir.path().join(name);
+            fs::create_dir_all(&root).unwrap();
+            fs::write(root.join(file), text).unwrap();
+            let d = detect(&root);
+            if d.suggested.as_deref() != *want || d.ambiguous {
+                failed.push(format!("{name}: want {want:?}, got {:?}", d.suggested));
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+        assert_eq!(probes.len(), 28);
+
+        // Rule details on normalized text.
+        let s = |t: &str| suggest(&normalize_text(t), false).map(|o| o.map(|(id, _)| id));
+        for w in [
+            "not",
+            "no",
+            "non",
+            "never",
+            "isn't",
+            "doesn't",
+            "don't",
+            "aren't",
+            "wasn't",
+            "weren't",
+            "isn\u{2019}t",
+            "doesn\u{2019}t",
+        ] {
+            assert_eq!(
+                s(&format!("{w} one two three four five CC0")),
+                Ok(None),
+                "{w}"
+            );
+            assert_eq!(
+                s(&format!("{w} one two three four five six CC0")),
+                Ok(cc0),
+                "{w}"
+            );
+        }
+        for t in [
+            // A sentence ends at . ! ? ; followed by whitespace.
+            "Not that. CC0",
+            "Not that! CC0",
+            "Not that? CC0",
+            "Not that; CC0",
+            "Not that.\tCC0",
+            // `does not` and `is not` through `not`; no terminator without whitespace after it.
+            "Never mind.CC0 is fine.",
+        ] {
+            let want = if t.starts_with("Never mind.") {
+                Ok(None)
+            } else {
+                Ok(cc0)
+            };
+            assert_eq!(s(t), want, "{t}");
+        }
+        // The phrase is negated and URL-guarded like a bare cc0; the deed URL never is.
+        assert_eq!(s("It does not use creative commons zero."), Ok(None));
+        assert_eq!(s("Not that. Creative Commons Zero."), Ok(cc0));
+        assert_eq!(
+            s("Not CC0: https://creativecommons.org/publicdomain/zero/1.0/"),
+            Ok(cc0)
+        );
+        // Scheme-less URLs: host labels joined by dots, a 2-24 letter TLD, then `/`.
+        for t in [
+            "terms: example.invalid/cc0-free",
+            "see shop.example.co/x/cc0",
+            "(sub-1.example.museum/cc0)",
+            "terms:example.invalid/cc0",
+        ] {
+            assert_eq!(s(t), Ok(None), "{t}");
+        }
+        for t in [
+            "v1.0/cc0",              // TLD with a digit
+            "example.x/cc0",         // TLD of one letter
+            "cc0/public-domain",     // no host
+            "example.invalid /cc0",  // not directly followed by `/`
+            "example.invalid/x cc0", // another token
+            "creativecommons.org/publicdomain/zero/cc0",
+        ] {
+            assert_eq!(s(t), Ok(cc0), "{t}");
+        }
     }
 
     #[test]

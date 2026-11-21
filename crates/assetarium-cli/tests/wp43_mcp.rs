@@ -159,7 +159,8 @@ async fn mcp_preview_assets() {
         .count();
     assert_eq!(lines, 4, "{text}");
     assert_eq!(sc["cells"].as_array().unwrap().len(), 4);
-    assert!(text.contains("(not rendered: no_preview:fbx)"), "{text}");
+    // The FBX-only junk file is rendered since WP-76 (contract v5 §19.26.2) and fails.
+    assert!(text.contains("(not rendered: "), "{text}");
     let tools = c.list_all_tools().await.unwrap();
     let t = tools.iter().find(|t| t.name == "preview_assets").unwrap();
     let schema = Value::Object(t.output_schema.as_ref().unwrap().as_ref().clone());

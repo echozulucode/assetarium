@@ -2,10 +2,12 @@
 //! bitmaps, sprites, ActionScript presence, background colour. Uses the `swf` crate (write
 //! `::swf::...`: this module shares its name). Compressed and declared sizes are checked before
 //! inflating.
-//! Owner: WP-72A (analyzer-engineer). Pure over bytes; limits checked before allocating.
+//! Owner: WP-72A, WP-76A2 (analyzer-engineer). Pure over bytes; limits checked before allocating.
 //!
-//! `ZWS` (LZMA) files get header facts only, status `partial`, reason `unsupported:lzma`: the
-//! LZMA decoder the `swf` crate calls cannot cap its output (see `parse/swfraw.rs`).
+//! Version 2 (contract v5 §19.26.5): `ZWS` (LZMA) files are decoded with an output cap (see
+//! `parse/swfraw.rs`) and get full facts; a short or bad LZMA stream gives header facts only,
+//! status `partial`, reason `malformed:lzma`. Facts gain `shownFrames`, the number of top-level
+//! `ShowFrame` tags (the scrubber's N).
 
 use std::collections::BTreeMap;
 
@@ -43,6 +45,9 @@ pub struct SwfFacts {
     pub has_action_script: bool,
     /// `#rrggbb` (recorded, never drawn).
     pub background_color: Option<String>,
+    /// Top-level `ShowFrame` tags before `End` (<= 65,535; 1 when there is none), §19.26.5;
+    /// absent when the body could not be read (header facts only).
+    pub shown_frames: Option<u32>,
 }
 
 fn tag_name(code: u16) -> String {
@@ -67,7 +72,7 @@ pub fn analyze_swf(bytes: &[u8], _limits: &Limits) -> AnalysisEnvelope {
     };
     let buf = match raw::open(bytes) {
         Ok(b) => b,
-        Err(e) if e == "unsupported:lzma" => {
+        Err(e) if e == "malformed:lzma" => {
             return envelope(
                 "swf",
                 v,
@@ -87,6 +92,7 @@ pub fn analyze_swf(bytes: &[u8], _limits: &Limits) -> AnalysisEnvelope {
     facts.height = Some(hgt);
     facts.frame_rate = Some(hd.frame_rate().to_f32());
     facts.frames = Some(hd.num_frames());
+    facts.shown_frames = Some(raw::frame_count(&buf.data));
     facts.background_color = hd
         .background_color()
         .map(|c| format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b));

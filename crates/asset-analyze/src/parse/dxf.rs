@@ -2,7 +2,9 @@
 //! (contract v5 §19.25.2, §19.25.3). Owner: WP-72A. Self-contained (std only): `asset-render`
 //! includes this file with `#[path]`.
 //!
-//! ASCII DXF only (binary DXF: header facts). Group-code pairs are read once (<= 4M lines), then
+//! ASCII and binary DXF (WP-76A2, contract v5 §19.26.7: [`binary_pairs`] renders every binary
+//! value as text into one arena, so the same pipeline runs). Group-code pairs are read once
+//! (<= 4M lines; binary: <= 2M pairs and a 64 MiB arena), then
 //! sections, layers and blocks are indexed, and the drawable entities are turned into polylines
 //! in world XY: LINE, LWPOLYLINE (bulge arcs <= 64 segments), POLYLINE/VERTEX (polyface faces as
 //! wireframe), CIRCLE, ARC, ELLIPSE, SPLINE (de Boor when the knots are consistent, else the
@@ -57,6 +59,172 @@ pub fn pairs(text: &str) -> Result<Vec<Pair<'_>>, String> {
         n += 1;
         out.push((c, v.trim_end_matches('\r').trim()));
         if c == 0 && v.trim() == "EOF" {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// Most pairs of a binary DXF (§19.26.7).
+pub const MAX_BINARY_PAIRS: usize = 2_000_000;
+/// Largest text arena of a binary DXF.
+pub const MAX_BINARY_ARENA: usize = 64 * 1024 * 1024;
+/// Longest binary string value (NUL excluded).
+const MAX_BINARY_STRING: usize = 65_535;
+
+/// The pairs of a binary DXF rendered as text (§19.26.7): one arena, `(code, start, end)` spans.
+#[derive(Clone, Debug, Default)]
+pub struct BinaryPairs {
+    pub text: String,
+    pub spans: Vec<(i32, u32, u32)>,
+    /// 1 (before R13) or 2 (R13 and later).
+    pub code_width: u8,
+}
+
+impl BinaryPairs {
+    /// The pairs, as [`pairs`] gives them for an ASCII DXF.
+    pub fn pairs(&self) -> Vec<Pair<'_>> {
+        self.spans
+            .iter()
+            .map(|&(c, a, b)| (c, &self.text[a as usize..b as usize]))
+            .collect()
+    }
+}
+
+/// How a binary value of group code `code` is stored (the ASCII DXF type ranges).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BinKind {
+    Str,
+    F64,
+    I16,
+    I32,
+    I64,
+    Bool,
+    Chunk,
+}
+
+fn bin_kind(code: i32) -> Option<BinKind> {
+    use BinKind::*;
+    Some(match code {
+        0..=9
+        | 100..=102
+        | 105
+        | 300..=309
+        | 320..=369
+        | 390..=399
+        | 410..=419
+        | 430..=439
+        | 470..=481
+        | 999
+        | 1000..=1003
+        | 1005..=1009 => Str,
+        10..=59 | 110..=149 | 210..=239 | 460..=469 | 1010..=1059 => F64,
+        60..=79 | 170..=179 | 270..=289 | 370..=389 | 400..=409 | 1060..=1070 => I16,
+        90..=99 | 420..=429 | 440..=459 | 1071 => I32,
+        160..=169 => I64,
+        290..=299 => Bool,
+        310..=319 | 1004 => Chunk,
+        _ => return None,
+    })
+}
+
+/// The group-code pairs of a binary DXF (§19.26.7), every value rendered as text: strings
+/// (NUL-terminated, <= 65,535 bytes, lossy UTF-8, trimmed as ASCII values are), doubles with
+/// Rust `{}` (which round-trips; NaN and infinities are dropped later, as in ASCII), integers in
+/// decimal, binary chunks in upper-case hex. Code width after the 22-byte sentinel: `00 00` →
+/// 2-byte little-endian codes (R13+); `00` then a non-zero byte → 1-byte codes (before R13),
+/// where 255 is followed by a u16 code. Stops at `0 EOF` or the end of the data. Errors:
+/// `malformed:binary_dxf`, `malformed:group_code`, `malformed:truncated`, `limit:lines`,
+/// `limit:bytes`.
+pub fn binary_pairs(bytes: &[u8]) -> Result<BinaryPairs, String> {
+    let b = bytes
+        .strip_prefix(BINARY_SENTINEL)
+        .ok_or_else(|| "malformed:binary_dxf".to_owned())?;
+    let code_width: u8 = match b {
+        [0, 0, ..] => 2,
+        [0, c, ..] if *c != 0 => 1,
+        _ => return Err("malformed:binary_dxf".into()),
+    };
+    let mut out = BinaryPairs {
+        code_width,
+        ..BinaryPairs::default()
+    };
+    let short = || "malformed:truncated".to_owned();
+    let mut i = 0usize;
+    let take = |i: &mut usize, n: usize| -> Result<&[u8], String> {
+        let s = b.get(*i..*i + n).ok_or_else(short)?;
+        *i += n;
+        Ok(s)
+    };
+    while i < b.len() {
+        if out.spans.len() >= MAX_BINARY_PAIRS {
+            return Err("limit:lines".into());
+        }
+        let code: i32 = if code_width == 2 {
+            let c = take(&mut i, 2)?;
+            i32::from(i16::from_le_bytes([c[0], c[1]]))
+        } else {
+            match take(&mut i, 1)?[0] {
+                255 => {
+                    let c = take(&mut i, 2)?;
+                    i32::from(u16::from_le_bytes([c[0], c[1]]))
+                }
+                c => i32::from(c),
+            }
+        };
+        let kind = bin_kind(code).ok_or_else(|| "malformed:group_code".to_owned())?;
+        let start = out.text.len();
+        match kind {
+            BinKind::Str => {
+                let rest = &b[i..];
+                let n = rest
+                    .iter()
+                    .take(MAX_BINARY_STRING + 1)
+                    .position(|c| *c == 0)
+                    .ok_or_else(short)?;
+                out.text
+                    .push_str(String::from_utf8_lossy(&rest[..n]).trim());
+                i += n + 1;
+            }
+            BinKind::F64 => {
+                let v = take(&mut i, 8)?;
+                let f = f64::from_le_bytes([v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]]);
+                out.text.push_str(&format!("{f}"));
+            }
+            BinKind::I16 => {
+                let v = take(&mut i, 2)?;
+                out.text
+                    .push_str(&i16::from_le_bytes([v[0], v[1]]).to_string());
+            }
+            BinKind::I32 => {
+                let v = take(&mut i, 4)?;
+                out.text
+                    .push_str(&i32::from_le_bytes([v[0], v[1], v[2], v[3]]).to_string());
+            }
+            BinKind::I64 => {
+                let v = take(&mut i, 8)?;
+                let n = i64::from_le_bytes([v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]]);
+                out.text.push_str(&n.to_string());
+            }
+            BinKind::Bool => {
+                let v = take(&mut i, 1)?;
+                out.text.push_str(&v[0].to_string());
+            }
+            BinKind::Chunk => {
+                let n = take(&mut i, 1)?[0] as usize;
+                let v = take(&mut i, n)?;
+                const HEX: &[u8; 16] = b"0123456789ABCDEF";
+                for c in v {
+                    out.text.push(HEX[usize::from(c >> 4)] as char);
+                    out.text.push(HEX[usize::from(c & 15)] as char);
+                }
+            }
+        }
+        if out.text.len() > MAX_BINARY_ARENA {
+            return Err("limit:bytes".into());
+        }
+        out.spans.push((code, start as u32, out.text.len() as u32));
+        if code == 0 && &out.text[start..] == "EOF" {
             break;
         }
     }

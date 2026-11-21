@@ -34,9 +34,9 @@ use serde::Serialize;
 
 use crate::{support, Global};
 
-/// Instruction line 7 (contract v5 §19.25.6; default list §19.25.8 item 3), the same for every
-/// flag combination.
-const LINE7: &str = "7. search_assets hides assets whose only formats are hidden on this machine (by default meta, url and xml); naming a format in formats, or include_hidden_formats: true, shows them. list_taxonomy lists the formats and marks the hidden ones.";
+/// Instruction line 7 (contract v5 §19.25.6; default list §19.26.1), the same for every flag
+/// combination.
+const LINE7: &str = "7. search_assets hides assets whose only formats are hidden on this machine (by default meta, txt, url and xml); naming a format in formats, or include_hidden_formats: true, shows them. list_taxonomy lists the formats and marks the hidden ones.";
 
 /// The server's instructions (contract v5 §19.24.4, §19.25.6), built from the start-up flags:
 /// lines 5 and 6 name the disabled tools and the flag that enables each; line 7 explains hidden

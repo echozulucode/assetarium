@@ -704,22 +704,13 @@ impl CatalogReader {
             .ok_or_else(|| CatalogError::NotFound(format!("no asset {}", key.trim())))
     }
 
-    /// [`Self::asset_rows`] for many asset IDs over one index session (FE-7 M4): one read lock,
-    /// one connection, batched statements. Tags and facets are not read. `None` for an unknown
-    /// ID; handles are not resolved.
-    /// [`core_read::unresolved_obj_maps`] over one index session (FE-7 D2).
+    /// [`core_read::unresolved_obj_maps`] over one index session (FE-7 D2). Many assets over a
+    /// session kept between calls: [`HeldIndex`] (contract v5 §19.26.9).
     pub(crate) fn unresolved_obj_maps(
         &self,
         ids: &[&str],
     ) -> Result<HashMap<String, Vec<(String, String)>>, CatalogError> {
         db_unresolved_obj_maps(&self.cfg.index, ids).map_err(map_core)
-    }
-
-    pub(crate) fn asset_rows_many(
-        &self,
-        ids: &[&str],
-    ) -> Result<Vec<Option<AssetRecord>>, CatalogError> {
-        db_assets_files(&self.cfg.index, ids).map_err(map_core)
     }
 }
 
@@ -813,8 +804,76 @@ fn db_unresolved_obj_maps(
     with_index!(index, |conn| core_read::unresolved_obj_maps(&conn, ids))
 }
 
-fn db_assets_files(index: &Path, ids: &[&str]) -> Result<Vec<Option<AssetRecord>>, CoreError> {
-    with_index!(index, |conn| core_read::get_assets_files(&conn, ids))
+// ---------------------------------------------------------------------------------------------
+// A held index read session (contract v5 §19.26.9): the shared read lock and one connection,
+// kept across calls by `preview::VersionLookup`. While it is held a rebuild (exclusive lock)
+// waits, so the holder must release it on request (the app does before every refresh) and the
+// file it reads is always the current one. The connection type is never named here (this crate
+// has no `rusqlite` dependency): it is boxed and recovered through the opener's return type.
+// ---------------------------------------------------------------------------------------------
+
+/// The connection inside a box, typed by the function that opened it.
+fn held<C: 'static>(
+    _open: fn(&Path) -> Result<C, CoreError>,
+    b: &(dyn std::any::Any + Send),
+) -> Result<&C, CoreError> {
+    b.downcast_ref::<C>()
+        .ok_or_else(|| CoreError::Invalid("held index connection of another type".into()))
+}
+
+/// An open index read session: lock, connection, and the epoch it was opened at.
+pub(crate) struct HeldIndex {
+    /// Dropped before `_lock` (field order): the connection closes before the lock is released.
+    conn: Box<dyn std::any::Any + Send>,
+    _lock: Option<std::fs::File>,
+    pub(crate) path: PathBuf,
+    pub(crate) epoch: String,
+    pub(crate) opened: Instant,
+}
+
+impl std::fmt::Debug for HeldIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeldIndex")
+            .field("path", &self.path)
+            .field("epoch", &self.epoch)
+            .finish_non_exhaustive()
+    }
+}
+
+impl HeldIndex {
+    /// Take the shared read lock and open a reader on `index`.
+    pub(crate) fn open(index: &Path) -> Result<HeldIndex, CoreError> {
+        let lock = build::lock_for_read(index)?;
+        let conn = schema::open_reader(index)?;
+        let epoch = schema::read_meta(&conn)?
+            .map(|m| m.epoch)
+            .unwrap_or_default();
+        Ok(HeldIndex {
+            conn: Box::new(conn),
+            _lock: lock,
+            path: index.to_path_buf(),
+            epoch,
+            opened: Instant::now(),
+        })
+    }
+
+    /// The head row, representations and companions of many assets by ID (FE-7 M4: batched
+    /// statements; tags and facets are not read). `None` for an unknown ID; handles are not
+    /// resolved.
+    pub(crate) fn asset_rows_many(
+        &self,
+        ids: &[&str],
+    ) -> Result<Vec<Option<AssetRecord>>, CoreError> {
+        core_read::get_assets_files(held(schema::open_reader, &*self.conn)?, ids)
+    }
+
+    /// [`CatalogReader::unresolved_obj_maps`] on this session.
+    pub(crate) fn unresolved_obj_maps(
+        &self,
+        ids: &[&str],
+    ) -> Result<HashMap<String, Vec<(String, String)>>, CoreError> {
+        core_read::unresolved_obj_maps(held(schema::open_reader, &*self.conn)?, ids)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

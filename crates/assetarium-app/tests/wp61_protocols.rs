@@ -258,8 +258,9 @@ fn thumb_protocol_cached_and_miss() {
     assert_eq!(rx.try_recv().unwrap().status(), 503);
 }
 
-/// The same protocol over WP-43's real `PreviewService` (no fakes): an image renders, an FBX gets
-/// its format placeholder, and a second request is a synchronous, cacheable hit.
+/// The same protocol over WP-43's real `PreviewService` (no fakes): an image renders, an FBX-only
+/// model is rendered (WP-76; the fixture's junk bytes fail), and a second request is a
+/// synchronous, cacheable hit.
 #[test]
 fn thumb_protocol_real_service() {
     let fx = Fx::new();
@@ -290,6 +291,18 @@ fn thumb_protocol_real_service() {
         // remembered render failures: never pinned (FE-7 M2), since `thumbs --force` may turn
         // one into a picture under the same token.
         let token = card(&core, needle).thumb_version;
+        if needle == "torch" {
+            // WP-76 (contract v5 §19.26.2, §19.26.9): the FBX-only torch is rendered, and its
+            // junk bytes fail. Its key needs the FBX row, so the card stays pending (a failure
+            // leaves no token) and the remembered failure is answered from the pool.
+            assert_eq!(token, "", "torch: pending");
+            let (rx, _) = thumb(&core, "GET", &format!("/{id}/128"));
+            let r2 = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+            assert_eq!(r2.status(), 200);
+            assert_eq!(r2.headers()[header::CACHE_CONTROL], "no-cache");
+            assert_eq!(r2.body(), r.body(), "the remembered failure");
+            continue;
+        }
         assert_eq!(token.len(), 12, "{needle}: the card carries the token");
         let (rx, _) = thumb(&core, "GET", &format!("/{id}/128?v={token}"));
         let r2 = rx.try_recv().expect("cached hit is synchronous");

@@ -515,6 +515,29 @@ impl<'a> PackView<'a> {
         if let Some(guid) = uri.strip_prefix(UNITY_GUID) {
             return self.resolve_guid(source, guid, transient);
         }
+        let found = self.resolve_path(source, uri, mode);
+        if found.is_ok() || source.ext_lower().as_deref() != Some("fbx") {
+            return found;
+        }
+        // An FBX texture lookup (contract v5 §19.26.2): when it does not resolve joined to the
+        // FBX's folder and it names folders (often the artist's, or a layout the pack does not
+        // keep), its final component in the FBX's own folder, then the 8.3 rule there.
+        let text = normalize_uri(uri, mode)?;
+        let last = text.rsplit(['/', '\\']).next().unwrap_or("").trim();
+        if last.is_empty() || last.len() == text.trim().len() || matches!(last, "." | "..") {
+            return found;
+        }
+        self.resolve_path(source, last, UriMode::AsIs).or(found)
+    }
+
+    /// [`Self::resolve_dep`] for a path reference: joined to the source's folder, then the DOS
+    /// 8.3 rule in the source's own folder.
+    fn resolve_path(
+        &self,
+        source: &RelPath,
+        uri: &str,
+        mode: UriMode,
+    ) -> Result<FileEntry, String> {
         let text = normalize_uri(uri, mode)?;
         // The key the reference joins to, kept for the 8.3 fallback (§19.25.8 item 1).
         let joined: RefCell<Option<String>> = RefCell::new(None);
@@ -803,6 +826,9 @@ struct PackPlan {
     by_analyzer: BTreeMap<String, u64>,
     /// Blobs without a current row.
     items: Vec<Item>,
+    /// `(blob, analyzer)` pairs found current at plan time: finished items of the job, claimed by
+    /// [`analyze_finish`] (§19.26.11).
+    current: Vec<(BlobHash, &'static str)>,
     /// Every hashed file of the manifest: what a model may fetch.
     all: Vec<FileEntry>,
 }
@@ -873,6 +899,7 @@ fn plan_pack(
         cached: 0,
         by_analyzer: BTreeMap::new(),
         items: Vec::new(),
+        current: Vec::new(),
         all: Vec::with_capacity(manifest.entries.len()),
     };
     let mut at: HashMap<(BlobHash, &'static str), usize> = HashMap::new();
@@ -904,6 +931,7 @@ fn plan_pack(
         if has_row {
             plan.cached += 1;
             *plan.by_analyzer.entry(analyzer.to_owned()).or_default() += 1;
+            plan.current.push(key);
             seen_cached.insert(key);
         } else {
             at.insert(key, plan.items.len());
@@ -1041,6 +1069,9 @@ pub struct AnalyzeJob {
     next: usize,
     /// Rows written so far (the index is synced once, at the end, when this is not 0).
     written: u64,
+    /// `(blob, analyzer)` of the job's finished items (§19.26.11): found current at plan time,
+    /// then each item whose row was written. Claimed by [`analyze_finish`].
+    finished: HashSet<(BlobHash, &'static str)>,
     threads: usize,
     limits: Limits,
     report: AnalyzeReport,
@@ -1097,6 +1128,7 @@ pub fn analyze_plan(cfg: &Config, req: &AnalyzeRequest) -> Result<AnalyzeJob, Ca
     };
     let mut packs = Vec::new();
     let mut items = Vec::new();
+    let mut finished = HashSet::new();
     for (slug, pack) in &selected {
         job_event("manifest");
         match plan_pack(&catalog, slug, pack, &current, req.force) {
@@ -1114,6 +1146,7 @@ pub fn analyze_plan(cfg: &Config, req: &AnalyzeRequest) -> Result<AnalyzeJob, Ca
                     by_analyzer: std::mem::take(&mut plan.by_analyzer),
                 });
                 items.extend(plan.items.drain(..).map(|it| (at, it)));
+                finished.extend(plan.current.drain(..));
                 packs.push(JobPack {
                     slug: plan.slug,
                     pack: plan.pack,
@@ -1132,6 +1165,7 @@ pub fn analyze_plan(cfg: &Config, req: &AnalyzeRequest) -> Result<AnalyzeJob, Ca
         items,
         next: 0,
         written: 0,
+        finished,
         threads: req.threads.max(1),
         limits: req.limits.clone(),
         report,
@@ -1165,6 +1199,7 @@ pub fn analyze_step(
         .map(|p| PackView::borrowed(&job.roots, &p.pack, &p.files))
         .collect();
     let report = &mut job.report;
+    let finished_rows = &mut job.finished;
     let mut written = 0u64;
     let (tx, rx) = mpsc::channel::<(usize, ItemResult)>();
     let mut finished = 0usize;
@@ -1233,6 +1268,7 @@ pub fn analyze_step(
                         out.failed += 1;
                     }
                     *out.by_analyzer.entry(item.analyzer.to_owned()).or_default() += 1;
+                    finished_rows.insert((item.blob, item.analyzer));
                     buffer.push((
                         item.blob.to_string(),
                         item.analyzer.to_owned(),
@@ -1293,7 +1329,20 @@ pub fn analyze_finish(cfg: &Config, job: AnalyzeJob) -> AnalyzeReport {
             ));
         }
     }
-    if job.written > 0 {
+    // §19.26.11: before the sync, claim every finished item for each pack of the job whose
+    // current manifest has the blob, with the row's (version, created_at). Only claimed rows move
+    // a pack's signature, so the sync reloads the packs of this job and no other.
+    let claimed = claim_finished(cfg, &job.packs, &job.finished);
+    let claims_changed = match claimed {
+        Ok(n) => n > 0,
+        Err(e) => {
+            report
+                .warnings
+                .push(format!("analysis claims were not recorded: {e}"));
+            false
+        }
+    };
+    if job.written > 0 || claims_changed {
         // Facts reach the index through the pack signature's analysis marker (§19.2.6).
         job_event("sync_index");
         if let Err(e) = crate::reader::sync_index(&job.catalog, cfg, job.roots) {
@@ -1304,6 +1353,30 @@ pub fn analyze_finish(cfg: &Config, job: AnalyzeJob) -> AnalyzeReport {
     }
     report.elapsed_ms = job.started.elapsed().as_millis() as u64;
     report
+}
+
+/// The claims of a job's finished items (§19.26.11), written in one transaction. Returns the
+/// number of claims inserted or changed.
+fn claim_finished(
+    cfg: &Config,
+    packs: &[JobPack],
+    finished: &HashSet<(BlobHash, &'static str)>,
+) -> Result<usize, CatalogError> {
+    if finished.is_empty() {
+        return Ok(0);
+    }
+    let mut claims: Vec<(String, String, String)> = Vec::new();
+    for p in packs {
+        let blobs: HashSet<BlobHash> = p.files.values().map(|e| e.hash).collect();
+        for (blob, analyzer) in finished {
+            if blobs.contains(blob) {
+                claims.push((p.slug.clone(), blob.to_string(), (*analyzer).to_owned()));
+            }
+        }
+    }
+    claims.sort();
+    let conn = asset_core::index::schema::open_cache(&cfg.cache).map_err(map_core)?;
+    asset_core::index::schema::claim_analysis(&conn, &claims).map_err(map_core)
 }
 
 /// Analyze the files of the selected packs' current releases into `cache.sqlite3`.

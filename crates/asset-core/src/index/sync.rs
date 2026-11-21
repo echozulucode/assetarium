@@ -151,13 +151,17 @@ fn read_stored(conn: &Connection) -> Result<Stored, CoreError> {
 }
 
 /// Whether the stored signature of `slug` still matches the catalog (`base`, the stat signature)
-/// and the cache (the marker, see [`build::full_signature`]).
+/// and the cache (the marker, see [`build::full_signature`]), with the analysis marker in `mode`
+/// (§19.26.11). In backfill mode the rows an unchanged pack's marker counted are appended to
+/// `backfill`.
 fn pack_unchanged(
     index: &Connection,
     cache: Option<&Connection>,
     slug: &str,
     stored: Option<&String>,
     base: &str,
+    mode: schema::ClaimsMode,
+    backfill: &mut Vec<schema::ClaimRow>,
 ) -> Result<bool, CoreError> {
     let Some(stored) = stored else {
         return Ok(false);
@@ -165,14 +169,46 @@ fn pack_unchanged(
     if !stored.starts_with(base) {
         return Ok(false);
     }
+    let mut claims = Vec::new();
     let (n, a) = match cache {
         Some(c) => (
             build::count_cached_refs(index, c, slug)?,
-            build::count_cached_analysis(index, c, slug)?,
+            build::count_cached_analysis_with(index, c, slug, mode, Some(&mut claims))?,
         ),
         None => (0, (0, 0)),
     };
-    Ok(*stored == build::full_signature_v5(base, n, a))
+    let same = *stored == build::full_signature_v5(base, n, a);
+    if same {
+        backfill.append(&mut claims);
+    }
+    Ok(same)
+}
+
+/// The claims bookkeeping of one sync attempt (§19.26.11): what the backfill read, and whether
+/// every pack of the catalog had its marker computed.
+struct Claims {
+    backfill: Vec<schema::ClaimRow>,
+    complete: bool,
+}
+
+impl Claims {
+    fn finish(
+        self,
+        cache: Option<&Connection>,
+        mode: schema::ClaimsMode,
+        removed: &[String],
+        report: &mut SyncReport,
+    ) {
+        if let Some(c) = cache {
+            report.warnings.extend(build::finish_claims(
+                c,
+                mode,
+                &self.backfill,
+                self.complete,
+                removed,
+            ));
+        }
+    }
 }
 
 fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncReport, CoreError> {
@@ -187,6 +223,10 @@ fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRepo
     } else {
         None
     };
+    // §19.26.11: the analysis marker mode, read once for every pack of this sync.
+    let mode = cache
+        .as_ref()
+        .map_or(schema::ClaimsMode::Backfill, schema::claims_mode);
 
     let mut retried = false;
     for attempt in 0..2u32 {
@@ -211,9 +251,21 @@ fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRepo
             v.sort();
             v
         };
+        let mut claims = Claims {
+            backfill: Vec::new(),
+            complete: true,
+        };
         let mut changed: Vec<&String> = Vec::new();
         for (slug, base) in &disk {
-            if !pack_unchanged(&conn, cache.as_ref(), slug, stored.sigs.get(slug), base)? {
+            if !pack_unchanged(
+                &conn,
+                cache.as_ref(),
+                slug,
+                stored.sigs.get(slug),
+                base,
+                mode,
+                &mut claims.backfill,
+            )? {
                 changed.push(slug);
             }
         }
@@ -227,28 +279,34 @@ fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRepo
             ..SyncReport::default()
         };
         if changed.is_empty() && removed.is_empty() && !tax_changed {
+            claims.finish(cache.as_ref(), mode, &[], &mut report);
             return Ok(report);
         }
 
         // 2. New rows of the changed packs.
         let mut loaded: Vec<PackRows> = Vec::new();
         for slug in changed {
-            match build::load_pack_with(
+            match build::load_pack_mode(
                 catalog,
                 slug,
                 &disk[slug],
                 cache.as_ref(),
                 opts.roots.as_ref(),
+                mode,
             ) {
                 Ok(Some(rows)) => {
                     report.warnings.extend(rows.warnings.iter().cloned());
                     loaded.push(rows);
                 }
                 Ok(None) => {}
-                Err(e) => report.errors.push((slug.clone(), e.to_string())),
+                Err(e) => {
+                    claims.complete = false;
+                    report.errors.push((slug.clone(), e.to_string()));
+                }
             }
         }
         if loaded.is_empty() && removed.is_empty() && !tax_changed {
+            claims.finish(cache.as_ref(), mode, &[], &mut report);
             return Ok(report); // nothing readable to apply
         }
         if let Some(h) = &opts.before_apply {
@@ -287,13 +345,17 @@ fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRepo
         // Each pack in its own SAVEPOINT: one that fails (a handle another pack owns, a constraint)
         // is reported and keeps its old rows; the others are applied.
         let mut wrote = !removed.is_empty();
-        for rows in &loaded {
+        for rows in &mut loaded {
             match build::apply_pack_isolated(&tx, rows, true) {
                 Ok(()) => {
                     report.packs_updated.push(rows.slug().to_owned());
+                    claims.backfill.append(&mut rows.claims);
                     wrote = true;
                 }
-                Err(e) => report.errors.push((rows.slug().to_owned(), e.to_string())),
+                Err(e) => {
+                    claims.complete = false;
+                    report.errors.push((rows.slug().to_owned(), e.to_string()));
+                }
             }
         }
         if !wrote && !tax_changed {
@@ -315,6 +377,7 @@ fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRepo
         report.taxonomy_changed = tax_changed;
         report.retried = retried;
         tx.commit()?;
+        claims.finish(cache.as_ref(), mode, &removed, &mut report);
         return Ok(report);
     }
     unreachable!("the loop returns on both attempts")

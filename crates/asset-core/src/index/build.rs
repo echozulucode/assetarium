@@ -178,6 +178,9 @@ pub struct PackRows {
     pub facets: Vec<FacetRow>,
     /// Inconsistencies skipped while loading (a ledger path missing from the manifest, ...).
     pub warnings: Vec<String>,
+    /// Backfill mode only (§19.26.11): one claim per analysis row the marker counted, with the
+    /// row's `(version, created_at)`. The sync or rebuild that applies the rows records them.
+    pub claims: Vec<schema::ClaimRow>,
 }
 
 impl PackRows {
@@ -344,16 +347,16 @@ fn analysis_rows(cache: &Connection, blob: &str) -> Vec<(String, i64, String, i6
     rows.filter_map(Result::ok).collect()
 }
 
-/// `(version, created_at)` of the analysis rows (not `refs`) of one blob. Reads no `json`: the
-/// marker runs for every pack on every sync (FE-4 M1). A cache error is a miss.
-fn analysis_row_meta(cache: &Connection, blob: &str) -> Vec<(i64, i64)> {
+/// `(analyzer, version, created_at)` of the analysis rows (not `refs`) of one blob. Reads no
+/// `json`: the marker runs for every pack on every sync (FE-4 M1). A cache error is a miss.
+fn analysis_row_meta(cache: &Connection, blob: &str) -> Vec<(String, i64, i64)> {
     let Ok(mut st) = cache.prepare_cached(
-        "SELECT version, created_at FROM analysis WHERE blob = ?1 AND analyzer <> ?2",
+        "SELECT analyzer, version, created_at FROM analysis WHERE blob = ?1 AND analyzer <> ?2",
     ) else {
         return Vec::new();
     };
     let Ok(rows) = st.query_map(params![blob, schema::REFS_ANALYZER], |r| {
-        Ok((r.get(0)?, r.get(1)?))
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
     }) else {
         return Vec::new();
     };
@@ -389,36 +392,91 @@ impl Marker {
     }
 }
 
-/// The `analysis` marker of a set of blob hashes (`b3:` text), as [`full_signature_v5`] takes it.
-fn analysis_marker<'a>(cache: &Connection, blobs: impl Iterator<Item = &'a str>) -> (usize, i64) {
+/// The `analysis` marker of pack `slug` over its blob hashes (`b3:` text), as
+/// [`full_signature_v5`] takes it (contract v5 §19.26.11):
+/// - [`schema::ClaimsMode::Claimed`]: the `(version, created_at)` of each claim of `slug` on one
+///   of these blobs whose analysis row exists;
+/// - [`schema::ClaimsMode::Backfill`]: every analysis row of these blobs (the pre-WP-76 marker);
+///   each row counted is pushed to `backfill` as a claim of `slug` with the row's values.
+fn analysis_marker<'a>(
+    cache: &Connection,
+    slug: &str,
+    blobs: impl Iterator<Item = &'a str>,
+    mode: schema::ClaimsMode,
+    backfill: Option<&mut Vec<schema::ClaimRow>>,
+) -> (usize, i64) {
     let mut m = Marker::default();
-    let mut seen: HashSet<&str> = HashSet::new();
-    for b in blobs {
-        if !seen.insert(b) {
-            continue;
+    match mode {
+        schema::ClaimsMode::Claimed => {
+            let claims = schema::claims_of(cache, slug);
+            if claims.is_empty() {
+                return (0, 0);
+            }
+            let set: HashSet<&str> = blobs.collect();
+            for ((blob, _), (ver, created)) in &claims {
+                if set.contains(blob.as_str()) {
+                    m.add(*ver, *created);
+                }
+            }
         }
-        for (ver, created) in analysis_row_meta(cache, b) {
-            m.add(ver, created);
+        schema::ClaimsMode::Backfill => {
+            let mut sink = backfill;
+            let mut seen: HashSet<&str> = HashSet::new();
+            for b in blobs {
+                if !seen.insert(b) {
+                    continue;
+                }
+                for (analyzer, ver, created) in analysis_row_meta(cache, b) {
+                    m.add(ver, created);
+                    if let Some(v) = sink.as_deref_mut() {
+                        v.push(schema::ClaimRow {
+                            slug: slug.to_owned(),
+                            blob: b.to_owned(),
+                            analyzer,
+                            version: ver,
+                            created_at: created,
+                        });
+                    }
+                }
+            }
         }
     }
     m.finish()
 }
 
 /// The analysis marker of `slug` as it would be if the pack were loaded now (index side of
-/// [`full_signature_v5`]).
+/// [`full_signature_v5`]), in the cache's own mode ([`schema::claims_mode`]).
 pub fn count_cached_analysis(
     index: &Connection,
     cache: &Connection,
     slug: &str,
 ) -> Result<(usize, i64), CoreError> {
-    let mut st = index.prepare(
+    count_cached_analysis_with(index, cache, slug, schema::claims_mode(cache), None)
+}
+
+/// [`count_cached_analysis`] in a given mode; in backfill mode the rows counted are pushed to
+/// `backfill` as claims of `slug` (§19.26.11).
+pub fn count_cached_analysis_with(
+    index: &Connection,
+    cache: &Connection,
+    slug: &str,
+    mode: schema::ClaimsMode,
+    backfill: Option<&mut Vec<schema::ClaimRow>>,
+) -> Result<(usize, i64), CoreError> {
+    let mut st = index.prepare_cached(
         "SELECT DISTINCT f.hash FROM files f JOIN packs p ON p.id = f.pack_id \
          WHERE p.slug = ?1 AND f.hash LIKE 'b3:%' AND f.ext IN ('gltf','glb','obj','mtl','fbx','png','jpg','jpeg','webp','gif','bmp','tga','xml','json','atlas','wav','ogg','mp3','flac','ttf','otf','fnt','svg','swf','stl','3ds','dxf','tmx','tsx','mat')",
     )?;
     let hashes = st
         .query_map([slug], |r| r.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(analysis_marker(cache, hashes.iter().map(String::as_str)))
+    Ok(analysis_marker(
+        cache,
+        slug,
+        hashes.iter().map(String::as_str),
+        mode,
+        backfill,
+    ))
 }
 
 /// Files of `slug` in the index that are reference-bearing, hashed with BLAKE3 and have cached
@@ -567,6 +625,21 @@ pub fn load_pack_with(
     sig: &str,
     cache: Option<&Connection>,
     roots: Option<&Roots>,
+) -> Result<Option<PackRows>, CoreError> {
+    let mode = cache.map_or(schema::ClaimsMode::Backfill, schema::claims_mode);
+    load_pack_mode(catalog, slug, sig, cache, roots, mode)
+}
+
+/// [`load_pack_with`] with the analysis marker computed in `mode` (§19.26.11), as the sync or
+/// rebuild read it once for all packs. In backfill mode `PackRows::claims` holds the rows the
+/// marker counted.
+pub fn load_pack_mode(
+    catalog: &Path,
+    slug: &str,
+    sig: &str,
+    cache: Option<&Connection>,
+    roots: Option<&Roots>,
+    mode: schema::ClaimsMode,
 ) -> Result<Option<PackRows>, CoreError> {
     let dir = packs_dir(catalog).join(slug);
     let ledger_path = dir.join(LEDGER_NAME);
@@ -781,9 +854,16 @@ pub fn load_pack_with(
     }
 
     // Analysis envelopes (Phase 4): one best envelope per blob, plus the marker for the signature.
+    // Facts come from every current row of the pack's blobs; the marker follows `mode`
+    // (§19.26.11): the pack's own claims on rows that exist, or (backfill) every row, recorded as
+    // a claim.
     let mut envelopes: HashMap<String, AnalysisEnvelope> = HashMap::new();
     let mut marker = Marker::default();
     if let Some(c) = cache {
+        let claims = match mode {
+            schema::ClaimsMode::Claimed => schema::claims_of(c, slug),
+            schema::ClaimsMode::Backfill => HashMap::new(),
+        };
         let mut seen: HashSet<String> = HashSet::new();
         for e in entries {
             let (Some(b3), Some(ext)) = (e.blake3.as_ref(), e.path.ext_lower()) else {
@@ -797,8 +877,24 @@ pub fn load_pack_with(
                 continue;
             }
             let mut best: Option<AnalysisEnvelope> = None;
-            for (_, ver, json, created) in analysis_rows(c, &blob) {
-                marker.add(ver, created);
+            for (analyzer, ver, json, created) in analysis_rows(c, &blob) {
+                match mode {
+                    schema::ClaimsMode::Claimed => {
+                        if let Some(&(cv, cc)) = claims.get(&(blob.clone(), analyzer)) {
+                            marker.add(cv, cc);
+                        }
+                    }
+                    schema::ClaimsMode::Backfill => {
+                        marker.add(ver, created);
+                        rows.claims.push(schema::ClaimRow {
+                            slug: slug.to_owned(),
+                            blob: blob.clone(),
+                            analyzer,
+                            version: ver,
+                            created_at: created,
+                        });
+                    }
+                }
                 if let Some(env) = parse_envelope(&json) {
                     if best.is_none()
                         || best
@@ -1673,6 +1769,13 @@ pub fn rebuild_locked_with(
     } else {
         None
     };
+    // §19.26.11: the marker mode is read once; in backfill mode the claims of every pack are
+    // recorded after the new index is in place.
+    let mode = cache
+        .as_ref()
+        .map_or(schema::ClaimsMode::Backfill, schema::claims_mode);
+    let mut backfill: Vec<schema::ClaimRow> = Vec::new();
+    let mut slugs: Vec<String> = Vec::new();
 
     let epoch = schema::new_epoch()?;
     let generation = old_gen + 1;
@@ -1706,15 +1809,19 @@ pub fn rebuild_locked_with(
         for slug in list_pack_slugs(catalog)? {
             let loaded = pack_signature(catalog, &slug).and_then(|sig| match sig {
                 None => Ok(None),
-                Some(sig) => load_pack_with(catalog, &slug, &sig, cache.as_ref(), roots),
+                Some(sig) => {
+                    slugs.push(slug.clone());
+                    load_pack_mode(catalog, &slug, &sig, cache.as_ref(), roots, mode)
+                }
             });
             match loaded {
-                Ok(Some(rows)) => match apply_pack_isolated(&tx, &rows, false) {
+                Ok(Some(mut rows)) => match apply_pack_isolated(&tx, &rows, false) {
                     Ok(()) => {
                         report.packs += 1;
                         report.files += rows.files.len();
                         report.assets += rows.assets.len();
                         report.warnings.extend(rows.warnings.iter().cloned());
+                        backfill.append(&mut rows.claims);
                     }
                     Err(e) => report.errors.push((slug, e.to_string())),
                 },
@@ -1745,8 +1852,47 @@ pub fn rebuild_locked_with(
         let _ = fs::remove_file(tmp.with_file_name(n));
     }
     rename_over(&tmp, db)?;
+    if let Some(c) = &cache {
+        let gone: Vec<String> = match schema::claimed_slugs(c) {
+            Ok(v) => v.into_iter().filter(|s| !slugs.contains(s)).collect(),
+            Err(e) => {
+                report
+                    .warnings
+                    .push(format!("analysis claims were not read: {e}"));
+                Vec::new()
+            }
+        };
+        let complete = report.errors.is_empty();
+        report
+            .warnings
+            .extend(finish_claims(c, mode, &backfill, complete, &gone));
+    }
     report.elapsed = t0.elapsed();
     Ok(report)
+}
+
+/// After a sync or rebuild committed (§19.26.11): in backfill mode record the claims it read and,
+/// when every pack of the catalog was computed (`complete`), switch the cache to claimed mode;
+/// then delete the claims of the packs in `gone` (packs the sync removed, or that a rebuild did
+/// not find). A cache error is a warning: the next sync does the backfill again, with the same
+/// values.
+pub fn finish_claims(
+    cache: &Connection,
+    mode: schema::ClaimsMode,
+    backfill: &[schema::ClaimRow],
+    complete: bool,
+    gone: &[String],
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if mode == schema::ClaimsMode::Backfill {
+        if let Err(e) = schema::put_claim_rows(cache, backfill, complete) {
+            warnings.push(format!("analysis claims were not recorded: {e}"));
+        }
+    }
+    if let Err(e) = schema::delete_claims_of(cache, gone) {
+        warnings.push(format!("claims of removed packs were not deleted: {e}"));
+    }
+    warnings
 }
 
 fn rename_over(tmp: &Path, db: &Path) -> Result<(), CoreError> {

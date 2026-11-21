@@ -9,6 +9,11 @@
 //!   View sizes 1024 and 2048 (contract v5 §19.25.3) answer PNG for `raster`-viewer assets only
 //!   (any other asset: 404); they are rendered on demand, never by `thumbs` jobs.
 //!
+//!   SWF frames (contract v5 §19.26.5): `/{asset_id}/{size}?f={frame}&v=...`, `size` exactly 512
+//!   or 1024 (anything else with `f`: 400, never snapped); 404 unless the asset is an SWF of at
+//!   least 2 frames and `frame` is in its sample. PNG, cached per frame, rendered on demand on the
+//!   pool (requests coalesce on asset, size and frame), never by `thumbs` jobs.
+//!
 //! The `v` token is [`thumb_token`]: a digest of the render key and the served bytes, so it is
 //! content-addressed and also changes when the renderer version changes (the key does not carry
 //! it). A request whose `v` is not the token of what is served (an empty `v` from a card whose
@@ -134,9 +139,26 @@ pub fn serve_pack(
     }
 }
 
-/// `/{asset_id}/{size}` and the `v` query parameter.
-fn parse_thumb(req: &Request<Vec<u8>>) -> Option<(String, u32, Option<String>)> {
-    let path = req.uri().path().strip_prefix('/')?;
+/// Frame sizes of the SWF scrubber (`asset_render::FRAME_SIZES`, contract v5 §19.26.5): exact
+/// values only, never snapped to.
+pub const FRAME_SIZES: [u32; 2] = [512, 1024];
+
+/// A parsed `thumb` request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThumbRequest {
+    pub id: String,
+    /// Snapped thumbnail size, view size, or (with `frame`) the exact frame size.
+    pub size: u32,
+    /// The `v` token as sent.
+    pub v: Option<String>,
+    /// `f`: an SWF frame (1-based).
+    pub frame: Option<u32>,
+}
+
+/// `/{asset_id}/{size}` with the `v` and `f` query parameters; `None` is a bad request (400).
+/// With `f`, `size` must be one of [`FRAME_SIZES`] exactly and `f` a decimal number.
+pub fn parse_thumb_request(path: &str, query: Option<&str>) -> Option<ThumbRequest> {
+    let path = path.strip_prefix('/')?;
     let mut it = path.split('/');
     let id = it.next()?;
     let size: u32 = it.next()?.parse().ok()?;
@@ -150,13 +172,40 @@ fn parse_thumb(req: &Request<Vec<u8>>) -> Option<(String, u32, Option<String>)> 
     {
         return None;
     }
+    let param = |name: &str| {
+        query.and_then(|q| {
+            q.split('&')
+                .find_map(|kv| kv.strip_prefix(name).and_then(|r| r.strip_prefix('=')))
+        })
+    };
     // Tokens are hex digits, so the raw query value needs no decoding.
-    let v = req
-        .uri()
-        .query()
-        .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("v=")))
-        .map(str::to_owned);
-    Some((id.to_owned(), request_size(size), v))
+    let v = param("v").map(str::to_owned);
+    let frame = match param("f") {
+        None => None,
+        Some(f) => {
+            if f.is_empty() || f.len() > 9 || !f.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            if !FRAME_SIZES.contains(&size) {
+                return None;
+            }
+            Some(f.parse().ok()?)
+        }
+    };
+    Some(ThumbRequest {
+        id: id.to_owned(),
+        size: if frame.is_some() {
+            size
+        } else {
+            request_size(size)
+        },
+        v,
+        frame,
+    })
+}
+
+fn parse_thumb(req: &Request<Vec<u8>>) -> Option<ThumbRequest> {
+    parse_thumb_request(req.uri().path(), req.uri().query())
 }
 
 pub(crate) fn thumb_response(t: &Thumb, v: Option<&str>, head: bool) -> Response<Vec<u8>> {
@@ -211,7 +260,7 @@ pub fn serve_thumb(
         Method::HEAD => true,
         _ => return respond(plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed")),
     };
-    let Some((id, size, v)) = parse_thumb(&req) else {
+    let Some(ThumbRequest { id, size, v, frame }) = parse_thumb(&req) else {
         return respond(plain(StatusCode::BAD_REQUEST, "bad thumbnail request"));
     };
     let Some(s) = core.inner.session() else {
@@ -219,6 +268,9 @@ pub fn serve_thumb(
     };
     if s.reader.snapshot().row_of(&id).is_none() {
         return respond(plain(StatusCode::NOT_FOUND, "unknown asset"));
+    }
+    if let Some(frame) = frame {
+        return serve_frame(core, &s, id, size, frame, v, head, respond);
     }
     let view = VIEW_SIZES.contains(&size);
     let cached = crate::commands::guarded("thumbnail cache", || {
@@ -251,9 +303,82 @@ pub fn serve_thumb(
     }
 }
 
+/// An SWF frame (contract v5 §19.26.5): from the cache on this thread, else from the pool.
+#[allow(clippy::too_many_arguments)]
+fn serve_frame(
+    core: &AppCore,
+    s: &crate::commands::Session,
+    id: String,
+    size: u32,
+    frame: u32,
+    v: Option<String>,
+    head: bool,
+    respond: Box<dyn FnOnce(http::Response<Vec<u8>>) + Send>,
+) {
+    // Frames are 1-based; 0 is in no sample (and is the pool's "no frame").
+    if frame == 0 {
+        return respond(plain(StatusCode::NOT_FOUND, "not_found: frames start at 1"));
+    }
+    let cached = crate::commands::guarded("frame cache", || {
+        s.thumbs
+            .cached_frame(&s.reader, &id, size, frame)
+            .map_err(crate::commands::cat_err)
+    });
+    match cached {
+        Ok(Some(t)) => respond(thumb_response(&t, v.as_deref(), head)),
+        Ok(None) => core.inner.pool.request_frame(
+            &id,
+            size,
+            frame,
+            Box::new(move |r| match r {
+                Ok(t) => respond(thumb_response(&t, v.as_deref(), head)),
+                Err(e) => respond(plain(error_status(&e), &e)),
+            }),
+        ),
+        Err(e) => {
+            let text = e.to_string();
+            respond(plain(error_status(&text), &text))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_requests_parse() {
+        let p = |path: &str, q: Option<&str>| parse_thumb_request(path, q);
+        let r = p("/ast_aaaaaaaa/512", Some("f=7&v=abc")).unwrap();
+        assert_eq!(
+            (r.size, r.frame, r.v.as_deref()),
+            (512, Some(7), Some("abc"))
+        );
+        assert_eq!(
+            p("/ast_aaaaaaaa/1024", Some("v=x&f=1")).unwrap().frame,
+            Some(1)
+        );
+        for size in [256, 2048, 1000, 64, 513] {
+            assert_eq!(
+                p(&format!("/ast_aaaaaaaa/{size}"), Some("f=3")),
+                None,
+                "{size}"
+            );
+        }
+        for f in ["", "x", "-1", "1.5", "1234567890", "+3"] {
+            assert_eq!(
+                p("/ast_aaaaaaaa/512", Some(&format!("f={f}"))),
+                None,
+                "{f:?}"
+            );
+        }
+        // Without `f` sizes snap as before, and a parameter that only starts with `f` is not it.
+        let r = p("/ast_aaaaaaaa/1000", Some("fx=3")).unwrap();
+        assert_eq!((r.size, r.frame), (512, None));
+        assert_eq!(p("/ast_aaaaaaaa/1024", None).unwrap().size, 1024);
+        // Frame 0 parses; the service answers 404 (it is in no sample).
+        assert_eq!(p("/ast_aaaaaaaa/512", Some("f=0")).unwrap().frame, Some(0));
+    }
 
     #[test]
     fn sizes_snap_up() {
