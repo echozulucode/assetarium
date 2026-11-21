@@ -16,8 +16,8 @@ use super::fx;
 /// Unity `.meta` file, hidden by default since contract v5 §19.25.8 item 3).
 pub const HIDDEN_BY_DEFAULT: [&str; 4] = ["atlas", "readme", "red.png", "site"];
 
-/// The default hidden formats (`["meta", "url", "xml"]`, §19.25.8 item 3).
-pub const DEFAULT_HIDDEN: [&str; 3] = asset_catalog::config::DEFAULT_HIDDEN_FORMATS;
+/// The default hidden formats (`["meta", "txt", "url", "xml"]`, §19.26.1).
+pub const DEFAULT_HIDDEN: [&str; 4] = asset_catalog::config::DEFAULT_HIDDEN_FORMATS;
 
 /// Write pack `mx` and add it through `pack add`.
 pub fn add_mixed_pack(e: &Env) {

@@ -16,7 +16,7 @@ use serde_json::json;
 fn taxonomy_lists_formats_alphabetically_with_hidden() {
     let e = Env::new();
     pack::add_mixed_pack(&e);
-    // No `[search] hidden_formats` key: the default (meta, url, xml; §19.25.8 item 3).
+    // No `[search] hidden_formats` key: the default (meta, txt, url, xml; §19.26.1).
     if !pack::hidden_formats_default(&e) {
         return;
     }
