@@ -278,6 +278,8 @@ fn analysis_marker_triggers_sync() {
             serde_json::Value::Null,
         ),
     );
+    // The first sync with the cache runs in backfill mode (contract v5 §19.26.11): every row of
+    // the pack's blobs counts, and the sync then switches the cache to claimed mode.
     let rep = sync(&cat, &db).unwrap();
     assert!(rep.applied, "a new analysis row must be applied");
     assert_eq!(rep.packs_updated, vec!["kit-a".to_owned()]);
@@ -289,10 +291,12 @@ fn analysis_marker_triggers_sync() {
     assert!(!rep.applied);
     assert_eq!(generation(&db), g0 + 1);
 
-    // a second row (another analyzer version sum) applies again
+    // a second row (another analyzer version sum) applies again once the pack's analysis job
+    // claims it (§19.26.11; `analyze_finish` writes the claim)
+    let sheet16 = hash_of(&db, "F/S/sheet16.png");
     put(
         &cache,
-        &hash_of(&db, "F/S/sheet16.png"),
+        &sheet16,
         "image",
         &envelope(
             "image",
@@ -301,6 +305,8 @@ fn analysis_marker_triggers_sync() {
             serde_json::Value::Null,
         ),
     );
+    assert!(!sync(&cat, &db).unwrap().applied, "not claimed yet");
+    schema::claim_analysis(&cache, &[("kit-a".into(), sheet16, "image".into())]).unwrap();
     assert!(sync(&cat, &db).unwrap().applied);
     assert_eq!(generation(&db), g0 + 2);
 

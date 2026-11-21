@@ -286,6 +286,7 @@ fn meta_is_hidden_by_default_in_the_app() {
         commands::get_app_state(&fx.start(real_hooks(&fx), Arc::new(Quiet)))
             .unwrap()
             .hidden_formats,
-        ["meta", "url", "xml"]
+        ["meta", "txt", "url", "xml"],
+        "§19.25.8 item 3, §19.26.1"
     );
 }

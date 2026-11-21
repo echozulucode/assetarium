@@ -486,15 +486,15 @@ fn hidden_formats_config() {
             .hidden_formats()
             .to_vec()
     };
-    // Absent file, absent key: the default (§19.25.8 item 3).
-    assert_eq!(resolve(), ["meta", "url", "xml"]);
+    // Absent file, absent key: the default (§19.25.8 item 3; `txt` since §19.26.1).
+    assert_eq!(resolve(), ["meta", "txt", "url", "xml"]);
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(
         &file,
         "assetarium = 1\n# the catalog\ncatalog = '/somewhere/cat'\n",
     )
     .unwrap();
-    assert_eq!(resolve(), ["meta", "url", "xml"]);
+    assert_eq!(resolve(), ["meta", "txt", "url", "xml"]);
     // `[]` hides nothing.
     std::fs::write(
         &file,
@@ -514,8 +514,15 @@ fn hidden_formats_config() {
     );
     // A key that is not a list keeps the default; so does an unreadable file.
     std::fs::write(&file, "[search]\nhidden_formats = \"xml\"\n").unwrap();
-    assert_eq!(read_hidden_formats(&file), ["meta", "url", "xml"]);
+    assert_eq!(read_hidden_formats(&file), ["meta", "txt", "url", "xml"]);
     std::fs::write(&file, "this is = = not toml").unwrap();
+    assert_eq!(read_hidden_formats(&file), ["meta", "txt", "url", "xml"]);
+    // A list saved before §19.26.1 (the old default) is kept as saved: no `txt`.
+    std::fs::write(
+        &file,
+        "[search]\nhidden_formats = [\"meta\", \"url\", \"xml\"]\n",
+    )
+    .unwrap();
     assert_eq!(read_hidden_formats(&file), ["meta", "url", "xml"]);
 
     // Writing keeps `catalog`, comments and other keys; returns the normalized list.
