@@ -37,7 +37,7 @@ pub type Fetch<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;
 /// Analyzer versions. Bump one when its output changes; the cache misses on the new version.
 pub mod versions {
     pub const GLTF: u32 = 1;
-    pub const OBJ: u32 = 2; // WP-74C D2: rows record fetched deps (MTL maps, 8.3 names)
+    pub const OBJ: u32 = 1;
     pub const MTL: u32 = 1;
     pub const FBX: u32 = 1;
     pub const IMAGE: u32 = 1;
