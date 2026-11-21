@@ -440,7 +440,8 @@ issues:
       for the prototype (lead, 2026-11-20); the fix is connection reuse for version lookups, or memoising
       the empty version per generation. WP-76C2/77C: memoised pending versions and one session per call;
       unanalysed and after-pass states now meet the bar. On an analysed dependency catalog the first
-      ~1.5 s still measure p95 12-29 ms (QA-10 measured 16-46 ms on the pre-WP-76 build too).
+      ~1.5 s still measure p95 12-29 ms (QA-10 measured 16-46 ms on the pre-WP-76 build too). QA-11 O-2:
+      an unanalysed all-formats view measures 7.5-11 ms during the ~1.2 s pass (f429b17: 7.5-9.1 ms). Accepted.
     attempts: []
     resolution: null
     lesson: null
@@ -452,7 +453,10 @@ issues:
       QA-9 O-1: still suggests CC0-1.0 for "not licensed under the CC0 licence" (negation 4 words away),
       "doesn't use CC0", "were never CC0", "is not Creative Commons Zero", a scheme-less foreign URL
       (example.invalid/cc0-free), and a negation sentence ending in a full stop plus newline. The GUI only
-      pre-fills with a "check" note and never records without the user.
+      pre-fills with a "check" note and never records without the user. WP-76C1 fixed these; QA-11 O-1 lists
+      commercial EULAs that still suggest CC0 without the four guard phrases ("redistribution is prohibited",
+      "single game only", "paid pack", "Asset Store EULA", "Neither ... nor the CC0 ..."); repro texts in
+      docs/evidence/phase6/qa-11/lic11.txt. Accepted for the prototype: the suggestion is never recorded silently.
     attempts: []
     resolution: null
     lesson: null

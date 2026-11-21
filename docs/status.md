@@ -1,6 +1,6 @@
 ---
 type: status
-updated: 2026-11-20
+updated: 2026-11-21
 current_phase: "6 — Desktop app passed its container gate; Windows checks (W1-W12) pending"
 blockers:
   - "Windows-only checks (W1-W12) need Eric's laptop: computer use is off there, so the build scripts cannot be started remotely yet"
@@ -14,6 +14,16 @@ next_actions:
 # Status Log
 
 Newest session first.
+
+## WP-75 to WP-77: QA fixes, more formats, hardening (2026-11-20 to 21)
+
+| WP | Delivered | Gate |
+|---|---|---|
+| 75 | QA-8 fixes: 8.3 folder map per manifest; FK child indexes (pack replace 37 s → 2 s at 300k files); CC0 negation guard | QA-9 pass (issue 32 widened) |
+| 76 | Eric's requests: txt hidden by default; FBX thumbnails (binary/ASCII, transforms, textures); .blend embedded previews (plain/gzip/zstd, old and new headers). Gaps: SWF frame scrubber (frames via `thumb ?f=`), capped LZMA SWF, isometric/staggered/hex TMX, binary DXF, OBJ 8.3 textures in the 3D viewer. QA follow-ups: analysis claims (issue 34), CC0 guard v2 (issue 33), get_cards pending memo | QA-10: functional pass; FE-8 and QA-10 hostile-cost findings → WP-77 |
+| 77 | Fill, transform and texture budgets in every mesh render; FBX cap 1M triangles; ZWS cap 32 MiB; TMX early refusal; SWF decode cache and frame lane; CC0 commercial guard and linear scan; claims races; lock release | QA-11 pass at 687db67: 921 Rust / 274 UI tests, replays 35/35 and 55/55, every hostile recipe < 2 s and < 512 MB, normal renders pixel-identical to f429b17 |
+
+Contracts §19.25.9, §19.26, §19.26.14-15. Issues 32-35 open (accepted for the prototype). Lesson 25 (no shared target dir across worktrees).
 
 ## WP-71 and WP-72: fixes and formats from Eric's first trial (2026-11-20)
 
