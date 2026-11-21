@@ -6,6 +6,7 @@
 //! knows is refused (`GuardError::NewerFormat`). A migration may be declared `rebuild`: the data
 //! cannot be carried over in place and the index is rebuilt from the catalog instead.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -262,14 +263,182 @@ pub fn open_reader(path: &Path) -> Result<Connection, CoreError> {
 }
 
 /// The cache connection: created and migrated on demand. It is expendable: a caller that cannot
-/// open it may delete the file.
+/// open it may delete the file. The analysis claims tables (§19.26.11) are created here when
+/// missing.
 pub fn open_cache(path: &Path) -> Result<Connection, CoreError> {
     let mut conn = Connection::open(path)?;
     conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS))?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     migrate(&mut conn, CACHE_MIGRATIONS, &path.display().to_string())?;
+    ensure_claims_tables(&conn)?;
     Ok(conn)
+}
+
+// ---------------------------------------------------------------- analysis claims
+
+/// Contract v5 §19.26.11: which pack's analysis jobs covered which analysis row, and the cache
+/// flags. Created with `IF NOT EXISTS` whenever the cache is opened ([`open_cache`]), not by a
+/// migration: `user_version` stays 2, so an older build still opens the file and ignores them.
+pub const CLAIMS_DDL: &str = "
+CREATE TABLE IF NOT EXISTS analysis_claims (slug TEXT NOT NULL, blob TEXT NOT NULL, analyzer TEXT NOT NULL,
+  version INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (slug, blob, analyzer)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS cache_flags (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+";
+
+/// `cache_flags` name and value that switch the analysis marker to claimed mode (§19.26.11).
+pub const CLAIMS_FLAG: &str = "claims";
+pub const CLAIMS_FLAG_V1: &str = "v1";
+
+/// Create the claims tables when missing. Idempotent; on a cache that has them it writes nothing.
+pub fn ensure_claims_tables(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(CLAIMS_DDL)?;
+    Ok(())
+}
+
+/// How the analysis marker of a pack is computed (§19.26.11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClaimsMode {
+    /// `cache_flags.claims = 'v1'`: from the pack's own claims.
+    Claimed,
+    /// Flag absent: from every row of the pack's blobs, as before WP-76; the sync or rebuild that
+    /// computes it also records the claims ([`put_claim_rows`]).
+    Backfill,
+}
+
+/// The marker mode of this cache. A cache error reads as [`ClaimsMode::Backfill`], whose marker
+/// is the pre-WP-76 one.
+pub fn claims_mode(cache: &Connection) -> ClaimsMode {
+    let v: Option<String> = cache
+        .query_row(
+            "SELECT value FROM cache_flags WHERE name = ?1",
+            [CLAIMS_FLAG],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    if v.as_deref() == Some(CLAIMS_FLAG_V1) {
+        ClaimsMode::Claimed
+    } else {
+        ClaimsMode::Backfill
+    }
+}
+
+/// One claim: pack `slug` covered the analysis row `(blob, analyzer)` that had this
+/// `(version, created_at)`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ClaimRow {
+    pub slug: String,
+    pub blob: String,
+    pub analyzer: String,
+    pub version: i64,
+    pub created_at: i64,
+}
+
+const UPSERT_CLAIM_TAIL: &str = "ON CONFLICT (slug, blob, analyzer) DO UPDATE SET \
+     version = excluded.version, created_at = excluded.created_at \
+     WHERE version <> excluded.version OR created_at <> excluded.created_at";
+
+/// Upsert claims with the values given (the backfill of a sync or rebuild records the rows it
+/// read), then, when `set_flag`, switch to claimed mode; one transaction. Returns the number of
+/// claims inserted or changed.
+pub fn put_claim_rows(
+    cache: &Connection,
+    rows: &[ClaimRow],
+    set_flag: bool,
+) -> Result<usize, CoreError> {
+    let tx = cache.unchecked_transaction()?;
+    let mut n = 0;
+    {
+        let mut st = tx.prepare(&format!(
+            "INSERT INTO analysis_claims (slug, blob, analyzer, version, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5) {UPSERT_CLAIM_TAIL}"
+        ))?;
+        for c in rows {
+            n += st.execute(params![c.slug, c.blob, c.analyzer, c.version, c.created_at])?;
+        }
+    }
+    if set_flag {
+        tx.execute(
+            "INSERT INTO cache_flags (name, value) VALUES (?1, ?2) \
+             ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+            params![CLAIMS_FLAG, CLAIMS_FLAG_V1],
+        )?;
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
+/// The writer of `analyze_finish` (§19.26.11): for each `(slug, blob, analyzer)`, a claim with the
+/// `(version, created_at)` of the analysis row as it is now, all in one transaction. A pair
+/// without a row (its write failed) is skipped; `refs` is never claimed. Returns the number of
+/// claims inserted or changed.
+pub fn claim_analysis(
+    cache: &Connection,
+    claims: &[(String, String, String)],
+) -> Result<usize, CoreError> {
+    let tx = cache.unchecked_transaction()?;
+    let mut n = 0;
+    {
+        // `WHERE true` keeps the upsert clause from being parsed as a join constraint.
+        let mut st = tx.prepare(&format!(
+            "INSERT INTO analysis_claims (slug, blob, analyzer, version, created_at) \
+             SELECT ?1, a.blob, a.analyzer, a.version, a.created_at FROM analysis a \
+             WHERE a.blob = ?2 AND a.analyzer = ?3 AND a.analyzer <> ?4 AND true {UPSERT_CLAIM_TAIL}"
+        ))?;
+        for (slug, blob, analyzer) in claims {
+            n += st.execute(params![slug, blob, analyzer, REFS_ANALYZER])?;
+        }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
+/// Delete the claims of packs (packs the sync removed). Returns the number deleted.
+pub fn delete_claims_of(cache: &Connection, slugs: &[String]) -> Result<usize, CoreError> {
+    if slugs.is_empty() {
+        return Ok(0);
+    }
+    let tx = cache.unchecked_transaction()?;
+    let mut n = 0;
+    {
+        let mut st = tx.prepare("DELETE FROM analysis_claims WHERE slug = ?1")?;
+        for s in slugs {
+            n += st.execute([s])?;
+        }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
+/// `(blob, analyzer) -> (version, created_at)` of claims.
+pub type ClaimMap = HashMap<(String, String), (i64, i64)>;
+
+/// `(blob, analyzer) -> (version, created_at)` of the claims of `slug` (not `refs`) whose analysis
+/// row exists. A cache error is an empty map.
+pub fn claims_of(cache: &Connection, slug: &str) -> ClaimMap {
+    let q = || -> Result<ClaimMap, rusqlite::Error> {
+        let mut st = cache.prepare_cached(
+            "SELECT c.blob, c.analyzer, c.version, c.created_at FROM analysis_claims c \
+             JOIN analysis a ON a.blob = c.blob AND a.analyzer = c.analyzer \
+             WHERE c.slug = ?1 AND c.analyzer <> ?2",
+        )?;
+        let rows = st.query_map(params![slug, REFS_ANALYZER], |r| {
+            Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?)))
+        })?;
+        rows.collect()
+    };
+    q().unwrap_or_default()
+}
+
+/// Slugs that have claims (for the cleanup of a rebuild).
+pub fn claimed_slugs(cache: &Connection) -> Result<Vec<String>, CoreError> {
+    let mut st = cache.prepare("SELECT DISTINCT slug FROM analysis_claims")?;
+    let v = st
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(v)
 }
 
 // ---------------------------------------------------------------- meta

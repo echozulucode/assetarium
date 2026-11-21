@@ -135,13 +135,24 @@ fn search_rows_encoding() {
     let core = core_of(&fx);
     let reader = CatalogReader::open(&fx.cfg).unwrap();
     let snap = reader.snapshot();
+    // The app leaves out the machine's hidden formats (the default list since §19.26.1 includes
+    // `txt`, which the fixture has).
+    let hidden: Vec<String> = asset_catalog::config::DEFAULT_HIDDEN_FORMATS
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    let plain = Filters {
+        exclude_formats: hidden.clone(),
+        ..Default::default()
+    };
     for (q, f, spec) in [
-        ("", Filters::default(), FilterSpec::default()),
-        ("chest", Filters::default(), FilterSpec::default()),
+        ("", plain.clone(), FilterSpec::default()),
+        ("chest", plain.clone(), FilterSpec::default()),
         (
             "",
             Filters {
                 formats: vec!["fbx".into()],
+                exclude_formats: hidden.clone(),
                 ..Default::default()
             },
             FilterSpec {

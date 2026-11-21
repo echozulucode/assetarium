@@ -56,7 +56,7 @@ pub struct SearchParams {
     /// nextCursor from a previous call, for the next page.
     #[serde(default)]
     pub cursor: Option<String>,
-    /// Also return assets whose only formats are hidden on this machine (by default meta, url and xml); default false. list_taxonomy marks the hidden formats.
+    /// Also return assets whose only formats are hidden on this machine (by default meta, txt, url and xml); default false. list_taxonomy marks the hidden formats.
     #[serde(default)]
     pub include_hidden_formats: bool,
 }

@@ -56,6 +56,11 @@ fn a_forced_rewrite_of_a_row_reaches_the_index() {
         )
         .unwrap();
 
+    // Contract v5 §19.26.11: a row moves the pack's signature once the pack's analysis job
+    // claims it with the row's (version, created_at); `analyze_finish` does that. The first sync
+    // with the cache (backfill mode) counts every row.
+    let claim =
+        || schema::claim_analysis(&cache, &[("kit-a".into(), hash.clone(), "fbx".into())]).unwrap();
     put(&cache, &hash, &envelope(2), 1_000);
     assert!(sync(&cat, &db).unwrap().applied);
     assert_eq!(kind_of(&db, "fbx_clips"), "animation");
@@ -66,6 +71,7 @@ fn a_forced_rewrite_of_a_row_reaches_the_index() {
 
     // `analyze --force`: same blob, same analyzer version, one row, new content, newer time.
     put(&cache, &hash, &envelope(0), 2_000);
+    assert_eq!(claim(), 1);
     let rep = sync(&cat, &db).unwrap();
     assert!(rep.applied, "the rewritten row must be applied");
     assert_eq!(kind_of(&db, "fbx_clips"), "model");
@@ -74,6 +80,12 @@ fn a_forced_rewrite_of_a_row_reaches_the_index() {
     let index = schema::open_reader(&db).unwrap();
     let m1 = build::count_cached_analysis(&index, &cache, "kit-a").unwrap();
     put(&cache, &hash, &envelope(0), 3_000);
+    assert_eq!(
+        build::count_cached_analysis(&index, &cache, "kit-a").unwrap(),
+        m1,
+        "an unclaimed rewrite does not move it"
+    );
+    claim();
     let m2 = build::count_cached_analysis(&index, &cache, "kit-a").unwrap();
     assert_eq!(m1.0, m2.0);
     assert_ne!(m1.1, m2.1);

@@ -61,8 +61,9 @@ struct ConfigFile {
 }
 
 /// Formats hidden when `config.toml` has no `[search] hidden_formats` key (contract v5 §19.25.6,
-/// §19.25.8 item 3: Unity `.meta` files are hidden too; they stay assets and in manifests).
-pub const DEFAULT_HIDDEN_FORMATS: [&str; 3] = ["meta", "url", "xml"];
+/// §19.25.8 item 3: Unity `.meta` files are hidden too; §19.26.1: so are `.txt` files). They
+/// stay assets, in manifests and in the index; a machine that saved the key keeps its list.
+pub const DEFAULT_HIDDEN_FORMATS: [&str; 4] = ["meta", "txt", "url", "xml"];
 
 /// At most this many hidden formats are kept (§19.25.6).
 pub const MAX_HIDDEN_FORMATS: usize = 64;
