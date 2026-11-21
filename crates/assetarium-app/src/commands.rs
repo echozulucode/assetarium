@@ -1334,6 +1334,7 @@ fn pack_file(pack: &str, f: &ResolvedFile) -> PackFile {
         rel: f.rel.clone(),
         pack_path: crate::protocol::pack_path(pack, &f.rel),
         size: f.size,
+        alias: None,
     }
 }
 
@@ -1495,6 +1496,7 @@ fn format_viewer(
         rel: rel.to_owned(),
         pack_path: crate::protocol::pack_path(pack, rel),
         size,
+        alias: None,
     };
     let mut v = none_view("");
     v.problem = None;
@@ -1565,6 +1567,7 @@ fn format_viewer(
                 version: fv.version(),
                 width,
                 height,
+                timeline: None,
             });
         }
     }

@@ -118,6 +118,77 @@
     "format": null,
     "grid": null,
     "height": null,
+    "kind": "raster",
+    "main": null,
+    "problem": null,
+    "rig": null,
+    "view": {
+      "height": 400,
+      "sizes": [
+        1024,
+        2048
+      ],
+      "timeline": {
+        "frameRate": 24.0,
+        "frames": 10,
+        "sample": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "sizes": [
+          512,
+          1024
+        ]
+      },
+      "version": "5be07d3a19c4",
+      "width": 550
+    },
+    "width": null
+  },
+  {
+    "clips": [],
+    "durationMs": null,
+    "files": [
+      {
+        "packPath": "dungeon/Dungeon%20Pack/obj/crate.mtl",
+        "rel": "Dungeon Pack/obj/crate.mtl",
+        "size": 256
+      },
+      {
+        "alias": "dungeon pack/obj/woodte~1.png",
+        "packPath": "dungeon/Dungeon%20Pack/obj/WoodTexture.png",
+        "rel": "Dungeon Pack/obj/WoodTexture.png",
+        "size": 32768
+      }
+    ],
+    "format": "obj",
+    "grid": null,
+    "height": null,
+    "kind": "model",
+    "main": {
+      "packPath": "dungeon/Dungeon%20Pack/obj/crate.obj",
+      "rel": "Dungeon Pack/obj/crate.obj",
+      "size": 4096
+    },
+    "problem": null,
+    "rig": null,
+    "width": null
+  },
+  {
+    "clips": [],
+    "durationMs": null,
+    "files": [],
+    "format": null,
+    "grid": null,
+    "height": null,
     "kind": "none",
     "main": null,
     "problem": "tombstoned: the asset has no files in the current release",

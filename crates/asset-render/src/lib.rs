@@ -22,6 +22,9 @@ pub mod mesh;
 pub mod swf;
 pub mod tilemap;
 pub mod vector;
+// WP-76A1 (contract v5 §19.26.2, §19.26.3)
+pub mod blend;
+pub mod fbx;
 
 pub use raster::Raster;
 
@@ -34,6 +37,11 @@ pub const THUMB_SIZES: [u32; 4] = [64, 128, 256, 512];
 /// View sizes (longest side, px) for the raster viewer (contract v5 §19.25.3): rendered on
 /// demand, never by `thumbs` jobs, encoded as PNG and served only for viewer kind `raster`.
 pub const VIEW_SIZES: [u32; 2] = [1024, 2048];
+
+/// SWF frame sizes (longest side, px) for the raster viewer's scrubber (contract v5 §19.26.5):
+/// rendered on demand on the thumbnail pool, never by `thumbs` jobs, encoded as PNG; a frame
+/// request must name one of these exactly (no snapping).
+pub const FRAME_SIZES: [u32; 2] = [512, 1024];
 
 /// Same contract as `asset_analyze::Fetch`.
 pub type Fetch<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;

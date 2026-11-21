@@ -1,0 +1,66 @@
+# WP-76F cargo tree evidence (contract v5 §19.26.13), main after the 76F changes, 2026-11-21T04:11Z
+
+$ cargo tree -i ruzstd
+ruzstd v0.9.1
+├── asset-analyze v0.1.0 (/work/assetarium/crates/asset-analyze)
+│   └── asset-catalog v0.1.0 (/work/assetarium/crates/asset-catalog)
+│       ├── assetarium v0.1.0 (/work/assetarium/src-tauri)
+│       ├── assetarium-app v0.1.0 (/work/assetarium/crates/assetarium-app)
+│       │   └── assetarium v0.1.0 (/work/assetarium/src-tauri)
+│       └── assetarium-cli v0.1.0 (/work/assetarium/crates/assetarium-cli)
+└── asset-render v0.1.0 (/work/assetarium/crates/asset-render)
+    └── asset-catalog v0.1.0 (/work/assetarium/crates/asset-catalog) (*)
+
+$ cargo tree -i lzma-rs
+lzma-rs v0.3.0
+├── asset-analyze v0.1.0 (/work/assetarium/crates/asset-analyze)
+│   └── asset-catalog v0.1.0 (/work/assetarium/crates/asset-catalog)
+│       ├── assetarium v0.1.0 (/work/assetarium/src-tauri)
+│       ├── assetarium-app v0.1.0 (/work/assetarium/crates/assetarium-app)
+│       │   └── assetarium v0.1.0 (/work/assetarium/src-tauri)
+│       └── assetarium-cli v0.1.0 (/work/assetarium/crates/assetarium-cli)
+└── asset-render v0.1.0 (/work/assetarium/crates/asset-render)
+    └── asset-catalog v0.1.0 (/work/assetarium/crates/asset-catalog) (*)
+
+$ cargo tree -e features -i swf
+swf v0.4.0
+└── swf feature "flate2"
+    ├── asset-analyze v0.1.0 (/work/assetarium/crates/asset-analyze)
+    │   └── asset-analyze feature "default" (command-line)
+    │       └── asset-catalog v0.1.0 (/work/assetarium/crates/asset-catalog)
+    │           ├── asset-catalog feature "default" (command-line)
+    │           │   ├── assetarium v0.1.0 (/work/assetarium/src-tauri)
+    │           │   │   └── assetarium feature "default" (command-line)
+    │           │   ├── assetarium-app v0.1.0 (/work/assetarium/crates/assetarium-app)
+    │           │   │   └── assetarium-app feature "default" (command-line)
+    │           │   │       └── assetarium v0.1.0 (/work/assetarium/src-tauri) (*)
+    │           │   └── assetarium-cli v0.1.0 (/work/assetarium/crates/assetarium-cli)
+    │           │       └── assetarium-cli feature "default" (command-line)
+    │           └── asset-catalog feature "schema"
+    │               └── assetarium-cli v0.1.0 (/work/assetarium/crates/assetarium-cli) (*)
+    └── asset-render v0.1.0 (/work/assetarium/crates/asset-render)
+        └── asset-render feature "default" (command-line)
+            └── asset-catalog v0.1.0 (/work/assetarium/crates/asset-catalog) (*)
+
+$ cargo tree -e features -i ruzstd
+ruzstd v0.9.1
+└── ruzstd feature "std"
+    ├── asset-analyze v0.1.0 (/work/assetarium/crates/asset-analyze)
+    │   └── asset-analyze feature "default" (command-line)
+    │       └── asset-catalog v0.1.0 (/work/assetarium/crates/asset-catalog)
+    │           ├── asset-catalog feature "default" (command-line)
+    │           │   ├── assetarium v0.1.0 (/work/assetarium/src-tauri)
+    │           │   │   └── assetarium feature "default" (command-line)
+    │           │   ├── assetarium-app v0.1.0 (/work/assetarium/crates/assetarium-app)
+    │           │   │   └── assetarium-app feature "default" (command-line)
+    │           │   │       └── assetarium v0.1.0 (/work/assetarium/src-tauri) (*)
+    │           │   └── assetarium-cli v0.1.0 (/work/assetarium/crates/assetarium-cli)
+    │           │       └── assetarium-cli feature "default" (command-line)
+    │           └── asset-catalog feature "schema"
+    │               └── assetarium-cli v0.1.0 (/work/assetarium/crates/assetarium-cli) (*)
+    └── asset-render v0.1.0 (/work/assetarium/crates/asset-render)
+        └── asset-render feature "default" (command-line)
+            └── asset-catalog v0.1.0 (/work/assetarium/crates/asset-catalog) (*)
+
+$ cargo tree -i twox-hash
+error: package ID specification `twox-hash` did not match any packages

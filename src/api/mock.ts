@@ -590,6 +590,13 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       if (!spec) return thumbDataUri(card.thumbVersion);
       return bytesUrl(`${card.thumbVersion}@${size}`, (small) => ({ bytes: rasterPng(spec, small ? Math.min(size, 64) : size).png, mime: "image/png" }));
     },
+    // Contract v5 §19.26.5 (WP-76F stub): the frame's render of the raster sample; WP-76U draws
+    // per-frame images.
+    frameUrl: (card, size, frame) => {
+      const spec = rasterSpecFromVersion(card.thumbVersion);
+      if (!spec) return thumbDataUri(card.thumbVersion);
+      return bytesUrl(`${card.thumbVersion}@${size}#f${frame}`, () => ({ bytes: rasterPng(spec, size).png, mime: "image/png" }));
+    },
     packUrl: (file) => {
       const g = generated.get(file.packPath);
       if (g) return bytesUrl(`pack:${file.packPath}`, () => g);

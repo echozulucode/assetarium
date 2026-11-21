@@ -99,9 +99,10 @@ pub struct AnalyzeReport {
 // ------------------------------------------------------------------------------------------
 
 /// A file of a committed manifest (or a companion of one asset) with the size and BLAKE3 the
-/// catalog recorded. Nothing is read unless it is listed.
+/// catalog recorded. Nothing is read unless it is listed. Public since contract v5 §19.26.8
+/// (`preview::obj_aliases` returns it).
 #[derive(Clone, Debug)]
-pub(crate) struct FileEntry {
+pub struct FileEntry {
     pub rel: RelPath,
     pub size: u64,
     pub hash: BlobHash,

@@ -47,6 +47,12 @@ pub struct FbxTexture {
 
 const BINARY_MAGIC: &[u8] = b"Kaydara FBX Binary  \0";
 
+/// The texture URIs the renderer will request for an FBX (contract v5 §19.26.2):
+/// `facts.textures[].lookup` in fact order, non-empty, first occurrence only.
+pub fn deps(_bytes: &[u8], _limits: &Limits) -> Vec<String> {
+    todo!("WP-76A1: §19.26.2 fbx::deps")
+}
+
 pub fn analyze_fbx(bytes: &[u8], limits: &Limits) -> AnalysisEnvelope {
     match run(bytes, limits) {
         Ok(env) => env,

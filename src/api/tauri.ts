@@ -43,6 +43,12 @@ export function thumbPath(card: { id: string; thumbVersion: string }, size: numb
   return `${encodeURIComponent(card.id)}/${size}?v=${encodeURIComponent(card.thumbVersion)}`;
 }
 
+/** `{id}/{size}?f={frame}&v={token}`: an SWF frame on the `thumb` protocol and the bridge's
+ *  `/thumb/` (contract v5 §19.26.5). The ID is encoded as in {@link thumbPath}. */
+export function framePath(card: { id: string; thumbVersion: string }, size: number, frame: number): string {
+  return `${encodeURIComponent(card.id)}/${size}?f=${frame}&v=${encodeURIComponent(card.thumbVersion)}`;
+}
+
 export function createTauriBackend(): Backend {
   return {
     kind: "tauri",
@@ -64,6 +70,8 @@ export function createTauriBackend(): Backend {
     setViewport: (visible, nearby) => call<void>("set_viewport", { visible, nearby }),
 
     thumbnailUrl: (card: Pick<AssetCard, "id" | "thumbVersion">, size: number) => protocolUrl("thumb", thumbPath(card, size)),
+    frameUrl: (card: Pick<AssetCard, "id" | "thumbVersion">, size: number, frame: number) =>
+      protocolUrl("thumb", framePath(card, size, frame)),
     packUrl: (file: PackFile) => protocolUrl("pack", file.packPath),
 
     copyPaths: (ids, format) => call<string>("copy_paths", { ids, format: format ?? null }),

@@ -152,6 +152,21 @@ pub fn dep_key(ext: &str, source_hash: &str, deps: &[(String, String)]) -> Strin
     format!("rk:{}", blake3::hash(text.as_bytes()).to_hex())
 }
 
+/// Key revision of TMX thumbnails (contract v5 §19.26.12): `rev_key(TMX_KEY_REV, dep key)`.
+pub const TMX_KEY_REV: &str = "tmx@2";
+
+/// Key revision of DXF thumbnails (contract v5 §19.26.12): `rev_key(DXF_KEY_REV, b3 key)`.
+pub const DXF_KEY_REV: &str = "dxf@2";
+
+/// SWF failure-key revision (contract v5 §19.26.12): `<key>#swf2`, before any `#f…` or `@size`.
+/// The thumbnail key itself is unchanged.
+pub const SWF_FAILURE_REV: &str = "#swf2";
+
+/// A revised render key (contract v5 §19.26.12): `"rk:" + hex(BLAKE3(tag + "\n" + inner))`.
+pub fn rev_key(_tag: &str, _inner: &str) -> String {
+    todo!("WP-76C2: §19.26.12 source::rev_key")
+}
+
 /// An OBJ's render key extended by the files its MTL maps resolve to outside its grouping
 /// companions (FE-7 D2: a DOS 8.3 name such as `WOODTE~1.PNG`): `rk:` + BLAKE3(`key\n+deps\n`
 /// + the `(joined key, blob)` lines of [`dep_key`]). Unchanged when there are none.

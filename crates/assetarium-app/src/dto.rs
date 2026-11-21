@@ -214,6 +214,11 @@ pub struct PackFile {
     pub rel: String,
     pub pack_path: String,
     pub size: u64,
+    /// OBJ viewer only (contract v5 §19.26.8): the MTL reference's joined key (`RelPath::key()`
+    /// form, `/`-separated, lowercased) that resolves to this file under the 8.3 rule; `rel`,
+    /// `packPath` and `size` are the resolved file's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -232,7 +237,7 @@ pub struct SheetGridDto {
 }
 
 /// Rasterizations the `raster` viewer requests on the `thumb` protocol (contract v5 §19.25.5).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RasterViewDto {
     /// View sizes (longest side, px): `asset_render::VIEW_SIZES` (`[1024, 2048]`).
@@ -244,6 +249,24 @@ pub struct RasterViewDto {
     pub width: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// SWF with N >= 2 frames only (contract v5 §19.26.5): the scrubber's frames.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<TimelineDto>,
+}
+
+/// An SWF's sampled frames for the raster viewer's scrubber (contract v5 §19.26.5). Frame URLs:
+/// `thumb.localhost/{id}/{size}?f={frame}&v={RasterViewDto.version}`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineDto {
+    /// N: top-level `ShowFrame` tags before `End`.
+    pub frames: u32,
+    /// Frames per second, clamped to [1, 60].
+    pub frame_rate: f32,
+    /// Sampled 1-based frame numbers (<= 120, strictly increasing, first 1, last N).
+    pub sample: Vec<u32>,
+    /// Frame sizes (longest side, px): `asset_render::FRAME_SIZES` (`[512, 1024]`).
+    pub sizes: Vec<u32>,
 }
 
 /// What the detail panel's preview shows (§19.5.6, §19.25.5).

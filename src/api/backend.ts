@@ -70,6 +70,9 @@ export interface Backend {
 
   /** Gallery thumbnail URL (rendered on demand by the backend). */
   thumbnailUrl(card: Pick<AssetCard, "id" | "thumbVersion">, size: number): string;
+  /** SWF frame URL for the raster viewer's scrubber (contract v5 §19.26.5): `size` 512 or 1024,
+   *  `frame` from `RasterView.timeline.sample`, `thumbVersion` = `RasterView.version`. */
+  frameUrl(card: Pick<AssetCard, "id" | "thumbVersion">, size: number, frame: number): string;
   /** URL of a pack file for the viewers (glTF resolves .bin/textures relative to it). */
   packUrl(file: PackFile): string;
 

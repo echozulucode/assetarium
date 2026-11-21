@@ -2,7 +2,7 @@
 // (`POST /api/<name>`, `GET /api/events?after=N`, `GET /thumb/..`, `GET /pack/..`).
 import { decodeRows, type Backend, type Unlisten } from "./backend";
 import { BackendFault, normalizeError } from "./errors";
-import { thumbPath } from "./tauri";
+import { framePath, thumbPath } from "./tauri";
 import type { AddPackRequest, GitInfo, InitCatalogResult, PackInfo, PackLocateResult, PackPreflight } from "./types";
 import type { AddListingRequest, ApplyUpdateRequest, CliInfo, ListingPreflight, ListingPreflightRequest, StagedUpdate, StageUpdateRequest, UpdatePreflight } from "./types";
 import type { PackLicenseReport, SetLicenseRequest, SetLicenseResult } from "./types";
@@ -72,6 +72,7 @@ export function createBridgeBackend(): Backend {
     setViewport: (visible, nearby) => call<void>("set_viewport", { visible, nearby }),
 
     thumbnailUrl: (card, size) => `${BASE}/thumb/${thumbPath(card, size)}`,
+    frameUrl: (card, size, frame) => `${BASE}/thumb/${framePath(card, size, frame)}`,
     packUrl: (file) => `${BASE}/pack/${file.packPath}`,
 
     copyPaths: async (ids, format) => (await (await post("copy_paths", { ids, format: format ?? null })).json()) as string,

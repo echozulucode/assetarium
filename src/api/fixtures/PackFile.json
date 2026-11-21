@@ -8,5 +8,16 @@
     "packPath": "dungeon/Dungeon%20Pack/gltf/dungeon_texture.png",
     "rel": "Dungeon Pack/gltf/dungeon_texture.png",
     "size": 65536
+  },
+  {
+    "packPath": "dungeon/Dungeon%20Pack/obj/crate.mtl",
+    "rel": "Dungeon Pack/obj/crate.mtl",
+    "size": 256
+  },
+  {
+    "alias": "dungeon pack/obj/woodte~1.png",
+    "packPath": "dungeon/Dungeon%20Pack/obj/WoodTexture.png",
+    "rel": "Dungeon Pack/obj/WoodTexture.png",
+    "size": 32768
   }
 ]

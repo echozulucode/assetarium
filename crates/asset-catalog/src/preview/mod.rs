@@ -567,6 +567,54 @@ pub fn snapshot_thumb_version(
     )))
 }
 
+/// A card's thumbnail version as a [`VersionLookup`] sees it (contract v5 §19.26.9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CardVersion {
+    /// 12 hex digits (the [`key_version`] of the render key).
+    Known(String),
+    /// A dependency source (3DS, TMX, TSX, MAT, FBX) without a current analysis row, or
+    /// `unity-guid:` references not resolved in this process.
+    Pending,
+    /// An error or an unknown ID.
+    Unknown,
+}
+
+/// Card-version lookups that keep one index read connection and one cache connection open
+/// across calls, with prepared statements cached (contract v5 §19.26.9). Reopened when (index
+/// path, epoch) changes, or after an error. Opaque and `Send`.
+#[derive(Debug)]
+pub struct VersionLookup {
+    _private: (),
+}
+
+impl VersionLookup {
+    /// Opens nothing; the first [`VersionLookup::versions`] call opens the connections.
+    pub fn new() -> VersionLookup {
+        todo!("WP-76C2: §19.26.9 VersionLookup::new")
+    }
+
+    /// One [`CardVersion`] per ID, in order (§19.26.9).
+    pub fn versions(&mut self, _reader: &CatalogReader, _ids: &[&str]) -> Vec<CardVersion> {
+        todo!("WP-76C2: §19.26.9 VersionLookup::versions")
+    }
+}
+
+impl Default for VersionLookup {
+    fn default() -> Self {
+        VersionLookup::new()
+    }
+}
+
+/// The 8.3 alias pairs of an OBJ asset (contract v5 §19.26.8): `(joined key, resolved file)`,
+/// the same list the thumbnail uses (`Prepared.aliases`). The joined key is the `RelPath::key()`
+/// form `joined_key` gives (`/`-separated, lowercased).
+pub fn obj_aliases(
+    _reader: &CatalogReader,
+    _asset: &str,
+) -> Result<Vec<(String, FileEntry)>, CatalogError> {
+    todo!("WP-76C2: §19.26.8 obj_aliases")
+}
+
 /// [`thumb_version`] of many assets by ID in one pass (FE-7 M4, `get_cards`): one index read
 /// session for every asset's rows, and (only when some asset is a dependency format) one cache
 /// connection and one batched lookup of their analysis rows. `None` where [`thumb_version`]
@@ -1653,6 +1701,33 @@ impl PreviewService {
         self.serve(Some(&roots), &p, size, Serve::RENDER)?
             .map(|(t, _)| t)
             .ok_or_else(|| CatalogError::Unavailable("no view".into()))
+    }
+
+    /// An SWF frame (`frame` in the timeline's `sample`, `size` in `asset_render::FRAME_SIZES`,
+    /// PNG) from the cache only (contract v5 §19.26.5); never reads asset files. `NotFound` for
+    /// any other asset, size or frame.
+    pub fn cached_frame(
+        &self,
+        _reader: &CatalogReader,
+        _asset: &str,
+        _size: u32,
+        _frame: u32,
+    ) -> Result<Option<Thumb>, CatalogError> {
+        todo!("WP-76C2: §19.26.5 PreviewService::cached_frame")
+    }
+
+    /// An SWF frame, cached or rendered now (contract v5 §19.26.5: on demand on the thumbnail
+    /// pool, never by `thumbs` jobs). Cache file `{h}-r{rv}-s{size}-f{frame}.png`, `thumbs` row
+    /// key `<render key>#f<frame>`, failure key `<render key>#swf2#f<frame>@<size>`. `NotFound`
+    /// for any other asset, size or frame.
+    pub fn frame(
+        &self,
+        _reader: &CatalogReader,
+        _asset: &str,
+        _size: u32,
+        _frame: u32,
+    ) -> Result<Thumb, CatalogError> {
+        todo!("WP-76C2: §19.26.5 PreviewService::frame")
     }
 
     /// Cached, or rendered now and cached. A failed render is remembered in `thumb_failures` and

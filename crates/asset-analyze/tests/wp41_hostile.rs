@@ -139,7 +139,8 @@ fn oversized_input_is_refused_before_parsing() {
         let e = analyze(ext, "x", &[b'a'; 17], &none, &tight).unwrap();
         assert_eq!(e.reason.as_deref(), Some("limit:file_bytes"), "{ext}");
     }
-    assert!(analyze("blend", "x", b"x", &none, &tight).is_none());
+    // An extension without an analyzer (`blend` has one since WP-76, contract v5 §19.26.3).
+    assert!(analyze("psd", "x", b"x", &none, &tight).is_none());
 }
 
 #[test]

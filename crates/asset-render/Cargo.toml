@@ -25,8 +25,13 @@ ab_glyph = "=0.2.32"
 # resolved (§19.25.3). tiny-skia draws SWF shapes and DXF paths; swf and flate2 as in asset-analyze.
 resvg = { version = "=0.48.1", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 tiny-skia = "=0.12.0"
-swf = { version = "=0.4.0", default-features = false, features = ["flate2", "lzma"] }
+# Contract v5 §19.26.13 (WP-76): no `lzma` feature, so the swf crate's uncapped LZMA path is not
+# compiled; ZWS goes through lzma-rs directly with an output cap (§19.26.4).
+swf = { version = "=0.4.0", default-features = false, features = ["flate2"] }
 flate2 = "=1.1.11"
+# §19.26.13: zstd `.blend` (no `hash`: checksums are not verified; outputs are capped).
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
+lzma-rs = "=0.3.0"
 
 [dev-dependencies]
 tempfile = "3"

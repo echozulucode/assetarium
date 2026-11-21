@@ -207,6 +207,29 @@ fn guarded(f: impl FnOnce() -> Result<Raster, RenderError>) -> Result<Raster, Re
     }
 }
 
+/// An SWF's timeline (contract v5 §19.26.5): `frames` = N, the top-level `ShowFrame` count
+/// before `End` (at most 65,535; 1 when there is none); `frame_rate` = the header's fixed-8.8
+/// rate (12 when not finite or <= 0, clamped to [1, 60]); `sample` = `sample_frames(N)` (<= 120,
+/// strictly increasing, first 1, last N).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Timeline {
+    pub frames: u32,
+    pub frame_rate: f32,
+    pub sample: Vec<u32>,
+}
+
+/// The timeline of an SWF (§19.26.5).
+pub fn timeline(_bytes: &[u8]) -> Result<Timeline, RenderError> {
+    todo!("WP-76A2: §19.26.5 swf::timeline")
+}
+
+/// Draw frame `frame` (1-based, 1 <= frame <= N) through the display list with the longest side
+/// `max_side` (§19.26.5). `render_swf(bytes, max_side)` becomes `render_swf_frame(bytes, 1,
+/// max_side)`, with pixels equal to the WP-72 renderer's.
+pub fn render_swf_frame(_bytes: &[u8], _frame: u32, _max_side: u32) -> Result<Raster, RenderError> {
+    todo!("WP-76A2: §19.26.5 swf::render_swf_frame")
+}
+
 /// Draw frame 1 (up to the first ShowFrame) with the longest side `max_side` (§19.25.3).
 pub fn render_swf(bytes: &[u8], max_side: u32) -> Result<Raster, RenderError> {
     guarded(|| {

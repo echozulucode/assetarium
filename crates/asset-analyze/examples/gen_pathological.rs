@@ -10,6 +10,14 @@ use std::path::Path;
 #[path = "pathological/wp72.rs"]
 pub mod wp72;
 
+/// WP-76A1: FBX and `.blend` (contract v5 §19.26.2-§19.26.4).
+#[path = "pathological/wp76_fbx_blend.rs"]
+pub mod wp76_fbx_blend;
+
+/// WP-76A2: ZWS, SWF frames, TMX projections and binary DXF (contract v5 §19.26.4-§19.26.7).
+#[path = "pathological/wp76_swf_tmx_dxf.rs"]
+pub mod wp76_swf_tmx_dxf;
+
 /// What the analyzers are expected to do with a file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Expect {
@@ -362,6 +370,18 @@ pub fn all() -> Vec<Gen> {
 
     // ---- WP-72A formats
     for (name, bytes, not_ok) in wp72::all() {
+        add(
+            name,
+            bytes,
+            if not_ok { Expect::NotOk } else { Expect::Any },
+        );
+    }
+
+    // ---- WP-76 formats
+    for (name, bytes, not_ok) in wp76_fbx_blend::all()
+        .into_iter()
+        .chain(wp76_swf_tmx_dxf::all())
+    {
         add(
             name,
             bytes,

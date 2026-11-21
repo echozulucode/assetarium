@@ -66,6 +66,32 @@ fn pf(rel: &str, size: u64) -> PackFile {
         rel: s(rel),
         pack_path: assetarium_app::protocol::pack_path("dungeon", rel),
         size,
+        alias: None,
+    }
+}
+
+/// An OBJ viewer whose MTL names `WOODTE~1.PNG` (contract v5 §19.26.8): the alias entry carries
+/// the resolved file's `rel`, `packPath` and `size`.
+fn viewer_obj() -> ViewerSource {
+    ViewerSource {
+        kind: s("model"),
+        format: Some(s("obj")),
+        main: Some(pf("Dungeon Pack/obj/crate.obj", 4096)),
+        files: vec![
+            pf("Dungeon Pack/obj/crate.mtl", 256),
+            PackFile {
+                alias: Some(s("dungeon pack/obj/woodte~1.png")),
+                ..pf("Dungeon Pack/obj/WoodTexture.png", 32_768)
+            },
+        ],
+        rig: None,
+        clips: vec![],
+        width: None,
+        height: None,
+        grid: None,
+        duration_ms: None,
+        problem: None,
+        view: None,
     }
 }
 
@@ -146,6 +172,14 @@ fn viewers() -> Vec<ViewerSource> {
             ..none.clone()
         }
         .with_problem(None),
+        // Contract v5 §19.26.5 / §19.26.8 (WP-76F).
+        ViewerSource {
+            kind: s("raster"),
+            view: Some(raster_view_swf()),
+            ..none.clone()
+        }
+        .with_problem(None),
+        viewer_obj(),
         none,
     ]
 }
@@ -381,6 +415,27 @@ fn raster_view() -> RasterViewDto {
         version: s("9c41e2d07a3b"),
         width: Some(128),
         height: Some(96),
+        timeline: None,
+    }
+}
+
+/// An SWF with 10 frames at 24 fps (contract v5 §19.26.5): every frame is sampled.
+fn timeline() -> TimelineDto {
+    TimelineDto {
+        frames: 10,
+        frame_rate: 24.0,
+        sample: (1..=10).collect(),
+        sizes: vec![512, 1024],
+    }
+}
+
+fn raster_view_swf() -> RasterViewDto {
+    RasterViewDto {
+        sizes: asset_render_view_sizes(),
+        version: s("5be07d3a19c4"),
+        width: Some(550),
+        height: Some(400),
+        timeline: Some(timeline()),
     }
 }
 
@@ -618,7 +673,10 @@ fn fixtures() -> Vec<(&'static str, serde_json::Value)> {
         ("FacetGroup", to(&facets.groups)),
         ("AssetCard", to(&cards.cards)),
         ("CardsResponse", to(&cards)),
-        ("PackFile", to(&viewer_model().files)),
+        (
+            "PackFile",
+            to(&[viewer_model().files, viewer_obj().files].concat()),
+        ),
         ("SheetGrid", to(&grid())),
         ("ViewerSource", to(&viewers())),
         ("AssetDetail", to(&vec![detail(), detail_rigged()])),
@@ -695,7 +753,9 @@ fn fixtures() -> Vec<(&'static str, serde_json::Value)> {
                 },
             ]),
         ),
-        ("RasterView", to(&raster_view())),
+        ("RasterView", to(&vec![raster_view(), raster_view_swf()])),
+        // Contract v5 §19.26.5 (WP-76F).
+        ("Timeline", to(&timeline())),
     ]
 }
 

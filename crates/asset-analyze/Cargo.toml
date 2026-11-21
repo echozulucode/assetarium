@@ -24,8 +24,13 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 symphonia = { version = "=0.6.1", default-features = false, features = ["wav", "pcm", "adpcm", "ogg", "vorbis", "mp3", "flac"] }
 ttf-parser = "=0.25.1"
 # Contract v5 §19.25.7 (WP-72): SWF headers and tags (Ruffle's parser), TMX zlib/gzip layers.
-swf = { version = "=0.4.0", default-features = false, features = ["flate2", "lzma"] }
+# Contract v5 §19.26.13 (WP-76): no `lzma` feature, so the swf crate's uncapped LZMA path is not
+# compiled; ZWS goes through lzma-rs directly with an output cap (§19.26.4).
+swf = { version = "=0.4.0", default-features = false, features = ["flate2"] }
 flate2 = "=1.1.11"
+# §19.26.13: zstd `.blend` (no `hash`: checksums are not verified; outputs are capped).
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
+lzma-rs = "=0.3.0"
 
 [dev-dependencies]
 tempfile = "3"

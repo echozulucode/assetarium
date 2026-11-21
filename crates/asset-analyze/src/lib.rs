@@ -25,6 +25,8 @@ pub mod swf;
 pub mod tds;
 pub mod tiled;
 pub mod unitymat;
+// WP-76 (contract v5 §19.26.3)
+pub mod blend;
 
 pub use asset_core::facts::{AnalysisEnvelope, AnalysisStatus, IndexFacts};
 pub use limits::Limits;
@@ -46,12 +48,13 @@ pub mod versions {
     pub const FONT: u32 = 1;
     // Contract v5 §19.25.2 (WP-72).
     pub const SVG: u32 = 1;
-    pub const SWF: u32 = 1;
+    pub const SWF: u32 = 2; // WP-76 §19.26.5: ZWS facts, `shownFrames`
     pub const STL: u32 = 1;
     pub const TDS: u32 = 1;
-    pub const DXF: u32 = 1;
-    pub const TILED: u32 = 2; // WP-74A L1: stray <data> no longer panics
+    pub const DXF: u32 = 2; // WP-76 §19.26.7: binary DXF facts, `binaryCodeWidth`
+    pub const TILED: u32 = 3; // WP-74A L1: stray <data> (2); WP-76 §19.26.6: projections (3)
     pub const UNITYMAT: u32 = 2; // WP-74C D3: rows record GUID targets
+    pub const BLEND: u32 = 1; // Contract v5 §19.26.3 (WP-76)
 }
 
 /// Which analyzer handles a file, by lowercased extension (§19.2.1). `None`: no analysis.
@@ -73,6 +76,8 @@ pub fn analyzer_for(ext: &str) -> Option<(&'static str, u32)> {
         "dxf" => ("dxf", versions::DXF),
         "tmx" | "tsx" => ("tiled", versions::TILED),
         "mat" => ("unitymat", versions::UNITYMAT),
+        // Contract v5 §19.26.3 (WP-76).
+        "blend" => ("blend", versions::BLEND),
         _ => return None,
     })
 }
@@ -111,6 +116,7 @@ pub fn analyze(
             "3ds" => tds::analyze_3ds(bytes, fetch, limits),
             "dxf" => dxf::analyze_dxf(bytes, limits),
             "tiled" => tiled::analyze_tiled(bytes, &ext, fetch, limits),
+            "blend" => blend::analyze_blend(bytes, limits),
             _ => unitymat::analyze_unity_mat(bytes, fetch, limits),
         }
     }));
@@ -119,13 +125,15 @@ pub fn analyze(
 
 /// The URIs the renderer will request for a file (contract v5 §19.25.2), nested references
 /// already joined (a TSX image becomes `dir(tsx)/image`; a MAT texture becomes
-/// `unity-guid:<32 hex>`). Empty for every format without dependencies (`ext` lowercased here).
+/// `unity-guid:<32 hex>`; an FBX gives its `facts.textures[].lookup` names, §19.26.2). Empty for
+/// every format without dependencies (`ext` lowercased here).
 pub fn deps(ext: &str, bytes: &[u8], limits: &Limits) -> Vec<String> {
     let ext = ext.to_ascii_lowercase();
     match ext.as_str() {
         "3ds" => tds::deps(bytes, limits),
         "tmx" | "tsx" => tiled::deps(bytes, &ext, limits),
         "mat" => unitymat::deps(bytes, limits),
+        "fbx" => fbx::deps(bytes, limits),
         _ => Vec::new(),
     }
 }

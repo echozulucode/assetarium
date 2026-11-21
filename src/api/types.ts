@@ -234,6 +234,9 @@ export interface PackFile {
   rel: string;
   packPath: string;
   size: number;
+  /** OBJ viewer only (contract v5 §19.26.8): the MTL reference's joined key (`/`-separated,
+   *  lowercased) that resolves to this file under the 8.3 rule. */
+  alias?: string;
 }
 
 export interface SheetGrid {
@@ -257,6 +260,20 @@ export interface RasterView {
   /** Intrinsic px; absent for DXF. */
   width?: number;
   height?: number;
+  /** SWF with N >= 2 frames only (contract v5 §19.26.5). */
+  timeline?: Timeline;
+}
+
+/** An SWF's sampled frames for the scrubber (contract v5 §19.26.5, `TimelineDto`). */
+export interface Timeline {
+  /** N: top-level ShowFrame tags before End. */
+  frames: number;
+  /** Frames per second, clamped to [1, 60]. */
+  frameRate: number;
+  /** Sampled 1-based frame numbers (<= 120, strictly increasing, first 1, last N). */
+  sample: number[];
+  /** `[512, 1024]` */
+  sizes: number[];
 }
 
 export interface ViewerSource {

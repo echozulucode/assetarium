@@ -21,6 +21,7 @@ import type {
   LicenseInfo,
   LicenseSpec,
   PackDto,
+  PackFile,
   PackLicenseReport,
   RasterView,
   RigMatch,
@@ -30,6 +31,7 @@ import type {
   Settings,
   SheetGrid,
   SyncResult,
+  Timeline,
   ViewerSource,
 } from "./types";
 
@@ -73,7 +75,10 @@ const licenseInfo: Keys<LicenseInfo> = { id: true, file: false, commitToRepo: tr
 const setLicenseRequest: Keys<SetLicenseRequest> = { pack: true, license: false };
 const setLicenseResult: Keys<SetLicenseResult> = { pack: true, before: false, after: false, changed: true, stagedUpdates: true, warnings: true };
 const packLicenseReport: Keys<PackLicenseReport> = { pack: true, current: false, detection: false };
-const rasterView: Keys<RasterView> = { sizes: true, version: true, width: false, height: false };
+const rasterView: Keys<RasterView> = { sizes: true, version: true, width: false, height: false, timeline: false };
+// Contract v5 §19.26.5 / §19.26.8 (WP-76F).
+const timeline: Keys<Timeline> = { frames: true, frameRate: true, sample: true, sizes: true };
+const packFile: Keys<PackFile> = { rel: true, packPath: true, size: true, alias: false };
 const sync: Keys<SyncResult> = { written: true, removed: true, kept: true, skipped: true, lockUpdated: true } as Keys<SyncResult>;
 
 /** Stem of the fixture file name (lower case, letters and digits only) -> key table. */
@@ -83,7 +88,7 @@ const TABLES: Record<string, Record<string, boolean>> = {
   viewersource: viewer, viewer, assetview: view, view, assetdetail: detail, detail, syncresult: sync, sync,
   rigmatch: rigMatch, rigsummary: rigSummary, licensecandidate: licenseCandidate, licensedetection: licenseDetection,
   licensespec: licenseSpec, licenseinfo: licenseInfo, setlicenserequest: setLicenseRequest, setlicenseresult: setLicenseResult,
-  packlicensereport: packLicenseReport, rasterview: rasterView,
+  packlicensereport: packLicenseReport, rasterview: rasterView, timeline, packfile: packFile,
 };
 
 const DIR = new URL("./fixtures/", import.meta.url);
