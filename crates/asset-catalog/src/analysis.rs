@@ -298,8 +298,9 @@ pub(crate) struct PackView<'a> {
     /// `unity-guid:` lookups per MAT folder (contract v5 §19.25.4), shared by every fetcher of
     /// this view (and, for the preview service, by every view of one manifest).
     guids: Arc<GuidMemo>,
-    /// File keys per folder key, built on the first DOS 8.3 lookup (contract v5 §19.25.8 item 1).
-    folders: OnceLock<HashMap<String, Vec<String>>>,
+    /// File keys per folder key, built on the first DOS 8.3 lookup (contract v5 §19.25.8 item 1);
+    /// shared like `guids`, so the preview service builds it once per manifest (§19.25.9 item 3).
+    folders: Arc<FolderMemo>,
 }
 
 /// URI prefix of a Unity texture reference in a `.mat` (contract v5 §19.25.2).
@@ -315,6 +316,40 @@ const META_SCAN_BYTES: usize = 4 * 1024;
 #[derive(Debug, Default)]
 pub(crate) struct GuidMemo {
     by_dir: parking_lot::Mutex<HashMap<String, Arc<HashMap<String, String>>>>,
+}
+
+/// File keys per folder key of one view's files, for DOS 8.3 lookups (contract v5 §19.25.8
+/// item 1). Built on the first lookup and kept with the view's memo: the preview service keeps
+/// one per pack release beside the GUID memo, so it is built once per manifest, not once per
+/// asset (§19.25.9 item 3, QA-8 N2).
+#[derive(Debug, Default)]
+pub(crate) struct FolderMemo {
+    map: OnceLock<HashMap<String, Vec<String>>>,
+    /// How many times the map was built (at most once; tests count it).
+    builds: AtomicUsize,
+}
+
+impl FolderMemo {
+    fn get_or_build<'k>(
+        &self,
+        keys: impl Iterator<Item = &'k String>,
+    ) -> &HashMap<String, Vec<String>> {
+        self.map.get_or_init(|| {
+            self.builds.fetch_add(1, Ordering::Relaxed);
+            let mut m: HashMap<String, Vec<String>> = HashMap::new();
+            for k in keys {
+                m.entry(folder_of(k).to_owned())
+                    .or_default()
+                    .push(k.clone());
+            }
+            m
+        })
+    }
+
+    /// Times the folder map was built (0 or 1).
+    pub(crate) fn builds(&self) -> usize {
+        self.builds.load(Ordering::Relaxed)
+    }
 }
 
 /// The folder part of a key or path (`""` at the pack root).
@@ -405,7 +440,7 @@ impl<'a> PackView<'a> {
             pack,
             by_key: Cow::Owned(by_key(entries)),
             guids: Arc::default(),
-            folders: OnceLock::new(),
+            folders: Arc::default(),
         }
     }
 
@@ -429,7 +464,7 @@ impl<'a> PackView<'a> {
             pack,
             by_key: Cow::Owned(map),
             guids: Arc::default(),
-            folders: OnceLock::new(),
+            folders: Arc::default(),
         }
     }
 
@@ -440,24 +475,26 @@ impl<'a> PackView<'a> {
             pack,
             by_key: Cow::Borrowed(map),
             guids: Arc::default(),
-            folders: OnceLock::new(),
+            folders: Arc::default(),
         }
     }
 
-    /// A view over a whole manifest that is kept between calls, with its GUID memo (the preview
-    /// service keeps one per pack release, contract v5 §19.25.4).
+    /// A view over a whole manifest that is kept between calls, with its GUID and 8.3 folder
+    /// memos (the preview service keeps one of each per pack release, contract v5 §19.25.4 and
+    /// §19.25.9 item 3). `folders` must have been built from `map` or not at all.
     pub(crate) fn shared(
         roots: &'a Roots,
         pack: &'a PackId,
         map: &'a HashMap<String, FileEntry>,
         guids: Arc<GuidMemo>,
+        folders: Arc<FolderMemo>,
     ) -> Self {
         PackView {
             roots,
             pack,
             by_key: Cow::Borrowed(map),
             guids,
-            folders: OnceLock::new(),
+            folders,
         }
     }
 
@@ -527,15 +564,7 @@ impl<'a> PackView<'a> {
         if dir != folder_of(&source.key()) {
             return None;
         }
-        let folders = self.folders.get_or_init(|| {
-            let mut m: HashMap<String, Vec<String>> = HashMap::new();
-            for k in self.by_key.keys() {
-                m.entry(folder_of(k).to_owned())
-                    .or_default()
-                    .push(k.clone());
-            }
-            m
-        });
+        let folders = self.folders.get_or_build(self.by_key.keys());
         let mut hits: Vec<&FileEntry> = folders
             .get(dir)?
             .iter()

@@ -178,6 +178,9 @@ fn pack_unchanged(
 fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncReport, CoreError> {
     let mut conn = schema::open_writer(db)?;
     schema::migrate(&mut conn, INDEX_MIGRATIONS, &db.display().to_string())?;
+    // An index built before §19.25.9 item 2 gains the foreign-key child indexes here, before any
+    // pack is deleted or replaced.
+    schema::ensure_fk_indexes(&conn)?;
     let cache_path = schema::cache_path_for(db);
     let cache = if cache_path.exists() || opts.roots.is_some() {
         schema::open_cache(&cache_path).ok()

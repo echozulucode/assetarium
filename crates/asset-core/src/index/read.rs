@@ -380,6 +380,22 @@ pub fn get_assets_files(
     Ok(out)
 }
 
+/// The query of [`unresolved_obj_maps`] for `n` asset IDs.
+///
+/// `+fr.target_file_id`: the join must never be driven from `idx_file_refs_target` (§19.25.9 item
+/// 2), whose `IS NULL` range holds every unresolved reference of the index; it starts from the
+/// asked assets' companions (WP-75: 0.3 ms instead of 120 ms for 200 OBJ assets of 44k).
+fn obj_maps_sql(n: usize) -> String {
+    let marks = vec!["?"; n].join(",");
+    format!(
+        "SELECT c.asset_id, f.rel_path, fr.raw FROM companions c \
+         JOIN files f ON f.id = c.file_id JOIN file_refs fr ON fr.file_id = c.file_id \
+         WHERE c.asset_id IN ({marks}) AND c.format = 'obj' AND fr.rel = 'mtl-map' \
+           AND +fr.target_file_id IS NULL AND fr.embedded = 0 \
+         ORDER BY c.asset_id, f.rel_path, fr.ord"
+    )
+}
+
 /// Unresolved MTL map references of OBJ assets (FE-7 D2): per asset ID, `(MTL path, name as
 /// written)` for every `mtl-map` row of the asset's `obj` companions that has no target and is
 /// not embedded, ordered by MTL path and position. Pack-specific: the rows come from the pack's
@@ -391,14 +407,7 @@ pub fn unresolved_obj_maps(
     let mut out: std::collections::HashMap<String, Vec<(String, String)>> =
         std::collections::HashMap::new();
     for chunk in ids.chunks(MANY_CHUNK) {
-        let marks = vec!["?"; chunk.len()].join(",");
-        let mut st = conn.prepare(&format!(
-            "SELECT c.asset_id, f.rel_path, fr.raw FROM companions c \
-             JOIN files f ON f.id = c.file_id JOIN file_refs fr ON fr.file_id = c.file_id \
-             WHERE c.asset_id IN ({marks}) AND c.format = 'obj' AND fr.rel = 'mtl-map' \
-               AND fr.target_file_id IS NULL AND fr.embedded = 0 \
-             ORDER BY c.asset_id, f.rel_path, fr.ord"
-        ))?;
+        let mut st = conn.prepare(&obj_maps_sql(chunk.len()))?;
         let rows = st.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -577,4 +586,35 @@ pub fn asset_hits(conn: &Connection, ids: &[String]) -> Result<Vec<AssetHit>, Co
         });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WP-75: with the §19.25.9 item 2 index on `file_refs(target_file_id)`, the OBJ map query
+    /// still starts from the asked assets' companions, not from every unresolved reference.
+    #[test]
+    fn obj_maps_query_starts_from_the_companions() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::index::schema::migrate(&mut conn, crate::index::schema::INDEX_MIGRATIONS, "t")
+            .unwrap();
+        crate::index::schema::ensure_fk_indexes(&conn).unwrap();
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", obj_maps_sql(3)))
+            .unwrap()
+            .query_map(["a", "b", "c"], |r| r.get::<_, String>(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(
+            plan[0].starts_with("SEARCH c USING COVERING INDEX"),
+            "{plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|p| p.contains("idx_file_refs_target")),
+            "{plan:?}"
+        );
+        assert!(unresolved_obj_maps(&conn, &["a"]).unwrap().is_empty());
+    }
 }

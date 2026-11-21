@@ -1134,10 +1134,12 @@ pub fn get_cards(
     }
     let flags = s.flag_sets(&snap);
     let hits = snap.hits_for_rows(rows, query.filter(|q| !q.trim().is_empty()));
-    // `thumbVersion` (contract v5 §19.25.8 item 4): the render key's version, known from the
-    // catalog and the cache; the token of the last thumbnail served only where the key needs a
-    // read (a dependency format before `analyze`). The token is the same version once served
-    // (`protocol::thumb_token`), so the two never disagree.
+    // `thumbVersion` (contract v5 §19.25.8 item 4 as narrowed by §19.25.9 item 1): the render
+    // key's version, known from the catalog and the cache; `get_cards` never reads pack files.
+    // A dependency format (3DS, TMX, TSX, MAT) whose key needs a read has the token of the last
+    // thumbnail served, and an empty version until its analysis row exists or a thumbnail is
+    // served. The token is the same version once served (`protocol::thumb_token`), so the two
+    // never disagree.
     // FE-7 M4: from the per-snapshot memo, the rest in one batch (one index session and at
     // most one cache connection per call, not per card).
     let wanted: Vec<(usize, (u32, &str))> = rows

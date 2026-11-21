@@ -22,8 +22,8 @@ use asset_render::{Raster, RENDERER_VERSION};
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::{
-    default_threads, on_big_stack, FileEntry, GuidMemo, PackView, Progress, ReadFail, UriMode,
-    UNITY_GUID,
+    default_threads, on_big_stack, FileEntry, FolderMemo, GuidMemo, PackView, Progress, ReadFail,
+    UriMode, UNITY_GUID,
 };
 use crate::config::Config;
 use crate::dto::{AssetDetail, CompanionDto, Hit, RepDto};
@@ -268,6 +268,21 @@ pub use asset_render::VIEW_SIZES;
 pub(crate) struct ManifestFiles {
     by_key: HashMap<String, FileEntry>,
     guids: std::sync::Arc<GuidMemo>,
+    /// The DOS 8.3 folder map of `by_key`, built once per release (§19.25.9 item 3).
+    folders: std::sync::Arc<FolderMemo>,
+}
+
+impl ManifestFiles {
+    /// A view over the whole manifest that shares this release's memos.
+    fn view<'a>(&'a self, roots: &'a Roots, pack: &'a PackId) -> PackView<'a> {
+        PackView::shared(
+            roots,
+            pack,
+            &self.by_key,
+            self.guids.clone(),
+            self.folders.clone(),
+        )
+    }
 }
 
 /// Releases kept in [`manifest_files`]' memo (the oldest are dropped all at once beyond it).
@@ -318,6 +333,7 @@ pub(crate) fn manifest_files(
     let files = std::sync::Arc::new(ManifestFiles {
         by_key,
         guids: std::sync::Arc::default(),
+        folders: std::sync::Arc::default(),
     });
     if let Ok(mut g) = MANIFESTS.lock() {
         let m = g.get_or_insert_with(HashMap::new);
@@ -327,6 +343,20 @@ pub(crate) fn manifest_files(
         m.insert(key, files.clone());
     }
     Some(files)
+}
+
+/// How many times this process built the DOS 8.3 folder map of a release's manifest (0 or 1, as
+/// long as the release stays in the memo; §19.25.9 item 3). `None` when the release is not in the
+/// memo. For tests and probes.
+#[doc(hidden)]
+pub fn manifest_folder_map_builds(
+    catalog: &std::path::Path,
+    pack: &str,
+    release: &str,
+) -> Option<usize> {
+    let key: ManifestKey = (catalog.to_path_buf(), pack.to_owned(), release.to_owned());
+    let g = MANIFESTS.lock().ok()?;
+    g.as_ref()?.get(&key).map(|m| m.folders.builds())
 }
 
 /// What a current analysis row says of a source's dependencies (contract v5 §19.25.3).
@@ -444,7 +474,7 @@ impl FormatView {
 
 /// 12 hex digits of BLAKE3 over a render key and the renderer version: `RasterViewDto.version`,
 /// a card's `thumbVersion` and the app's `thumb` URL token (contract v5 §19.25.5, §19.25.8
-/// item 4). It changes whenever the pixels may: the key covers the source, its companions and
+/// item 4 as narrowed by §19.25.9 item 1). It changes whenever the pixels may: the key covers the source, its companions and
 /// dependencies; the renderer version covers the code.
 pub fn key_version(key: &str) -> String {
     let h = blake3::hash(format!("{key}\nr{RENDERER_VERSION}").as_bytes());
@@ -452,9 +482,11 @@ pub fn key_version(key: &str) -> String {
 }
 
 /// [`key_version`] of an asset's thumbnail render key, from the catalog and the cache only (never
-/// reads the pack folder; contract v5 §19.25.8 item 4). `None` when the key cannot be known
-/// without reading: a dependency format (3DS, TMX, TSX, MAT) without a current analysis row, or
-/// `unity-guid:` references not resolved yet in this process.
+/// reads the pack folder; contract v5 §19.25.8 item 4 as narrowed by §19.25.9 item 1). `None`
+/// when the key cannot be known without reading: a dependency format (3DS, TMX, TSX, MAT) without
+/// a current analysis row, or `unity-guid:` references not resolved yet in this process. Such a
+/// card's `thumbVersion` stays empty until its analysis row exists or its first thumbnail is
+/// served; every other card has the version from the start.
 pub fn thumb_version(reader: &CatalogReader, asset: &str) -> Result<Option<String>, CatalogError> {
     Ok(prepare_mode(reader, asset, false, &render_limits())?.map(|p| key_version(&p.key)))
 }
@@ -889,7 +921,7 @@ fn prepare_rec(
                 }
             };
             let roots = reader.roots();
-            let view = PackView::shared(&roots, &pack, &files.by_key, files.guids.clone());
+            let view = files.view(&roots, &pack);
             // Without a row, a TMX's bytes name its external tilesets only; their images are
             // read from the TSX files here, as the analyzer and the renderer do, so the key is
             // the same before and after `analyze` (§19.25.3).
@@ -991,7 +1023,7 @@ fn prepare_rec(
         if let (false, Some(pack)) = (maps.is_empty(), rec.pack.parse::<PackId>().ok()) {
             if let Some(files) = manifest_files(reader.catalog_dir(), &rec.pack, &rec.release) {
                 let roots = reader.roots();
-                let view = PackView::shared(&roots, &pack, &files.by_key, files.guids.clone());
+                let view = files.view(&roots, &pack);
                 let transient = std::cell::Cell::new(false);
                 let own: std::collections::HashSet<String> = companions
                     .iter()
@@ -1494,7 +1526,7 @@ impl PreviewService {
         // A dependency source fetches from the whole current manifest (§19.25.4); every other
         // source only from its own companions.
         let view = match &p.deps {
-            Some(d) => PackView::shared(roots, pack, &d.files.by_key, d.files.guids.clone()),
+            Some(d) => d.files.view(roots, pack),
             None => PackView::with_aliases(
                 roots,
                 pack,

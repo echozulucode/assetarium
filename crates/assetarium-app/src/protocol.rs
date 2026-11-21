@@ -52,7 +52,7 @@ pub fn snap_size(px: u32) -> u32 {
 
 /// Cache-busting token of a thumbnail: the render key's 12-hex version
 /// (`asset_catalog::preview::key_version`, the same value as `RasterViewDto.version` and a
-/// card's `thumbVersion`, contract v5 §19.25.8 item 4). The key covers every input of the
+/// card's `thumbVersion`, contract v5 §19.25.8 item 4 and §19.25.9 item 1). The key covers every input of the
 /// pixels and the version the renderer, so a URL with this token always means the same bytes;
 /// what was drawn without a passing input is never cacheable (see [`cacheable`]).
 pub fn thumb_token(t: &Thumb) -> String {

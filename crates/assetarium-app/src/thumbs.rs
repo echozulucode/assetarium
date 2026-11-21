@@ -57,10 +57,11 @@ pub trait ThumbSource: Send + Sync {
     ) -> Result<Option<Thumb>, CatalogError> {
         Err(CatalogError::NotFound("no view sizes here".into()))
     }
-    /// The `thumbVersion` a card carries (contract v5 §19.25.8 item 4): the render key's
-    /// 12-hex version, from the catalog and the cache only (runs for every card of a
-    /// `get_cards` call; never reads asset files). `None`: not known without reading; the card
-    /// falls back to the token of the last thumbnail served.
+    /// The `thumbVersion` a card carries (contract v5 §19.25.8 item 4 as narrowed by §19.25.9
+    /// item 1): the render key's 12-hex version, from the catalog and the cache only (runs for
+    /// every card of a `get_cards` call; never reads asset files). `None`: not known without
+    /// reading (a dependency format before its analysis row); the card falls back to the token of
+    /// the last thumbnail served, and is empty until one is.
     fn version(&self, _reader: &CatalogReader, _asset: &str) -> Option<String> {
         None
     }

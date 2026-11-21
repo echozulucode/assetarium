@@ -97,6 +97,28 @@ CREATE TABLE llm_cache (blob TEXT NOT NULL, taxonomy_version TEXT NOT NULL, prom
   model TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (blob, taxonomy_version, prompt_version, model));
 ";
 
+/// Child-column indexes of the index's foreign keys that `INDEX_V1` lacks (contract v5 §19.25.9
+/// item 2, QA-8 N1). Without them every parent row deleted with foreign keys on scans the child
+/// table, so deleting or replacing a large pack is quadratic. They are created with `IF NOT
+/// EXISTS` whenever a writer opens the index ([`ensure_fk_indexes`]) and at build, not by a
+/// migration: they change no row and no query result, so `user_version` stays 1, a reader of any
+/// build still opens the file, and an index built before them gains them at the next sync.
+pub const FK_CHILD_INDEXES: &[(&str, &str)] = &[
+    ("idx_representations_file", "representations(file_id)"),
+    ("idx_file_refs_target", "file_refs(target_file_id)"),
+    ("idx_handles_asset", "handles(asset_id)"),
+    ("idx_regions_parent", "regions(parent_id)"),
+];
+
+/// Create the [`FK_CHILD_INDEXES`] that are missing. Idempotent and cheap when they exist; on an
+/// index without them it builds each once (a sort of the child table).
+pub fn ensure_fk_indexes(conn: &Connection) -> Result<(), CoreError> {
+    for (name, on) in FK_CHILD_INDEXES {
+        conn.execute_batch(&format!("CREATE INDEX IF NOT EXISTS {name} ON {on};"))?;
+    }
+    Ok(())
+}
+
 /// Index migrations. Append only; never edit an entry that has shipped.
 pub const INDEX_MIGRATIONS: &[Migration] = &[Migration {
     name: "0001_initial",

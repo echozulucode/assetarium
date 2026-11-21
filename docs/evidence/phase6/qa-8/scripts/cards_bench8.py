@@ -1,12 +1,13 @@
 # QA-8: QA-7 cards_bench.py plus a cold phase (the first calls after the bridge starts).
 import sys, time, json, statistics
+# WP-75 (QA-8 O2): the query field of SearchQuery is "query"; "text" was ignored, so every query was empty.
 B=sys.argv[1]; label=sys.argv[2]
-exec(open('/tmp/qa8/scripts/cards.py').read())
+import os; exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cards.py')).read())  # WP-75: cards.py beside this script
 def pct(ts):
     ts=sorted(ts); return {"n":len(ts),"p50":round(statistics.median(ts),2),"p95":round(ts[max(0,int(len(ts)*0.95)-1)],2),"max":round(ts[-1],2)}
 out={"label":label}
 # cold: the very first calls, 200 rows from distinct windows, no warm-up
-t=time.perf_counter(); c,g,rows=search({"text":""}); out["first_search_ms"]=round((time.perf_counter()-t)*1000,1)
+t=time.perf_counter(); c,g,rows=search({"query":""}); out["first_search_ms"]=round((time.perf_counter()-t)*1000,1)
 out["total"]=c
 cold=[]
 for i in range(10):
@@ -30,8 +31,8 @@ for name in ("search","facet_counts"):
     for q in ("crate","door*","stone wall","-tree","re:^ch","",):
         for _ in range(4):
             t=time.perf_counter()
-            if name=="search": search({"text":q})
-            else: post("facet_counts",{"q":{"text":q}})
+            if name=="search": search({"query":q})
+            else: post("facet_counts",{"q":{"query":q}})
             ts.append((time.perf_counter()-t)*1000)
     out[name]=pct(ts)
 print(json.dumps(out))

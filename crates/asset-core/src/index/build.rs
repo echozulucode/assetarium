@@ -1722,6 +1722,9 @@ pub fn rebuild_locked_with(
                 Err(e) => report.errors.push((slug, e.to_string())),
             }
         }
+        // Built once over the filled tables (cheaper than keeping them during the inserts, which
+        // delete nothing); §19.25.9 item 2.
+        schema::ensure_fk_indexes(&tx)?;
         tx.commit()?;
         // Leave the finished file in WAL mode, empty of frames, so it opens like any other.
         conn.pragma_update(None, "journal_mode", "WAL")?;

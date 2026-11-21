@@ -192,7 +192,9 @@ pub struct AssetCard {
     pub rigged: bool,
     pub animated: bool,
     /// Cache-busting token for the thumb URL (`thumb.localhost/{id}/{size}?v={thumbVersion}`):
-    /// the render key's short hash plus the renderer version; empty when not known yet.
+    /// the render key's short hash plus the renderer version. Empty only for a dependency format
+    /// (3DS, TMX, TSX, MAT) until its analysis row exists or its first thumbnail is served
+    /// (contract v5 §19.25.9 item 1).
     pub thumb_version: String,
     pub match_field: Option<String>,
 }

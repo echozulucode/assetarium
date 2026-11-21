@@ -68,41 +68,56 @@ fn name_kind(name: &str) -> Option<NameKind> {
     readme_name(&lower).then_some(NameKind::Readme)
 }
 
-/// The first 256 KiB of a text file as plain text ([`plain_text`]), lowercased, whitespace runs
+/// A licence file's words ([`read_text`]) and whether it was an RTF or HTML document (the CC0
+/// guard of contract v5 §19.25.9 item 4 treats those more strictly).
+struct Text {
+    words: String,
+    markup: bool,
+}
+
+/// The first 256 KiB of a text file as plain text ([`plain_text_of`]), lowercased, whitespace runs
 /// collapsed to one space.
-fn read_text(path: &Path, ext: &str) -> Option<String> {
+fn read_text(path: &Path, ext: &str) -> Option<Text> {
     let f = fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
     f.take(MAX_TEXT_BYTES).read_to_end(&mut bytes).ok()?;
-    Some(normalize_text(&plain_text(
-        &String::from_utf8_lossy(&bytes),
-        ext,
-    )))
+    let (plain, markup) = plain_text_of(&String::from_utf8_lossy(&bytes), ext);
+    Some(Text {
+        words: normalize_text(&plain),
+        markup,
+    })
+}
+
+/// [`plain_text_of`] without the markup flag.
+#[cfg(test)]
+fn plain_text(raw: &str, ext: &str) -> String {
+    plain_text_of(raw, ext).0
 }
 
 /// The words of a licence file without its markup (FE-7 M3): an RTF file without control words,
 /// ignorable destinations and picture data; an HTML file without tags, comments, `<style>` and
 /// `<script>` (link targets kept as words); and in any file, runs of 32 or more hex digits
-/// (embedded binary) dropped. Linear in the input, which is at most 256 KiB.
-fn plain_text(raw: &str, ext: &str) -> String {
+/// (embedded binary) dropped. Linear in the input, which is at most 256 KiB. The flag says the
+/// file was read as RTF or HTML (§19.25.9 item 4).
+fn plain_text_of(raw: &str, ext: &str) -> (String, bool) {
     let head = raw.trim_start_matches('\u{feff}').trim_start();
     let head_lower: String = head
         .chars()
         .take(512)
         .collect::<String>()
         .to_ascii_lowercase();
-    let text = if head.starts_with("{\\rtf") {
-        rtf_text(raw)
+    let (text, markup) = if head.starts_with("{\\rtf") {
+        (rtf_text(raw), true)
     } else if matches!(ext, "html" | "htm" | "xhtml")
         || head_lower.starts_with("<!doctype html")
         || head_lower.starts_with("<html")
         || head_lower.starts_with("<?xml") && head_lower.contains("<html")
     {
-        html_text(raw)
+        (html_text(raw), true)
     } else {
-        raw.to_owned()
+        (raw.to_owned(), false)
     };
-    drop_hex_runs(&text)
+    (drop_hex_runs(&text), markup)
 }
 
 /// RTF destinations whose content is not document text.
@@ -406,6 +421,88 @@ fn find_word(text: &str, word: &str) -> Option<usize> {
     None
 }
 
+/// Every byte offset where `word` stands as a word in `text` ([`find_word`]), in order.
+fn word_positions<'t>(text: &'t str, word: &'t str) -> impl Iterator<Item = usize> + 't {
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        let at = from + find_word(text.get(from..)?, word)?;
+        from = at + word.len();
+        Some(at)
+    })
+}
+
+/// Words that negate a `cc0` up to 3 words after them (contract v5 §19.25.9 item 4); `is not`
+/// is covered by `not`.
+const NEGATIONS: &[&str] = &["not", "no", "isn't", "non"];
+
+/// The `cc0` at `at` is negated: one of the 3 words before it, within its sentence, is a
+/// [`NEGATIONS`] word (`this pack is not cc0`, `non-cc0`). A sentence ends at `.`, `!`, `?` or
+/// `;` followed by a space, so `No attribution required. CC0 1.0` is not negated.
+fn negated(text: &str, at: usize) -> bool {
+    let before = &text[..at];
+    let start = [". ", "! ", "? ", "; "]
+        .iter()
+        .filter_map(|p| before.rfind(p).map(|k| k + p.len()))
+        .max()
+        .unwrap_or(0);
+    before[start..]
+        .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '\u{2019}'))
+        .filter(|w| !w.is_empty())
+        .rev()
+        .take(3)
+        .any(|w| NEGATIONS.contains(&w.replace('\u{2019}', "'").as_str()))
+}
+
+/// The `cc0` at `at` sits inside a URL (`scheme://…` or `www.…`, up to the next space, quote,
+/// bracket or `>`) that is not a `creativecommons.org/publicdomain/zero/` one: a link target such
+/// as `https://example.invalid/shop/cc0-alternatives` says nothing of the licence. The text of a
+/// Markdown link (`[CC0](…)`) is not inside the URL.
+fn in_foreign_url(text: &str, at: usize) -> bool {
+    let start = text[..at].rfind(char::is_whitespace).map_or(0, |k| k + 1);
+    let end = text[at..]
+        .find(char::is_whitespace)
+        .map_or(text.len(), |k| at + k);
+    let (token, rel) = (&text[start..end], at - start);
+    let scheme = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
+    let stop = |c: char| matches!(c, '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>');
+    // Where each URL of the token starts: its scheme before a `://`, or a `www.`.
+    let schemes = token.match_indices("://").map(|(k, _)| {
+        token[..k]
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| scheme(*c))
+            .last()
+            .map_or(k, |(j, _)| j)
+    });
+    let wwws = token.match_indices("www.").map(|(k, _)| k);
+    schemes.chain(wwws).any(|u0| {
+        let u1 = token[u0..].find(stop).map_or(token.len(), |k| u0 + k);
+        (u0..u1).contains(&rel) && !token[u0..u1].contains("creativecommons.org/publicdomain/zero/")
+    })
+}
+
+/// Where the text is CC0 evidence (contract v5 §19.24.3 with the guard of §19.25.9 item 4): the
+/// first `publicdomain/zero/1.0` or `creative commons zero`, or the first bare `cc0` that counts.
+/// A bare `cc0` does not count when it is negated ([`negated`]) or inside a foreign URL
+/// ([`in_foreign_url`]); in an RTF or HTML file (`markup`) none counts unless the file also has
+/// the `publicdomain/zero/` URL, `creative commons zero` or `public domain`.
+fn cc0_at(text: &str, markup: bool) -> Option<usize> {
+    let strong = first_of(text, &["publicdomain/zero/1.0", "creative commons zero"]);
+    let markup_ok = !markup
+        || strong.is_some()
+        || text.contains("publicdomain/zero/")
+        || find_word(text, "public domain").is_some();
+    let bare = markup_ok
+        .then(|| {
+            word_positions(text, "cc0").find(|&at| !negated(text, at) && !in_foreign_url(text, at))
+        })
+        .flatten();
+    match (strong, bare) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
 /// The byte offset of the first of `words` in `text` (each as a word, [`find_word`]).
 fn first_of(text: &str, words: &[&str]) -> Option<usize> {
     words.iter().filter_map(|w| find_word(text, w)).min()
@@ -416,12 +513,9 @@ fn none_of(text: &str, words: &[&str]) -> bool {
 }
 
 /// The SPDX rules of §19.24.3 in order: each rule that matches, with the offset of its match.
-fn rule_matches(text: &str) -> Vec<(&'static str, usize)> {
+fn rule_matches(text: &str, markup: bool) -> Vec<(&'static str, usize)> {
     let mut out = Vec::new();
-    if let Some(at) = first_of(
-        text,
-        &["publicdomain/zero/1.0", "cc0", "creative commons zero"],
-    ) {
+    if let Some(at) = cc0_at(text, markup) {
         if none_of(
             text,
             &[
@@ -483,8 +577,8 @@ fn evidence(text: &str, at: usize) -> String {
 /// `Err(evidence)` when two different rules match (no suggestion; the detection is ambiguous).
 type Suggestion = Result<Option<(&'static str, String)>, String>;
 
-fn suggest(text: &str) -> Suggestion {
-    match rule_matches(text).as_slice() {
+fn suggest(text: &str, markup: bool) -> Suggestion {
+    match rule_matches(text, markup).as_slice() {
         [] => Ok(None),
         [(id, at)] => Ok(Some((id, evidence(text, *at)))),
         [(_, at), ..] => Err(evidence(text, *at)),
@@ -599,10 +693,10 @@ pub fn detect(root: &Path) -> LicenseDetection {
                 }
                 continue;
             };
-            if kind == NameKind::Readme && !mentions_licence(&text) {
+            if kind == NameKind::Readme && !mentions_licence(&text.words) {
                 continue;
             }
-            match suggest(&text) {
+            match suggest(&text.words, text.markup) {
                 Ok(Some((id, ev))) => {
                     c.suggested = Some(id.to_owned());
                     c.evidence = Some(ev);
@@ -688,7 +782,7 @@ mod tests {
 
     #[test]
     fn rules() {
-        let s = |t: &str| suggest(&normalize_text(t)).map(|o| o.map(|(id, _)| id));
+        let s = |t: &str| suggest(&normalize_text(t), false).map(|o| o.map(|(id, _)| id));
         assert_eq!(
             s("CC0 1.0 Universal\nhttps://creativecommons.org/publicdomain/zero/1.0/"),
             Ok(Some("CC0-1.0"))
@@ -755,7 +849,8 @@ mod tests {
     #[test]
     fn cc0_only_as_a_word_in_plain_text() {
         let s = |raw: &str, ext: &str| {
-            suggest(&normalize_text(&plain_text(raw, ext))).map(|o| o.map(|(id, _)| id))
+            let (plain, markup) = plain_text_of(raw, ext);
+            suggest(&normalize_text(&plain), markup).map(|o| o.map(|(id, _)| id))
         };
         // RTF EULA with `cc0` in picture hex, the font table and an ignorable destination.
         let rtf = rtf_eula();
@@ -795,9 +890,19 @@ mod tests {
             s("All assets are public domain (CC0).", "md"),
             Ok(Some("CC0-1.0"))
         );
+        // RTF and HTML need the publicdomain/zero URL, "creative commons zero" or "public
+        // domain" beside a bare cc0 (contract v5 §19.25.9 item 4).
         assert_eq!(
             s(
                 "{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\pard License: CC0 1.0 Universal\\par}",
+                "rtf"
+            ),
+            Ok(None)
+        );
+        assert_eq!(
+            s(
+                "{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\pard License: CC0 1.0 Universal, \
+                 public domain\\par}",
                 "rtf"
             ),
             Ok(Some("CC0-1.0"))
@@ -813,6 +918,14 @@ mod tests {
         assert_eq!(
             s(
                 "<html><body><style>p{color:#fcc0cb}</style><p>CC0 1.0 Universal</p></body></html>",
+                "htm"
+            ),
+            Ok(None)
+        );
+        assert_eq!(
+            s(
+                "<html><body><style>p{color:#fcc0cb}</style><p>CC0 1.0 Universal \
+                 (Creative Commons Zero)</p></body></html>",
                 "htm"
             ),
             Ok(Some("CC0-1.0"))
@@ -835,6 +948,77 @@ mod tests {
         );
         assert!(mentions_licence("public domain (cc0)"));
         assert!(!mentions_licence("#fcc0cb"));
+    }
+
+    /// Contract v5 §19.25.9 item 4: when a bare `cc0` is not evidence.
+    #[test]
+    fn cc0_guard() {
+        let s = |t: &str, markup: bool| {
+            suggest(&normalize_text(t), markup).map(|o| o.map(|(id, _)| id))
+        };
+        // Negated within 3 words, in its sentence.
+        for t in [
+            "This pack is NOT CC0.",
+            "this pack is not cc0. this end user license agreement is a commercial licence",
+            "It isn't CC0.",
+            "It isn\u{2019}t CC0.",
+            "is not a cc0 licence",
+            "a non-cc0 licence",
+            "no cc0",
+            "not under a cc0 licence",
+        ] {
+            assert_eq!(s(t, false), Ok(None), "{t}");
+        }
+        for t in [
+            // More than 3 words after the negation.
+            "Not for resale; the art itself is CC0.",
+            "Not included in this bundle are the CC0 sound effects",
+            // In another sentence.
+            "No attribution required. CC0 1.0 Universal.",
+            "Do not ask. CC0!",
+            // A later cc0 that counts.
+            "This is not CC0 1.0? Yes, it is: CC0 1.0.",
+        ] {
+            assert_eq!(s(t, false), Ok(Some("CC0-1.0")), "{t}");
+        }
+        // The strong forms are never negated by this rule.
+        assert_eq!(
+            s("Not a lawyer. creative commons zero applies", false),
+            Ok(Some("CC0-1.0"))
+        );
+        // Inside a foreign URL: not evidence; the CC0 deed URL and link text are.
+        for t in [
+            "https://example.invalid/shop/cc0-alternatives store",
+            "see (https://example.invalid/cc0) for more",
+            "www.example.invalid/cc0/faq",
+            "<https://example.invalid/a?licence=cc0>",
+        ] {
+            assert_eq!(s(t, false), Ok(None), "{t}");
+        }
+        for t in [
+            "[CC0](https://example.invalid/x)",
+            "cc0 (https://example.invalid/x)",
+            "https://creativecommons.org/publicdomain/zero/1.0/",
+        ] {
+            assert_eq!(s(t, false), Ok(Some("CC0-1.0")), "{t}");
+        }
+        // Markup needs the URL, "creative commons zero" or "public domain".
+        assert_eq!(s("cc0 1.0 universal", true), Ok(None));
+        assert_eq!(s("cc0 1.0 universal", false), Ok(Some("CC0-1.0")));
+        for t in [
+            "cc0 1.0 universal, public domain",
+            "cc0 https://creativecommons.org/publicdomain/zero/1.0/",
+            "creative commons zero (cc0)",
+        ] {
+            assert_eq!(s(t, true), Ok(Some("CC0-1.0")), "{t}");
+        }
+        // The evidence points at the match that counted.
+        let text = normalize_text("This is not CC0. Some art: CC0 1.0 Universal.");
+        let Ok(Some((_, ev))) = suggest(&text, false) else {
+            panic!("{text}")
+        };
+        assert!(ev.contains("art: cc0 1.0"), "{ev}");
+        assert_eq!(cc0_at(&text, false), text.rfind("cc0"));
     }
 
     #[test]
