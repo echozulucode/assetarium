@@ -261,8 +261,13 @@ export const parseModel: Parser = async (format, url, opts = {}) => {
     return { root: g.scene, animations: g.animations, failed };
   }
   if (f === "fbx") {
+    // FBXLoader starts texture loads during the parse and resolves before they finish. The viewer
+    // renders on demand, so a texture arriving later stayed black until the next interaction
+    // (WP-76U bridge run): wait (bounded) for them, as OBJ and 3DS do. Loading is unchanged.
+    const loads = pendingLoads(manager);
     const root = await new FBXLoader(manager).loadAsync(url);
     forceDoubleSide(root); // FBX exports from the packs have back-faces culled wrongly (S3)
+    await loads.idle(opts.textureWaitMs ?? 5000);
     return { root, animations: root.animations, failed };
   }
   if (f === "obj") {

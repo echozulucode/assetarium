@@ -3,6 +3,7 @@
 // switch), the OBJ 8.3 alias resolver (§19.26.8), the `.blend` raster view (§19.26.3), the hidden
 // default with txt (§19.26.1) and the new mock samples.
 import { act } from "react";
+import * as THREE from "three";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockBackend } from "../api/mock";
@@ -450,7 +451,113 @@ describe("FBX-only samples (§19.26.2)", () => {
       expect([v.kind, v.format], n).toEqual(["model", "fbx"]);
     }
   });
+
+  // Bridge run: the FBX-only box's texture loaded, but the on-demand viewer showed it black until
+  // the first orbit, because parseModel('fbx') resolved before the texture arrived.
+  it("parseModel('fbx') waits (bounded) for its textures before resolving", async () => {
+    await withMock();
+    const BASE = "http://pack.localhost/";
+    setBackend({ ...backend(), kind: "tauri", packUrl: (f: PackFile) => BASE + f.packPath });
+    const fbxUrl = `${BASE}wp76/fbx/quad.fbx`;
+    vi.stubGlobal("fetch", async (req: Request | string) => {
+      const u = typeof req === "string" ? req : req.url;
+      return u === fbxUrl ? new Response(ASCII_TEXTURED_QUAD_FBX, { status: 200 }) : new Response("", { status: 404 });
+    });
+    const image = { width: 1, height: 1 } as unknown as HTMLImageElement;
+    const requested: string[] = [];
+    vi.spyOn(THREE.ImageLoader.prototype, "load").mockImplementation(function (this: THREE.ImageLoader, url: string, onLoad?: (img: HTMLImageElement) => void) {
+      const u = this.manager.resolveURL((this.path ?? "") + url);
+      requested.push(u);
+      this.manager.itemStart(u);
+      setTimeout(() => {
+        onLoad?.(image);
+        this.manager.itemEnd(u);
+      }, 40);
+      return image;
+    });
+    const r = await parseModel("fbx", fbxUrl, { textureWaitMs: 2000 });
+    expect(requested).toEqual([`${BASE}wp76/fbx/textures/quad.png`]);
+    let map: THREE.Texture | undefined;
+    r.root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshPhongMaterial | undefined;
+      if (m?.map) map = m.map;
+    });
+    expect(map?.image).toBe(image);
+    // bounded: a texture that never arrives does not hold the model back
+    vi.spyOn(THREE.ImageLoader.prototype, "load").mockImplementation(function (this: THREE.ImageLoader, url: string) {
+      this.manager.itemStart(this.manager.resolveURL((this.path ?? "") + url));
+      return image;
+    });
+    const t0 = Date.now();
+    await parseModel("fbx", fbxUrl, { textureWaitMs: 60 });
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
 });
+
+/** An ASCII FBX 7.4 quad with a white material and a texture `textures/quad.png` connected
+ *  `OP … "DiffuseColor"` through a `Video` (as the WP-76A1 scene builder's `textured_quad` writes
+ *  it, with relative file names only). */
+const ASCII_TEXTURED_QUAD_FBX = `; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+}
+GlobalSettings:  {
+	Version: 1000
+	Properties70:  {
+	}
+}
+Objects:  {
+	Geometry: 2000, "Geometry::g2000", "Mesh" {
+		Vertices: *12 {
+			a: -1,-1,0,1,-1,0,1,1,0,-1,1,0
+		}
+		PolygonVertexIndex: *4 {
+			a: 0,1,2,-4
+		}
+		GeometryVersion: 124
+		LayerElementUV: 0 {
+			Version: 101
+			Name: "UVMap"
+			MappingInformationType: "ByVertice"
+			ReferenceInformationType: "Direct"
+			UV: *8 {
+				a: 0,0,1,0,1,1,0,1
+			}
+		}
+	}
+	Model: 1000, "Model::Mesh", "Mesh" {
+		Version: 232
+		Properties70:  {
+		}
+		Shading: 84
+	}
+	Material: 3000, "Material::m3000", "" {
+		Version: 102
+		ShadingModel: "phong"
+		Properties70:  {
+			P: "DiffuseColor", "Color", "", "A", 1, 1, 1
+		}
+	}
+	Texture: 4000, "Texture::t4000", "" {
+		Type: "TextureVideoClip"
+		FileName: "quad.png"
+		RelativeFilename: "textures/quad.png"
+	}
+	Video: 5000, "Video::v5000", "Clip" {
+		Type: "Clip"
+		FileName: "quad.png"
+		RelativeFilename: "textures/quad.png"
+	}
+}
+Connections:  {
+	C: "OO", 1000, 0
+	C: "OO", 2000, 1000
+	C: "OO", 3000, 1000
+	C: "OP", 4000, 3000, "DiffuseColor"
+	C: "OO", 5000, 4000
+}
+`;
 
 describe("hidden formats default (§19.26.1)", () => {
   it("is meta, txt, url, xml in the store, the mock and the reset label text", async () => {
