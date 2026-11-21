@@ -1,7 +1,11 @@
 //! Tiled TMX maps and TSX tilesets (contract v5 §19.25.2), through the existing XML scanner (no
 //! DTD, no external entities). Tileset and image references are facts (`deps`), never grouping
 //! companions.
-//! Owner: WP-72A (analyzer-engineer). Pure over bytes; limits checked before allocating.
+//! Owner: WP-72A, WP-76A2 (analyzer-engineer). Pure over bytes; limits checked before allocating.
+//!
+//! Version 3 (contract v5 §19.26.6): TMX facts record `staggerAxis`, `staggerIndex`,
+//! `hexSideLength` and `renderOrder`; the index size of isometric, staggered and hexagonal maps is
+//! the map rectangle (`parse::map_rect`). Orthogonal and other maps keep the version 2 size.
 
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +28,14 @@ pub struct TmxFacts {
     pub tile_width: u32,
     pub tile_height: u32,
     pub infinite: bool,
+    /// `x` or `y` (§19.26.6).
+    pub stagger_axis: String,
+    /// `odd` or `even`.
+    pub stagger_index: String,
+    /// Clamped to the tile size along the stagger axis.
+    pub hex_side_length: u32,
+    /// `right-down`, `right-up`, `left-down` or `left-up` (drawn for orthogonal maps only).
+    pub render_order: String,
     pub layers: Vec<TmxLayer>,
     pub tilesets: Vec<TmxTileset>,
     pub objects: u64,
@@ -209,9 +221,22 @@ fn analyze_tmx(bytes: &[u8], fetch: Fetch<'_>, _limits: &Limits) -> AnalysisEnve
         .stopped
         .clone()
         .or_else(|| m.layers.iter().find_map(|l| l.problem.clone()));
+    let px = |v: i64| (v > 0).then(|| v.min(i64::from(u32::MAX)) as u32);
+    let (width, height) = match parse::projection(&m) {
+        // Isometric, staggered and hexagonal: the map rectangle (§19.26.6).
+        Some(p) if p != parse::Projection::Orthogonal => match parse::map_rect(&m) {
+            Some((_, _, w, h)) => (px(w), px(h)),
+            None => (None, None),
+        },
+        // Orthogonal (where it equals the map rectangle) and others: unchanged.
+        _ => (
+            (!m.infinite).then(|| m.width.saturating_mul(m.tile_width)),
+            (!m.infinite).then(|| m.height.saturating_mul(m.tile_height)),
+        ),
+    };
     let index = IndexFacts {
-        width: (!m.infinite).then(|| m.width.saturating_mul(m.tile_width)),
-        height: (!m.infinite).then(|| m.height.saturating_mul(m.tile_height)),
+        width,
+        height,
         tile_size: square(m.tile_width, m.tile_height),
         ..Default::default()
     };
@@ -222,6 +247,10 @@ fn analyze_tmx(bytes: &[u8], fetch: Fetch<'_>, _limits: &Limits) -> AnalysisEnve
         tile_width: m.tile_width,
         tile_height: m.tile_height,
         infinite: m.infinite,
+        stagger_axis: m.stagger_axis.clone(),
+        stagger_index: m.stagger_index.clone(),
+        hex_side_length: m.hex_side_length,
+        render_order: m.render_order.clone(),
         layers,
         tilesets,
         objects: m.objects,
