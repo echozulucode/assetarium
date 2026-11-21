@@ -8,7 +8,7 @@ export interface MockAsset {
   handle: string;
   name: string;
   kind: string;
-  media: "model" | "image" | "audio" | "other";
+  media: "model" | "image" | "audio" | "other" | "source";
   pack: string;
   subpack: string | null;
   category: string;
@@ -52,10 +52,13 @@ const MODEL_FMT = ["gltf", "glb", "fbx", "obj"];
 /** WP-72U: one asset per noun in each of these groups, appended after the generated rows (rows
  *  `count` and up) when `generateCatalog(count, seed, true)` asks for them: every new viewer kind
  *  (STL, 3DS, SVG, SWF, DXF, TMX, TSX, MAT) and the formats hidden by default (url, xml). The
- *  pack has weight 0, so the generated rows are byte-for-byte what they were before. */
+ *  pack has weight 0, so the generated rows are byte-for-byte what they were before. WP-76U adds an
+ *  SWF banner with 300 frames (sampled to 120), an OBJ whose MTL names its texture by an 8.3 short
+ *  name, a `.blend` source file (media `source`, its embedded thumbnail), three FBX-only models and
+ *  a TXT-only note (hidden by default, §19.26.1). */
 const SAMPLE_GROUPS: Group[] = [
   { kind: "vector", media: "image", category: "icon", nouns: ["badge_shield", "emblem_star", "sigil_round"], tags: ["vector", "icon", "ui"], formats: ["svg"], root: "vector" },
-  { kind: "vector", media: "image", category: "scene", nouns: ["intro_scene", "title_card"], tags: ["vector", "flash", "scene"], formats: ["swf"], root: "flash" },
+  { kind: "vector", media: "image", category: "scene", nouns: ["intro_scene", "title_card", "loop_banner"], tags: ["vector", "flash", "scene"], formats: ["swf"], root: "flash" },
   { kind: "model", media: "model", category: "prop", nouns: ["gear_bracket", "stepped_plinth"], tags: ["prop", "printable", "lowpoly"], formats: ["stl"], root: "models/stl" },
   { kind: "model", media: "model", category: "prop", nouns: ["supply_crate", "stone_block"], tags: ["prop", "textured", "lowpoly"], formats: ["3ds"], root: "models/3ds" },
   { kind: "drawing", media: "image", category: "blueprint", nouns: ["floor_plan", "bracket_drawing"], tags: ["cad", "blueprint", "lines"], formats: ["dxf"], root: "cad" },
@@ -65,10 +68,14 @@ const SAMPLE_GROUPS: Group[] = [
   { kind: "sheet", media: "image", category: "atlas", nouns: ["ui_atlas"], tags: ["atlas", "sheet", "ui"], formats: ["png", "xml"], root: "atlas", tile: 16 },
   { kind: "other", media: "other", category: "atlas", nouns: ["ui_atlas_data", "fx_atlas_data"], tags: ["atlas", "data"], formats: ["xml"], root: "atlas" },
   { kind: "other", media: "other", category: "link", nouns: ["publisher_site"], tags: ["link"], formats: ["url"], root: "" },
+  { kind: "model", media: "model", category: "prop", nouns: ["wood_crate"], tags: ["prop", "textured", "lowpoly"], formats: ["obj"], root: "Wood Pack/obj" },
+  { kind: "source", media: "source", category: "source", nouns: ["ninja_kit_source"], tags: ["source", "blender"], formats: ["blend"], root: "SOURCE" },
+  { kind: "model", media: "model", category: "prop", nouns: ["training_dummy", "supply_barrel", "street_lantern"], tags: ["prop", "lowpoly", "fbx"], formats: ["fbx"], root: "FBX" },
+  { kind: "other", media: "other", category: "document", nouns: ["readme_notes"], tags: ["notes", "text"], formats: ["txt"], root: "docs" },
 ];
 export const SAMPLES_PACK = "format-samples";
 /** Placeholder drawings (thumbs.ts) for the STL and 3DS samples: gem, box, box, rock. */
-const SAMPLE_SHAPE: Record<string, number> = { gear_bracket: 5, stepped_plinth: 0, supply_crate: 0, stone_block: 3 };
+const SAMPLE_SHAPE: Record<string, number> = { gear_bracket: 5, stepped_plinth: 0, supply_crate: 0, stone_block: 3, wood_crate: 0, training_dummy: 6, supply_barrel: 1, street_lantern: 4 };
 
 const PACKS: { slug: string; title: string; publisher: string; license: string; theme: string; subpacks: string[]; groups: Group[]; weight: number; commit: boolean }[] = [
   {

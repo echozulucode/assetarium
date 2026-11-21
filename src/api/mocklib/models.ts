@@ -186,3 +186,25 @@ export function crateTexturePng(): Uint8Array {
     }
   return encodePng(S, S, px);
 }
+
+/** WP-76U: a textured crate as OBJ text with `mtllib`, plus its MTL, whose `map_Kd` names the
+ *  texture by an 8.3 short name (as old exporters wrote it; contract v5 §19.25.8 item 1, §19.26.8).
+ *  Faces carry UVs so the texture shows. */
+export function buildObjCrate(mtlName: string): string {
+  const v: V3[] = [];
+  const lines = ["# generated crate (Assetarium mock)", `mtllib ${mtlName}`, "o crate"];
+  const s = 0.5;
+  const corners: V3[] = [[-s, 0, s], [s, 0, s], [s, 2 * s, s], [-s, 2 * s, s], [-s, 0, -s], [s, 0, -s], [s, 2 * s, -s], [-s, 2 * s, -s]];
+  for (const c of corners) v.push(c);
+  for (const c of v) lines.push(`v ${c[0]} ${c[1]} ${c[2]}`);
+  lines.push("vt 0 0", "vt 1 0", "vt 1 1", "vt 0 1");
+  lines.push("usemtl crate_wood");
+  // quads (1-based), counter-clockwise from outside
+  const quads = [[1, 2, 3, 4], [6, 5, 8, 7], [2, 6, 7, 3], [5, 1, 4, 8], [4, 3, 7, 8], [5, 6, 2, 1]];
+  for (const q of quads) lines.push(`f ${q.map((i, k) => `${i}/${k + 1}`).join(" ")}`);
+  return lines.join("\n") + "\n";
+}
+
+export function buildObjCrateMtl(textureName: string): string {
+  return ["# generated material (Assetarium mock)", "newmtl crate_wood", "Ka 1 1 1", "Kd 1 1 1", "Ks 0 0 0", "d 1", "illum 1", `map_Kd ${textureName}`, ""].join("\n");
+}
