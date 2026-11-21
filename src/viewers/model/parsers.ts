@@ -45,11 +45,23 @@ export function textureBasename(name: string): string {
   return seg.toLowerCase();
 }
 
+/** A requested texture name as a relative path for matching (`\\` read as `/`, lowercased, `./`
+ *  dropped), or `null` when it is not one (absolute, a scheme or drive, or with `..`). */
+export function textureRelPath(name: string): string | null {
+  const p = name.trim().replace(/\\/g, "/").toLowerCase();
+  if (!p || p.startsWith("/") || p.includes(":")) return null;
+  const segs = p.split("/").filter((s) => s !== "" && s !== ".");
+  if (segs.length === 0 || segs.includes("..")) return null;
+  return segs.join("/");
+}
+
 /**
- * The 3DS texture URL modifier (§19.25.4): a requested name is reduced to its lowercase basename
- * and mapped to the `packUrl` of the `viewer.files` entry with the same lowercase basename. The
- * name itself is never fetched: anything else (other names, absolute URLs, `data:` URIs, paths
- * out of the pack) becomes an empty 1×1 `data:` image and is listed in `unresolved`.
+ * The 3DS texture URL modifier (§19.25.4): a requested name is mapped to the `packUrl` of a
+ * `viewer.files` entry (the resolved dependencies) and nothing else. FE-7 L8: a name with folders
+ * (`a/wood.png`) first matches by path, the entry whose path ends with it, so same-named textures
+ * in two folders each show their own; then, as before, the lowercase basename (first entry
+ * wins). The name itself is never fetched: anything else (other names, absolute URLs, `data:`
+ * URIs, paths out of the pack) becomes an empty 1×1 `data:` image and is listed in `unresolved`.
  */
 export function tdsTextureResolver(files: PackFile[], packUrl: (f: PackFile) => string, base: string, unresolved: string[]): (requested: string) => string {
   const byName = new Map<string, PackFile>();
@@ -57,9 +69,17 @@ export function tdsTextureResolver(files: PackFile[], packUrl: (f: PackFile) => 
     const k = textureBasename(f.rel);
     if (k && !byName.has(k)) byName.set(k, f);
   }
+  const byPath = (requested: string): PackFile | undefined => {
+    const want = textureRelPath(requested);
+    if (!want || !want.includes("/")) return undefined;
+    return files.find((f) => {
+      const rel = f.rel.toLowerCase();
+      return rel === want || rel.endsWith("/" + want);
+    });
+  };
   return (requested) => {
     if (requested === EMPTY_TEXTURE_URL) return requested;
-    const f = byName.get(textureBasename(requested));
+    const f = byPath(requested) ?? byName.get(textureBasename(requested));
     const url = f ? packUrl(f) : null;
     if (url && allowedUrl(url, base)) return url;
     unresolved.push(requested);

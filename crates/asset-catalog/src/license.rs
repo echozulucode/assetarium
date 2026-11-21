@@ -68,12 +68,290 @@ fn name_kind(name: &str) -> Option<NameKind> {
     readme_name(&lower).then_some(NameKind::Readme)
 }
 
-/// The first 256 KiB of a text file, lowercased, whitespace runs collapsed to one space.
-fn read_text(path: &Path) -> Option<String> {
+/// The first 256 KiB of a text file as plain text ([`plain_text`]), lowercased, whitespace runs
+/// collapsed to one space.
+fn read_text(path: &Path, ext: &str) -> Option<String> {
     let f = fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
     f.take(MAX_TEXT_BYTES).read_to_end(&mut bytes).ok()?;
-    Some(normalize_text(&String::from_utf8_lossy(&bytes)))
+    Some(normalize_text(&plain_text(
+        &String::from_utf8_lossy(&bytes),
+        ext,
+    )))
+}
+
+/// The words of a licence file without its markup (FE-7 M3): an RTF file without control words,
+/// ignorable destinations and picture data; an HTML file without tags, comments, `<style>` and
+/// `<script>` (link targets kept as words); and in any file, runs of 32 or more hex digits
+/// (embedded binary) dropped. Linear in the input, which is at most 256 KiB.
+fn plain_text(raw: &str, ext: &str) -> String {
+    let head = raw.trim_start_matches('\u{feff}').trim_start();
+    let head_lower: String = head
+        .chars()
+        .take(512)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let text = if head.starts_with("{\\rtf") {
+        rtf_text(raw)
+    } else if matches!(ext, "html" | "htm" | "xhtml")
+        || head_lower.starts_with("<!doctype html")
+        || head_lower.starts_with("<html")
+        || head_lower.starts_with("<?xml") && head_lower.contains("<html")
+    {
+        html_text(raw)
+    } else {
+        raw.to_owned()
+    };
+    drop_hex_runs(&text)
+}
+
+/// RTF destinations whose content is not document text.
+const RTF_SKIP: &[&str] = &[
+    "pict",
+    "shppict",
+    "nonshppict",
+    "object",
+    "objdata",
+    "fonttbl",
+    "colortbl",
+    "stylesheet",
+    "listtable",
+    "listoverridetable",
+    "info",
+    "themedata",
+    "colorschememapping",
+    "datastore",
+    "latentstyles",
+    "rsidtbl",
+    "xmlnstbl",
+    "generator",
+    "filetbl",
+    "revtbl",
+    "pgdsctbl",
+];
+
+/// The text of an RTF document: control words and symbols removed, `\'hh` decoded as Latin-1,
+/// paragraph and tab words as spaces, and the groups of [`RTF_SKIP`] destinations and of `{\*`
+/// ignorable destinations skipped whole (with their picture hex). `\binN` data is skipped.
+fn rtf_text(raw: &str) -> String {
+    let b: Vec<char> = raw.chars().collect();
+    let n = b.len();
+    let mut out = String::with_capacity(n / 2);
+    let mut depth = 0usize;
+    // Skip everything while inside the group opened at this depth.
+    let mut skip: Option<usize> = None;
+    let mut group_start = false;
+    let mut i = 0;
+    while i < n {
+        let c = b[i];
+        match c {
+            '{' => {
+                depth += 1;
+                group_start = true;
+                i += 1;
+            }
+            '}' => {
+                if skip == Some(depth) {
+                    skip = None;
+                }
+                depth = depth.saturating_sub(1);
+                group_start = false;
+                i += 1;
+            }
+            '\\' => {
+                let Some(&d) = b.get(i + 1) else { break };
+                let at_start = group_start;
+                group_start = false;
+                if d.is_ascii_alphabetic() {
+                    let mut j = i + 1;
+                    while j < n && j - i <= 32 && b[j].is_ascii_alphabetic() {
+                        j += 1;
+                    }
+                    let word: String = b[i + 1..j].iter().collect();
+                    let num_start = j;
+                    if j < n && b[j] == '-' {
+                        j += 1;
+                    }
+                    while j < n && j - num_start <= 10 && b[j].is_ascii_digit() {
+                        j += 1;
+                    }
+                    let num: Option<usize> = b[num_start..j]
+                        .iter()
+                        .collect::<String>()
+                        .parse::<i64>()
+                        .ok()
+                        .map(|v| v.max(0) as usize);
+                    if j < n && b[j] == ' ' {
+                        j += 1;
+                    }
+                    if at_start && skip.is_none() && RTF_SKIP.contains(&word.as_str()) {
+                        skip = Some(depth);
+                    }
+                    if word == "bin" {
+                        j = j.saturating_add(num.unwrap_or(0)).min(n);
+                    } else if skip.is_none()
+                        && matches!(
+                            word.as_str(),
+                            "par" | "line" | "tab" | "sect" | "page" | "cell" | "row" | "emspace"
+                        )
+                    {
+                        out.push(' ');
+                    }
+                    i = j;
+                } else if d == '\'' {
+                    let hex: String = b.iter().skip(i + 2).take(2).collect();
+                    if let Ok(v) = u8::from_str_radix(&hex, 16) {
+                        if skip.is_none() {
+                            out.push(char::from(v));
+                        }
+                    }
+                    i += 4;
+                } else if d == '*' {
+                    if at_start && skip.is_none() {
+                        skip = Some(depth);
+                    }
+                    i += 2;
+                } else {
+                    if skip.is_none() {
+                        match d {
+                            '\\' | '{' | '}' => out.push(d),
+                            '~' | '\n' | '\r' => out.push(' '),
+                            _ => {}
+                        }
+                    }
+                    i += 2;
+                }
+            }
+            // Line breaks in RTF source are not text.
+            '\n' | '\r' => i += 1,
+            _ => {
+                group_start = false;
+                if skip.is_none() {
+                    out.push(c);
+                }
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The text of an HTML document: comments, `<script>`, `<style>` and every tag (with its
+/// attributes and inline CSS) replaced by a space; the `href` of a tag is kept as a word, so a
+/// licence link still counts. `&nbsp;`, `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;` decoded.
+fn html_text(raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    let (lb, n) = (lower.as_bytes(), raw.len());
+    let mut out = String::with_capacity(n / 2);
+    let mut i = 0;
+    let mut run = 0;
+    let find_from = |from: usize, pat: &str| {
+        lower
+            .get(from..)
+            .and_then(|t| t.find(pat))
+            .map(|k| from + k)
+    };
+    while i < n {
+        match lb[i] {
+            b'<' => {
+                out.push_str(&raw[run..i]);
+                let end = if lower[i..].starts_with("<!--") {
+                    find_from(i + 4, "-->").map_or(n, |k| k + 3)
+                } else if let Some(el) = ["script", "style"].iter().find(|el| {
+                    lower[i + 1..].starts_with(**el)
+                        && !lb
+                            .get(i + 1 + el.len())
+                            .is_some_and(|c| c.is_ascii_alphanumeric())
+                }) {
+                    find_from(i + 1, &format!("</{el}"))
+                        .and_then(|k| find_from(k, ">"))
+                        .map_or(n, |k| k + 1)
+                } else {
+                    let close = find_from(i + 1, ">").map_or(n, |k| k + 1);
+                    // Keep link targets: `href="..."`, `href='...'` or `href=...`.
+                    let tag = &lower[i..close];
+                    let mut from = 0;
+                    while let Some(k) = tag[from..].find("href=") {
+                        let v = from + k + 5;
+                        let rest = &raw[i + v..close];
+                        let (q, body) = match rest.chars().next() {
+                            Some(q @ ('"' | '\'')) => (Some(q), &rest[1..]),
+                            _ => (None, rest),
+                        };
+                        let stop = body
+                            .find(|c: char| match q {
+                                Some(q) => c == q,
+                                None => c.is_whitespace() || c == '>',
+                            })
+                            .unwrap_or(body.len());
+                        out.push(' ');
+                        out.push_str(&body[..stop]);
+                        from = v;
+                    }
+                    close
+                };
+                out.push(' ');
+                i = end;
+                run = end;
+            }
+            b'&' => {
+                out.push_str(&raw[run..i]);
+                let ent = [
+                    ("&nbsp;", " "),
+                    ("&amp;", "&"),
+                    ("&lt;", "<"),
+                    ("&gt;", ">"),
+                    ("&quot;", "\""),
+                    ("&#39;", "'"),
+                ]
+                .iter()
+                .find(|(e, _)| lower[i..].starts_with(*e));
+                match ent {
+                    Some((e, v)) => {
+                        out.push_str(v);
+                        i += e.len();
+                    }
+                    None => {
+                        out.push('&');
+                        i += 1;
+                    }
+                }
+                run = i;
+            }
+            _ => i += 1,
+        }
+    }
+    out.push_str(&raw[run.min(n)..]);
+    out
+}
+
+/// `text` without runs of 32 or more ASCII hex digits (embedded binary such as RTF picture data
+/// outside a recognised group); each run becomes one space.
+fn drop_hex_runs(text: &str) -> String {
+    const MIN_RUN: usize = 32;
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let (mut i, mut run) = (0, 0);
+    while i < b.len() {
+        if b[i].is_ascii_hexdigit() {
+            let mut j = i;
+            // Line breaks inside a blob (RTF wraps picture data) count as part of it.
+            while j < b.len() && (b[j].is_ascii_hexdigit() || b[j] == b'\n' || b[j] == b'\r') {
+                j += 1;
+            }
+            let digits = b[i..j].iter().filter(|c| c.is_ascii_hexdigit()).count();
+            if digits >= MIN_RUN {
+                out.push_str(&text[run..i]);
+                out.push(' ');
+                run = j;
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&text[run..]);
+    out
 }
 
 fn normalize_text(raw: &str) -> String {
@@ -103,16 +381,38 @@ fn mentions_licence(text: &str) -> bool {
         "public domain",
     ]
     .iter()
-    .any(|w| text.contains(w))
+    .any(|w| find_word(text, w).is_some())
 }
 
-/// The byte offset of the first of `words` in `text`.
+/// The byte offset of the first occurrence of `word` in `text` that stands as a word (FE-7 M3):
+/// where `word` starts with a letter or digit, the character before is not one, and where it
+/// ends with one, the character after is not one. So `cc0` matches in `(cc0)`, `cc0 1.0` and
+/// `cc0-1.0`, never inside `#fcc0cb` or a run of hex.
+fn find_word(text: &str, word: &str) -> Option<usize> {
+    let alnum = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric());
+    let check_before = alnum(word.chars().next());
+    let check_after = alnum(word.chars().next_back());
+    let mut from = 0;
+    while let Some(k) = text.get(from..).and_then(|t| t.find(word)) {
+        let at = from + k;
+        let end = at + word.len();
+        let ok_before = !check_before || !alnum(text[..at].chars().next_back());
+        let ok_after = !check_after || !alnum(text[end..].chars().next());
+        if ok_before && ok_after {
+            return Some(at);
+        }
+        from = at + word.chars().next().map_or(1, char::len_utf8);
+    }
+    None
+}
+
+/// The byte offset of the first of `words` in `text` (each as a word, [`find_word`]).
 fn first_of(text: &str, words: &[&str]) -> Option<usize> {
-    words.iter().filter_map(|w| text.find(w)).min()
+    words.iter().filter_map(|w| find_word(text, w)).min()
 }
 
 fn none_of(text: &str, words: &[&str]) -> bool {
-    !words.iter().any(|w| text.contains(w))
+    !words.iter().any(|w| find_word(text, w).is_some())
 }
 
 /// The SPDX rules of §19.24.3 in order: each rule that matches, with the offset of its match.
@@ -151,16 +451,20 @@ fn rule_matches(text: &str) -> Vec<(&'static str, usize)> {
     }
     let grant = "permission is hereby granted, free of charge";
     let notice = "the above copyright notice and this permission notice shall be included";
-    if let (Some(at), Some(_)) = (text.find(grant), text.find(notice)) {
+    if let (Some(at), Some(_)) = (find_word(text, grant), find_word(text, notice)) {
         out.push(("MIT", at));
     }
-    if let (Some(at), Some(_)) = (text.find("sil open font license"), text.find("version 1.1")) {
+    if let (Some(at), Some(_)) = (
+        find_word(text, "sil open font license"),
+        find_word(text, "version 1.1"),
+    ) {
         out.push(("OFL-1.1", at));
     }
     out
 }
 
-/// At most 160 characters of `text` around byte `at`, control characters removed.
+/// At most 160 characters of `text` around byte `at`, without controls, bidi and other format
+/// characters ([`asset_core::facts::is_unprintable`], FE-7 L10).
 fn evidence(text: &str, at: usize) -> String {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let centre = chars.partition_point(|(i, _)| *i < at);
@@ -168,7 +472,7 @@ fn evidence(text: &str, at: usize) -> String {
     chars[start..]
         .iter()
         .map(|(_, c)| *c)
-        .filter(|c| !c.is_control())
+        .filter(|c| !asset_core::facts::is_unprintable(*c))
         .take(MAX_EVIDENCE_CHARS)
         .collect::<String>()
         .trim()
@@ -288,7 +592,7 @@ pub fn detect(root: &Path) -> LicenseDetection {
             evidence: None,
         };
         if kind != NameKind::Pdf {
-            let Some(text) = read_text(&path) else {
+            let Some(text) = read_text(&path, ext_of(&name.to_lowercase())) else {
                 // Unreadable: a licence file by name is still listed, a read-me is not.
                 if kind == NameKind::License {
                     candidates.push(c);
@@ -420,6 +724,160 @@ mod tests {
         );
         // Two different rules in one file: none.
         assert!(s("cc0. Also SIL Open Font License, Version 1.1").is_err());
+    }
+
+    /// A synthetic commercial EULA in RTF with an embedded picture whose hex data contains
+    /// `cc0` (several times, and once as a line of its own), and a font table.
+    fn rtf_eula() -> String {
+        let mut hex = String::new();
+        for k in 0..400u32 {
+            hex.push_str(&format!(
+                "{:08x}fcc0a1{:04x}cc0",
+                k.wrapping_mul(2654435761),
+                k
+            ));
+            if k % 4 == 3 {
+                hex.push('\n');
+            }
+        }
+        hex.push_str("\ncc0\n");
+        format!(
+            "{{\\rtf1\\ansi\\deff0{{\\fonttbl{{\\f0 Cc0 Sans;}}}}{{\\colortbl;\\red204\\green192\\blue0;}}\n\
+             {{\\*\\generator Writer cc0;}}\\pard\\b END USER LICENCE AGREEMENT\\b0\\par\n\
+             {{\\pict\\pngblip\\picw64\\pich64 {hex}}}\\par\n\
+             This is a commercial licence. You may not redistribute the assets.\\par\n\
+             {{\\*\\shppict{{\\pict\\wmetafile8 0100cc0 {hex}}}}}\n\
+             Copyright \\'a9 2026 Example Studio.\\par}}"
+        )
+    }
+
+    /// FE-7 M3: markup and binary in a commercial licence never suggest CC0.
+    #[test]
+    fn cc0_only_as_a_word_in_plain_text() {
+        let s = |raw: &str, ext: &str| {
+            suggest(&normalize_text(&plain_text(raw, ext))).map(|o| o.map(|(id, _)| id))
+        };
+        // RTF EULA with `cc0` in picture hex, the font table and an ignorable destination.
+        let rtf = rtf_eula();
+        assert!(rtf.contains("cc0"));
+        assert_eq!(s(&rtf, "rtf"), Ok(None));
+        let words = normalize_text(&plain_text(&rtf, "rtf"));
+        assert!(words.contains("end user licence agreement"), "{words}");
+        assert!(words.contains("copyright © 2026"), "{words}");
+        assert!(!words.contains("cc0"), "{words}");
+        // Hex runs are dropped from any text (picture data outside a recognised RTF group).
+        let blob: String = (0..64u32).map(|k| format!("{k:04x}cc0\n")).collect();
+        assert!(blob.lines().any(|l| l.ends_with("cc0")));
+        assert_eq!(
+            s(&format!("Licence data:\ncc0\n{blob}cc0\nend"), "txt"),
+            Ok(None)
+        );
+        // HTML with colours in CSS and in a style attribute.
+        let html = "<!DOCTYPE html><html><head><style>h1{color:#fcc0cb} .x{background:#ccc0}\
+                    </style><script>var c='cc0';</script></head><body style=\"color:#acc000\">\
+                    <h1>Licence</h1><p>Commercial licence. All rights reserved.</p>\
+                    <!-- cc0 template --><p class=\"cc0\">Do not share.</p></body></html>";
+        assert_eq!(s(html, "html"), Ok(None));
+        // A bare substring in plain text is not a word either.
+        assert_eq!(
+            s("Colour palette: #fcc0cb, #ccc0aa, 0x1cc0.", "txt"),
+            Ok(None)
+        );
+        assert_eq!(s("Asset id acc0unt-cc0x.", "txt"), Ok(None));
+        // Genuine CC0 texts still match: plain, RTF and HTML.
+        assert_eq!(s("CC0 1.0 Universal", "txt"), Ok(Some("CC0-1.0")));
+        assert_eq!(s("Released under CC0-1.0.", "md"), Ok(Some("CC0-1.0")));
+        assert_eq!(
+            s("License: (Creative Commons Zero, CC0)", "txt"),
+            Ok(Some("CC0-1.0"))
+        );
+        assert_eq!(
+            s("All assets are public domain (CC0).", "md"),
+            Ok(Some("CC0-1.0"))
+        );
+        assert_eq!(
+            s(
+                "{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\pard License: CC0 1.0 Universal\\par}",
+                "rtf"
+            ),
+            Ok(Some("CC0-1.0"))
+        );
+        assert_eq!(
+            s(
+                "<html><body><p>Licence: <a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">\
+                 public domain</a></p></body></html>",
+                "html"
+            ),
+            Ok(Some("CC0-1.0"))
+        );
+        assert_eq!(
+            s(
+                "<html><body><style>p{color:#fcc0cb}</style><p>CC0 1.0 Universal</p></body></html>",
+                "htm"
+            ),
+            Ok(Some("CC0-1.0"))
+        );
+        // A CC-BY link in an href still turns the CC0 rule off.
+        assert_eq!(
+            s(
+                "<html><p>cc0 <a href='https://creativecommons.org/licenses/by/4.0/'>x</a></p></html>",
+                "html"
+            ),
+            Ok(Some("CC-BY-4.0"))
+        );
+        // Markdown keeps its autolinks (tags are stripped only from HTML documents).
+        assert_eq!(
+            s(
+                "Licence: <https://creativecommons.org/publicdomain/zero/1.0/>",
+                "md"
+            ),
+            Ok(Some("CC0-1.0"))
+        );
+        assert!(mentions_licence("public domain (cc0)"));
+        assert!(!mentions_licence("#fcc0cb"));
+    }
+
+    #[test]
+    fn markup_strippers_are_total() {
+        // Unterminated constructs end the text, never panic or loop.
+        for raw in [
+            "{\\rtf1 {\\pict abc",
+            "{\\rtf1 \\'",
+            "{\\rtf1 \\'z",
+            "{\\rtf1 \\bin99999999 x",
+            "{\\rtf1 \\",
+            "{\\rtf1 }}}}} text",
+        ] {
+            let _ = plain_text(raw, "rtf");
+        }
+        for raw in [
+            "<html><p",
+            "<html><!-- x",
+            "<html><script>x",
+            "<html>&",
+            "<html>é<b>ü</b>&amp;",
+        ] {
+            let _ = plain_text(raw, "html");
+        }
+        assert_eq!(
+            normalize_text(&plain_text("<html>é<b>ü</b>&amp;</html>", "html")),
+            "é ü &"
+        );
+    }
+
+    /// FE-7 L10: bidi overrides and isolates never reach the evidence.
+    #[test]
+    fn evidence_has_no_bidi_controls() {
+        let text = normalize_text("Licence \u{202E}0CC\u{202C} \u{2066}CC0 1.0\u{2069} \u{200B}ok");
+        let at = find_word(&text, "cc0").unwrap();
+        let e = evidence(&text, at);
+        assert!(e.contains("cc0 1.0"), "{e}");
+        assert!(
+            !e.chars().any(
+                |c| matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200B}')
+            ),
+            "{e:?}"
+        );
     }
 
     #[test]

@@ -317,6 +317,7 @@ pub fn fake_thumb(asset: &str) -> Thumb {
         key: format!("b3:{asset}"),
         placeholder: false,
         problem: None,
+        cacheable: true,
     }
 }
 

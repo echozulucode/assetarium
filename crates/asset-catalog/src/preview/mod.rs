@@ -40,6 +40,12 @@ pub struct Thumb {
     /// Served from a placeholder (unsupported source or failed render).
     pub placeholder: bool,
     pub problem: Option<String>,
+    /// The bytes are fixed by the render key (FE-7 M2): a render, or the `no_preview` placeholder
+    /// of a source without a renderer. Only these may be cached for good under a URL that names
+    /// the key. Any placeholder that marks a problem (`io_error`, `refused`, `unavailable`, a
+    /// failed render, remembered or not, a tombstone) is not: it can turn into a picture under
+    /// the same key (the lock goes away, `thumbs --force`, the asset comes back).
+    pub cacheable: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -323,29 +329,58 @@ pub(crate) fn manifest_files(
     Some(files)
 }
 
-/// The dependency URIs of a source blob from its current analysis row (`facts.deps[].uri`,
-/// contract v5 §19.25.3); `None` when there is no current row.
-fn analysis_deps(cache_db: &std::path::Path, blob: &str, ext: &str) -> Option<Vec<String>> {
-    let (analyzer, version) = asset_analyze::analyzer_for(ext)?;
-    let rows =
-        cache::analysis_get_many(cache_db, &[(blob.to_owned(), analyzer.to_owned())]).ok()?;
-    let (v, json) = rows.into_iter().next().flatten()?;
+/// What a current analysis row says of a source's dependencies (contract v5 §19.25.3).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DepRow {
+    /// `facts.deps[].uri`, in order.
+    uris: Vec<String>,
+    /// `unity-guid:` URI -> (target key, `.meta` blob) recorded at analysis (FE-7 D3).
+    guid_targets: HashMap<String, (String, String)>,
+}
+
+/// The analyzer of a dependency format and its current version.
+fn dep_analyzer(ext: &str) -> Option<(&'static str, u32)> {
+    asset_analyze::analyzer_for(ext)
+}
+
+/// [`DepRow`] of a row `(version, json)` when it is of the analyzer's current version.
+fn dep_row_of(row: Option<(i64, String)>, version: u32) -> Option<DepRow> {
+    let (v, json) = row?;
     if v != i64::from(version) {
         return None;
     }
     let env = asset_core::facts::parse_envelope(&json)?;
-    Some(
-        env.facts
-            .get("deps")
-            .and_then(serde_json::Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(|d| d.get("uri").and_then(serde_json::Value::as_str))
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default(),
-    )
+    let mut out = DepRow::default();
+    for d in env
+        .facts
+        .get("deps")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(uri) = d.get("uri").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let field = |k: &str| d.get(k).and_then(serde_json::Value::as_str);
+        if let (Some(t), Some(m)) = (
+            field(crate::analysis::DEP_TARGET),
+            field(crate::analysis::DEP_META),
+        ) {
+            out.guid_targets
+                .insert(uri.to_owned(), (t.to_owned(), m.to_owned()));
+        }
+        out.uris.push(uri.to_owned());
+    }
+    Some(out)
+}
+
+/// The dependencies of a source blob from its current analysis row; `None` when there is no
+/// current row.
+fn analysis_deps(cache_db: &std::path::Path, blob: &str, ext: &str) -> Option<DepRow> {
+    let (analyzer, version) = dep_analyzer(ext)?;
+    let rows =
+        cache::analysis_get_many(cache_db, &[(blob.to_owned(), analyzer.to_owned())]).ok()?;
+    dep_row_of(rows.into_iter().next().flatten(), version)
 }
 
 /// `target` relative to the folder of `base` (both URIs as written, `\\` read as `/`), `.` and
@@ -422,6 +457,147 @@ pub fn key_version(key: &str) -> String {
 /// `unity-guid:` references not resolved yet in this process.
 pub fn thumb_version(reader: &CatalogReader, asset: &str) -> Result<Option<String>, CatalogError> {
     Ok(prepare_mode(reader, asset, false, &render_limits())?.map(|p| key_version(&p.key)))
+}
+
+/// What a snapshot row alone says of the asset's thumbnail version (FE-7 M4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SnapshotVersion {
+    /// A single-file source (image, audio, TrueType/OpenType font, STL, SVG, SWF, DXF) or a
+    /// placeholder: the key is the representation's blob (or the badge), all in the snapshot.
+    Known(String),
+    /// A model with companions, a BMFont, an OBJ or a dependency format: ask
+    /// [`thumb_versions`] (index rows, analysis rows).
+    NeedsIndex,
+}
+
+/// [`thumb_version`] from the in-memory snapshot when the source is a single file (FE-7 M4), so
+/// most cards need no index or cache read at all. Gives the same value as [`thumb_version`].
+pub fn snapshot_thumb_version(
+    asset: &asset_core::search::catalog::AssetReps<'_>,
+) -> SnapshotVersion {
+    let rec = AssetRecord {
+        id: asset.id.to_owned(),
+        handle: String::new(),
+        redirected_from: None,
+        name: String::new(),
+        kind: String::new(),
+        media: asset.media.to_owned(),
+        category: None,
+        status: if asset.active {
+            Status::Active
+        } else {
+            Status::Tombstoned
+        },
+        first_seen: String::new(),
+        last_seen: String::new(),
+        changed_in: None,
+        pack: String::new(),
+        subpack: None,
+        license: None,
+        release: String::new(),
+        reps: asset
+            .reps
+            .iter()
+            .map(|r| FileRecord {
+                format: r.format.to_owned(),
+                rel: r.path.to_owned(),
+                size: r.size,
+                hash: r.hash.to_owned(),
+                via: String::new(),
+            })
+            .collect(),
+        companions: Vec::new(),
+        tags: Vec::new(),
+        facets: Vec::new(),
+        kits: Vec::new(),
+    };
+    let detail = detail_of(&rec);
+    let src = source::choose(&detail);
+    let single = match &src {
+        source::PreviewSource::Placeholder { .. }
+        | source::PreviewSource::Image { .. }
+        | source::PreviewSource::Audio { .. } => true,
+        source::PreviewSource::Model { format, .. } => format == "stl",
+        source::PreviewSource::Font { path } => rec
+            .reps
+            .iter()
+            .find(|r| r.rel == *path)
+            .is_some_and(|r| r.format != "fnt"),
+        source::PreviewSource::Format { .. } => source::row_ext(&src).is_none(),
+    };
+    if !single {
+        return SnapshotVersion::NeedsIndex;
+    }
+    SnapshotVersion::Known(key_version(&source::render_key_with(
+        &detail,
+        &src,
+        &|_| None,
+    )))
+}
+
+/// [`thumb_version`] of many assets by ID in one pass (FE-7 M4, `get_cards`): one index read
+/// session for every asset's rows, and (only when some asset is a dependency format) one cache
+/// connection and one batched lookup of their analysis rows. `None` where [`thumb_version`]
+/// gives `None` or an error (unknown ID included).
+pub fn thumb_versions(reader: &CatalogReader, ids: &[&str]) -> Vec<Option<String>> {
+    let recs = match reader.asset_rows_many(ids) {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::debug!("thumbnail versions: {e}");
+            return vec![None; ids.len()];
+        }
+    };
+    let limits = render_limits();
+    // The analysis rows of the dependency sources, fetched together.
+    let mut wanted: Vec<(String, String)> = Vec::new();
+    let mut versions: Vec<u32> = Vec::new();
+    for rec in recs.iter().flatten() {
+        let detail = detail_of(rec);
+        let src = source::choose(&detail);
+        let Some(ext) = source::row_ext(&src) else {
+            continue;
+        };
+        let Some(path) = source::source_path(&src) else {
+            continue;
+        };
+        let (Some(rep), Some((analyzer, version))) =
+            (rec.reps.iter().find(|r| r.rel == path), dep_analyzer(ext))
+        else {
+            continue;
+        };
+        wanted.push((rep.hash.clone(), analyzer.to_owned()));
+        versions.push(version);
+    }
+    let cache_db = &reader.config().cache;
+    let _db = (!wanted.is_empty()).then(|| cache::Session::open(cache_db));
+    let rows: HashMap<(String, String), DepRow> = if wanted.is_empty() {
+        HashMap::new()
+    } else {
+        let got = cache::analysis_get_many(cache_db, &wanted)
+            .unwrap_or_else(|_| vec![None; wanted.len()]);
+        wanted
+            .into_iter()
+            .zip(got)
+            .zip(versions)
+            .filter_map(|((k, row), v)| dep_row_of(row, v).map(|d| (k, d)))
+            .collect()
+    };
+    let lookup = |blob: &str, ext: &str| -> Option<DepRow> {
+        let (analyzer, _) = dep_analyzer(ext)?;
+        rows.get(&(blob.to_owned(), analyzer.to_owned())).cloned()
+    };
+    recs.into_iter()
+        .map(|rec| {
+            let rec = rec?;
+            match prepare_rec(reader, rec, false, &limits, &lookup) {
+                Ok(p) => p.map(|p| key_version(&p.key)),
+                Err(e) => {
+                    tracing::debug!("thumbnail version: {e}");
+                    None
+                }
+            }
+        })
+        .collect()
 }
 
 /// Dependencies of a prepared format source and how its key was made.
@@ -581,6 +757,21 @@ fn prepare_mode(
     limits: &Limits,
 ) -> Result<Option<Prepared>, CatalogError> {
     let rec = reader.asset_rows(asset)?;
+    let cache_db = reader.config().cache.clone();
+    prepare_rec(reader, rec, may_read, limits, &|blob: &str, ext: &str| {
+        analysis_deps(&cache_db, blob, ext)
+    })
+}
+
+/// [`prepare_mode`] for index rows already read; `dep_row(blob, ext)` is the current analysis
+/// row of a dependency source.
+fn prepare_rec(
+    reader: &CatalogReader,
+    rec: AssetRecord,
+    may_read: bool,
+    limits: &Limits,
+    dep_row: &dyn Fn(&str, &str) -> Option<DepRow>,
+) -> Result<Option<Prepared>, CatalogError> {
     let detail = detail_of(&rec);
     let src = source::choose(&detail);
     let hashes: HashMap<&str, &str> = rec
@@ -651,10 +842,14 @@ fn prepare_mode(
         let files = manifest_files(reader.catalog_dir(), &rec.pack, &rec.release);
         if let (Some(files), Some(pack)) = (files, pack) {
             let blob = m.hash.to_string();
-            let row = analysis_deps(&reader.config().cache, &blob, ext);
+            let row = dep_row(&blob, ext);
             let has_row = row.is_some();
+            let guid_targets = row
+                .as_ref()
+                .map(|r| r.guid_targets.clone())
+                .unwrap_or_default();
             let uris = match row {
-                Some(u) => u,
+                Some(r) => r.uris,
                 None if !may_read => return Ok(None),
                 None => {
                     let roots = reader.roots();
@@ -697,18 +892,36 @@ fn prepare_mode(
                     }
                 }
             }
+            // `unity-guid:` references resolve through the `.meta` memo, which needs a read in a
+            // fresh process; without one, the target the analysis row recorded is used when the
+            // same `.meta` blob sits beside it in this manifest (FE-7 D3).
+            let guid_ready = view.guid_ready(&m.rel);
+            let recorded = |u: &str| -> Option<FileEntry> {
+                let (target, meta) = guid_targets.get(u)?;
+                let meta_entry = files.by_key.get(&format!("{target}.meta"))?;
+                (meta_entry.hash.to_string() == *meta)
+                    .then(|| files.by_key.get(target).cloned())
+                    .flatten()
+            };
             if !may_read
+                && !guid_ready
                 && uris
                     .iter()
-                    .any(|u| u.starts_with(UNITY_GUID) && !view.guid_ready(&m.rel))
+                    .any(|u| u.starts_with(UNITY_GUID) && recorded(u).is_none())
             {
                 return Ok(None);
             }
             let transient = std::cell::Cell::new(false);
             let mut out = Vec::with_capacity(uris.len());
             for u in uris.iter().take(crate::analysis::MAX_FETCH_CALLS as usize) {
+                let pre = (!guid_ready && u.starts_with(UNITY_GUID))
+                    .then(|| recorded(u))
+                    .flatten();
                 out.push(
-                    match view.resolve_dep(&m.rel, u, UriMode::AsIs, &transient) {
+                    match pre.map_or_else(
+                        || view.resolve_dep(&m.rel, u, UriMode::AsIs, &transient),
+                        Ok,
+                    ) {
                         Ok(e) => DepFile {
                             uri: u.clone(),
                             rel: Some(e.rel.as_str().to_owned()),
@@ -724,16 +937,63 @@ fn prepare_mode(
                     },
                 );
             }
-            // Each dependency file once, however many URIs name it.
-            let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-            let blobs: Vec<String> = out
+            // Each resolved dependency as its (uri, blob) pair (FE-7 L5): the renderer asks by
+            // URI, so the key must say which bytes each URI gets.
+            let pairs: Vec<(String, String)> = out
                 .iter()
-                .filter(|d| d.rel.as_deref().is_some_and(|r| seen.insert(r)))
-                .map(|d| d.hash.clone())
+                .filter(|d| d.rel.is_some())
+                .map(|d| (d.uri.clone(), d.hash.clone()))
                 .collect();
-            key = source::dep_key(ext, &blob, &blobs);
+            key = source::dep_key(ext, &blob, &pairs);
             drop(view);
             deps = Some(DepPlan { files, deps: out });
+        }
+    }
+    // FE-7 D2: an OBJ whose MTL maps resolve outside its grouping companions (a DOS 8.3 name)
+    // renders over the whole manifest, and its key covers those files. They are known from the
+    // OBJ's analysis row (the URIs it fetched); without a row the OBJ keeps its companions.
+    if let (source::PreviewSource::Model { format, .. }, Some(m), None) = (&src, &main, &deps) {
+        if format == "obj" {
+            if let (Some(row), Some(pack)) = (
+                dep_row(&m.hash.to_string(), "obj").filter(|r| !r.uris.is_empty()),
+                rec.pack.parse::<PackId>().ok(),
+            ) {
+                if let Some(files) = manifest_files(reader.catalog_dir(), &rec.pack, &rec.release) {
+                    let roots = reader.roots();
+                    let view = PackView::shared(&roots, &pack, &files.by_key, files.guids.clone());
+                    let transient = std::cell::Cell::new(false);
+                    let own: std::collections::HashSet<String> = companions
+                        .iter()
+                        .map(|c| c.rel.key())
+                        .chain(std::iter::once(m.rel.key()))
+                        .collect();
+                    let mut out = Vec::new();
+                    let mut extra = Vec::new();
+                    for u in row
+                        .uris
+                        .iter()
+                        .take(crate::analysis::MAX_FETCH_CALLS as usize)
+                    {
+                        let Ok(e) = view.resolve_dep(&m.rel, u, UriMode::AsIs, &transient) else {
+                            continue;
+                        };
+                        if !own.contains(&e.rel.key()) {
+                            extra.push((u.clone(), e.hash.to_string()));
+                        }
+                        out.push(DepFile {
+                            uri: u.clone(),
+                            rel: Some(e.rel.as_str().to_owned()),
+                            size: e.size,
+                            hash: e.hash.to_string(),
+                        });
+                    }
+                    drop(view);
+                    if !extra.is_empty() {
+                        key = source::extend_key(&key, &extra);
+                        deps = Some(DepPlan { files, deps: out });
+                    }
+                }
+            }
         }
     }
     let mut formats: Vec<String> = detail.reps.iter().map(|r| r.format.clone()).collect();
@@ -982,6 +1242,48 @@ fn view_cache_key(p: &Prepared, size: u32) -> Cow<'_, str> {
     }
 }
 
+/// Throttled, monotone progress from many workers (FE-7 L6, §19.24.1 "`done` never decreases").
+/// At most one emission per interval; the value is read and emitted while the lock is held, and
+/// only when it grew, so emissions are in increasing order whatever the scheduling.
+pub(crate) struct ProgressGate {
+    every: Duration,
+    /// Time of the last emission (`None`: none yet) and the value it carried.
+    state: Mutex<(Option<Instant>, u64)>,
+}
+
+impl ProgressGate {
+    pub(crate) fn new(every: Duration) -> ProgressGate {
+        ProgressGate {
+            every,
+            state: Mutex::new((Some(Instant::now()), 0)),
+        }
+    }
+
+    /// Emit `current()` through `emit` if the interval has passed and the value grew.
+    pub(crate) fn offer(&self, current: impl FnOnce() -> u64, emit: impl FnOnce(u64)) {
+        let Ok(mut g) = self.state.lock() else { return };
+        if g.0.is_some_and(|t| t.elapsed() < self.every) {
+            return;
+        }
+        let v = current();
+        if v > g.1 {
+            *g = (Some(Instant::now()), v);
+            emit(v);
+        }
+    }
+}
+
+/// The `thumb_failures` key of a render at `size` (FE-7 L4). Thumbnail sizes (64-512) share the
+/// render key's row, as before. A view size (1024, 2048) has a row of its own, so a failure that
+/// only the larger output hits (a sample or pixel budget) never turns thumbnails into `ERR`.
+fn failure_key(p: &Prepared, size: u32) -> String {
+    if VIEW_SIZES.contains(&size) {
+        format!("{}@{size}", view_cache_key(p, size))
+    } else {
+        p.key.clone()
+    }
+}
+
 impl PreviewService {
     pub fn new(cfg: &Config) -> Result<PreviewService, CatalogError> {
         Ok(PreviewService {
@@ -1033,6 +1335,7 @@ impl PreviewService {
         bytes: Vec<u8>,
         placeholder: bool,
         problem: Option<String>,
+        cacheable: bool,
     ) -> Thumb {
         let mime = if bytes.starts_with(b"\x89PNG") {
             "image/png"
@@ -1045,13 +1348,14 @@ impl PreviewService {
             key: p.key.clone(),
             placeholder,
             problem,
+            cacheable,
         }
     }
 
-    /// An `ERR` placeholder (not stored in the thumbnail cache).
+    /// An `ERR` placeholder (not stored in the thumbnail cache, never cacheable).
     fn err_thumb(&self, p: &Prepared, size: u32, problem: String) -> Thumb {
         let r = placeholder::placeholder(&p.media, "ERR", size);
-        self.make_thumb(p, Self::encode_for(size, &r).0, true, Some(problem))
+        self.make_thumb(p, Self::encode_for(size, &r).0, true, Some(problem), false)
     }
 
     /// The thumbnail of `p` at `size`: the cache file, a placeholder, a remembered failure, or
@@ -1113,7 +1417,15 @@ impl PreviewService {
                 Served::Cached
             };
             return Ok(Some((
-                self.make_thumb(p, bytes, ph_badge.is_some(), ph_problem),
+                // A cached render, or a stored `no_preview` placeholder; a tombstone's
+                // placeholder is stored too but can change under the same key.
+                self.make_thumb(
+                    p,
+                    bytes,
+                    ph_badge.is_some(),
+                    ph_problem,
+                    ph_badge.is_none() || !p.tombstoned,
+                ),
                 served,
             )));
         }
@@ -1122,18 +1434,16 @@ impl PreviewService {
             let bytes = Self::encode_for(size, &r).0;
             self.store(&ckey, size, &bytes);
             return Ok(Some((
-                self.make_thumb(p, bytes, true, ph_problem),
+                self.make_thumb(p, bytes, true, ph_problem, !p.tombstoned),
                 Served::Placeholder,
             )));
         }
+        let fkey = failure_key(p, size);
         if how.force {
-            if let Err(e) = cache::failure_delete(&self.cache, &p.key, RENDERER_VERSION) {
-                tracing::warn!(
-                    "thumbnail cache: cannot forget the failure of {}: {e}",
-                    p.key
-                );
+            if let Err(e) = cache::failure_delete(&self.cache, &fkey, RENDERER_VERSION) {
+                tracing::warn!("thumbnail cache: cannot forget the failure of {fkey}: {e}");
             }
-        } else if let Ok(Some(reason)) = cache::failure_get(&self.cache, &p.key, RENDERER_VERSION) {
+        } else if let Ok(Some(reason)) = cache::failure_get(&self.cache, &fkey, RENDERER_VERSION) {
             return Ok(Some((
                 self.err_thumb(p, size, reason_code(&reason)),
                 Served::Failed,
@@ -1174,14 +1484,20 @@ impl PreviewService {
                     // this picture lacks it. Show it, but do not keep it under the full key,
                     // or the missing part never comes back (FE-4 H2).
                     return Ok(Some((
-                        self.make_thumb(p, bytes, false, Some("unavailable:companion".into())),
+                        self.make_thumb(
+                            p,
+                            bytes,
+                            false,
+                            Some("unavailable:companion".into()),
+                            false,
+                        ),
                         Served::Placeholder,
                     )));
                 }
                 self.store(&ckey, size, &bytes);
                 let ms = started.elapsed().as_secs_f64() * 1000.0;
                 return Ok(Some((
-                    self.make_thumb(p, bytes, false, None),
+                    self.make_thumb(p, bytes, false, None, true),
                     Served::Rendered(ms),
                 )));
             }
@@ -1197,11 +1513,8 @@ impl PreviewService {
             Fail::Read(ReadFail::Io(_)) => ("io_error".to_owned(), false),
         };
         if remember {
-            if let Err(e) = cache::failure_put(&self.cache, &p.key, RENDERER_VERSION, &reason) {
-                tracing::warn!(
-                    "thumbnail cache: cannot record the failure of {}: {e}",
-                    p.key
-                );
+            if let Err(e) = cache::failure_put(&self.cache, &fkey, RENDERER_VERSION, &reason) {
+                tracing::warn!("thumbnail cache: cannot record the failure of {fkey}: {e}");
             }
         }
         let served = if remember {
@@ -1605,7 +1918,7 @@ impl PreviewService {
             AtomicU64::new(0),
         );
         let times: Mutex<Vec<f64>> = Mutex::new(Vec::new());
-        let last_progress = Mutex::new(Instant::now());
+        let gate = ProgressGate::new(Duration::from_millis(100));
         // Index of the last finished item (usize::MAX: none yet), for `Progress.pack`.
         let last_item = AtomicUsize::new(usize::MAX);
         let threads = job.threads.clamp(1, (total - base).max(1));
@@ -1643,24 +1956,21 @@ impl PreviewService {
                 };
                 slot.fetch_add(1, Ordering::Relaxed);
                 last_item.store(i, Ordering::SeqCst);
-                let done = base + finished.fetch_add(1, Ordering::SeqCst) + 1;
-                let due = last_progress.lock().is_ok_and(|mut g| {
-                    if g.elapsed() >= Duration::from_millis(100) {
-                        *g = Instant::now();
-                        true
-                    } else {
-                        false
-                    }
-                });
-                if due {
-                    progress(&Progress {
-                        job: "thumbs".into(),
-                        stage: "render".into(),
-                        pack: pack_name(i),
-                        done: done as u64,
-                        total: total as u64,
-                    });
-                }
+                finished.fetch_add(1, Ordering::SeqCst);
+                // FE-7 L6: `done` is read and emitted under the gate's lock, so a worker
+                // pre-empted after finishing its item never emits a smaller `done` later.
+                gate.offer(
+                    || (base + finished.load(Ordering::SeqCst)) as u64,
+                    |done| {
+                        progress(&Progress {
+                            job: "thumbs".into(),
+                            stage: "render".into(),
+                            pack: pack_name(i),
+                            done,
+                            total: total as u64,
+                        })
+                    },
+                );
             }
         };
         std::thread::scope(|s| {
@@ -1710,5 +2020,50 @@ impl PreviewService {
         let mut job = self.warm_plan(reader, req)?;
         self.warm_step(reader, &mut job, req.budget, progress)?;
         Ok(job.report())
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+
+    /// FE-7 L6: workers that finish items and offer progress concurrently (and may be pre-empted
+    /// between the two) never make the emitted `done` go down.
+    #[test]
+    fn progress_gate_is_monotone_under_contention() {
+        let gate = ProgressGate::new(Duration::ZERO);
+        let finished = AtomicU64::new(0);
+        let seen: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            for t in 0..8u64 {
+                let (gate, finished, seen) = (&gate, &finished, &seen);
+                s.spawn(move || {
+                    for k in 0..2_000u64 {
+                        finished.fetch_add(1, Ordering::SeqCst);
+                        if (k + t) % 7 == 0 {
+                            std::thread::yield_now();
+                        }
+                        gate.offer(
+                            || finished.load(Ordering::SeqCst),
+                            |v| seen.lock().unwrap().push(v),
+                        );
+                    }
+                });
+            }
+        });
+        let seen = seen.into_inner().unwrap();
+        assert!(!seen.is_empty());
+        assert!(seen.windows(2).all(|w| w[0] < w[1]), "not monotone");
+        assert!(*seen.last().unwrap() <= 16_000);
+    }
+
+    #[test]
+    fn progress_gate_throttles() {
+        let gate = ProgressGate::new(Duration::from_secs(3600));
+        let mut n = 0;
+        for v in 1..100 {
+            gate.offer(|| v, |_| n += 1);
+        }
+        assert_eq!(n, 0, "nothing before the first interval");
     }
 }

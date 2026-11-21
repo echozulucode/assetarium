@@ -324,6 +324,12 @@ fn set_license_roundtrip() {
     let before = fs::read(&yaml).unwrap();
     let held = CatalogLock::acquire_default(&e.base().join("catalog")).unwrap();
     assert!(matches!(set(&e, None), Err(CatalogError::Denied(_))));
+    // FE-7 L9: the file is checked against the manifest under the lock, so with the lock held
+    // the call is refused before any manifest read (a missing file is not reported yet).
+    assert!(matches!(
+        set(&e, spec("CC0-1.0", Some("nope.txt"), None)),
+        Err(CatalogError::Denied(_))
+    ));
     drop(held);
     assert_eq!(fs::read(&yaml).unwrap(), before);
 

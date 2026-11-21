@@ -225,8 +225,18 @@ fn names_text(names: &[String], cut: bool) -> String {
 /// The one rig line of `get_asset` (contract v5 §19.24.4), e.g. `rig rig:… (21 joints):
 /// compatible with rig:aa3d… (99 assets, 97 animations; missing here: handslot.l, handslot.r)`.
 /// Joint names are untrusted data, cut to a few.
+/// `n` with `one` or `many` (FE-7 D4: "1 asset, 1 animation").
+fn count(n: impl Into<u64>, one: &str, many: &str) -> String {
+    let n = n.into();
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 pub(crate) fn rig_line(rig: &asset_catalog::dto::RigSummary) -> String {
-    let mut line = format!("rig {} ({} joints", rig.signature, rig.joints);
+    let mut line = format!(
+        "rig {} ({}",
+        rig.signature,
+        count(rig.joints, "joint", "joints")
+    );
     if !rig.complete {
         line.push_str(", joint list incomplete");
     }
@@ -241,8 +251,11 @@ pub(crate) fn rig_line(rig: &asset_catalog::dto::RigSummary) -> String {
         .take(RIG_LINE_MATCHES)
         .map(|m| {
             let mut p = format!(
-                "{} with {} ({} assets, {} animations",
-                m.relation, m.signature, m.assets, m.animations
+                "{} with {} ({}, {}",
+                m.relation,
+                m.signature,
+                count(m.assets, "asset", "assets"),
+                count(m.animations, "animation", "animations")
             );
             if !m.missing_here.is_empty() {
                 p.push_str(&format!(

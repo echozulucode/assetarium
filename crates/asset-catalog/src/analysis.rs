@@ -166,6 +166,16 @@ pub fn set_job_hook(hook: Option<JobHook>) {
     *JOB_HOOK.write() = hook;
 }
 
+/// Test hook (FE-7 L7): while set, `analyze_step` behaves as if no worker thread could start.
+static FAIL_SPAWNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Test hook: make every `analyze_step` worker spawn fail (as when the process thread limit is
+/// reached). Not part of the contract.
+#[doc(hidden)]
+pub fn set_fail_worker_spawns(on: bool) {
+    FAIL_SPAWNS.store(on, Ordering::SeqCst);
+}
+
 pub(crate) fn job_event(name: &str) {
     if let Some(h) = JOB_HOOK.read().clone() {
         h(name);
@@ -853,7 +863,19 @@ fn process(view: &PackView<'_>, item: &Item, limits: &Limits) -> ItemResult {
                     UriMode::AsIs
                 };
                 let fetcher = view.fetcher(&e.rel, mode, limits.max_fetch_bytes);
-                let fetch = |u: &str| fetcher.call(u);
+                // FE-7 D2: the URIs an OBJ fetched (its MTL files and their maps), recorded in
+                // the row so the thumbnail's render key can cover the files they resolve to.
+                let fetched: RefCell<Vec<String>> = RefCell::new(Vec::new());
+                let fetch = |u: &str| {
+                    let r = fetcher.call(u);
+                    if r.is_ok() && ext == "obj" {
+                        let mut f = fetched.borrow_mut();
+                        if f.len() < MAX_RECORDED_FETCHES && !f.iter().any(|x| x == u) {
+                            f.push(u.to_owned());
+                        }
+                    }
+                    r
+                };
                 let out = asset_analyze::analyze(&ext, e.rel.stem(), &bytes, &fetch, limits);
                 // A companion that could not be read for a passing reason (offline, locked,
                 // changed) must not leave a row behind: the row is keyed by this blob alone and
@@ -862,7 +884,15 @@ fn process(view: &PackView<'_>, item: &Item, limits: &Limits) -> ItemResult {
                     return ItemResult::Missing;
                 }
                 return match out {
-                    Some(env) => row_of(&env),
+                    Some(mut env) => {
+                        if ext == "mat" {
+                            record_guid_targets(view, &e.rel, &mut env);
+                        }
+                        if ext == "obj" {
+                            record_fetches(&mut env, fetched.take());
+                        }
+                        row_of(&env)
+                    }
                     None => ItemResult::Missing,
                 };
             }
@@ -881,6 +911,66 @@ fn process(view: &PackView<'_>, item: &Item, limits: &Limits) -> ItemResult {
         ItemResult::Changed
     } else {
         ItemResult::Missing
+    }
+}
+
+/// URIs of an OBJ's fetches kept in its row (FE-7 D2).
+const MAX_RECORDED_FETCHES: usize = 256;
+
+/// FE-7 D2: `facts.deps` of an OBJ row: the URIs its analysis fetched with success, as the OBJ
+/// asked for them (MTL files, then their maps joined to the MTL's folder), the same requests
+/// the OBJ renderer makes. Never overwrites a `deps` the analyzer wrote.
+fn record_fetches(env: &mut AnalysisEnvelope, uris: Vec<String>) {
+    if let Some(o) = env.facts.as_object_mut() {
+        if !o.contains_key("deps") {
+            let deps = uris
+                .into_iter()
+                .map(|u| serde_json::json!({ "uri": u, "found": true }))
+                .collect();
+            o.insert("deps".into(), serde_json::Value::Array(deps));
+        }
+    }
+}
+
+/// Field of a `unity-guid:` entry of `facts.deps` with the key of the file the GUID resolved to
+/// in this pack, and the field with the BLAKE3 of the `.meta` file that named it (FE-7 D3).
+pub(crate) const DEP_TARGET: &str = "target";
+pub(crate) const DEP_META: &str = "meta";
+
+/// FE-7 D3: write into a MAT row which file each `unity-guid:` dependency resolved to (and the
+/// `.meta` blob that said so), so a later process computes the render key from the row without
+/// scanning `.meta` files. The GUIDs were resolved by the analysis's own fetches, so this reads
+/// nothing. A reader uses a target only if the same `.meta` blob sits beside it in its manifest.
+fn record_guid_targets(view: &PackView<'_>, source: &RelPath, env: &mut AnalysisEnvelope) {
+    let Some(deps) = env
+        .facts
+        .get_mut("deps")
+        .and_then(serde_json::Value::as_array_mut)
+    else {
+        return;
+    };
+    let transient = Cell::new(false);
+    for d in deps {
+        let Some(uri) = d.get("uri").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        if !uri.starts_with(UNITY_GUID) || !view.guid_ready(source) {
+            continue;
+        }
+        let Ok(e) = view.resolve_dep(source, uri, UriMode::AsIs, &transient) else {
+            continue;
+        };
+        let key = e.rel.key();
+        let Some(meta) = view.by_key.get(&format!("{key}.meta")) else {
+            continue;
+        };
+        if let Some(o) = d.as_object_mut() {
+            o.insert(DEP_TARGET.into(), serde_json::Value::String(key));
+            o.insert(
+                DEP_META.into(),
+                serde_json::Value::String(meta.hash.to_string()),
+            );
+        }
     }
 }
 
@@ -1056,13 +1146,19 @@ pub fn analyze_step(
             total: total as u64,
         });
     };
+    let mut started = 0usize;
+    let mut spawn_error: Option<std::io::Error> = None;
     std::thread::scope(|s| {
         for _ in 0..threads {
             let tx = tx.clone();
             let (views, next, stop) = (&views, &next, &stop);
-            let spawned = std::thread::Builder::new()
-                .stack_size(16 * 1024 * 1024)
-                .spawn_scoped(s, move || loop {
+            let builder = std::thread::Builder::new().stack_size(16 * 1024 * 1024);
+            let spawned = if FAIL_SPAWNS.load(Ordering::SeqCst) {
+                Err(std::io::Error::other(
+                    "worker spawns disabled by the test hook",
+                ))
+            } else {
+                builder.spawn_scoped(s, move || loop {
                     if stop.load(Ordering::Relaxed) || deadline.is_some_and(|d| Instant::now() >= d)
                     {
                         break;
@@ -1078,9 +1174,14 @@ pub fn analyze_step(
                     if tx.send((i, res)).is_err() {
                         break;
                     }
-                });
-            if let Err(e) = spawned {
-                tracing::warn!("analyze: cannot start a worker: {e}");
+                })
+            };
+            match spawned {
+                Ok(_) => started += 1,
+                Err(e) => {
+                    tracing::warn!("analyze: cannot start a worker: {e}");
+                    spawn_error = Some(e);
+                }
             }
         }
         drop(tx);
@@ -1122,6 +1223,15 @@ pub fn analyze_step(
     });
     if let Err(e) = cache::analysis_put_many(&cfg.cache, &buffer) {
         write_error.get_or_insert(map_core(e));
+    }
+    // FE-7 L7: with no worker the step would return without progress and a caller that loops
+    // until the job is complete would spin. The parsers need the 16 MiB stack a worker has, so
+    // the calling thread does not stand in; the step fails instead and the job ends.
+    if started == 0 {
+        let why = spawn_error.map_or_else(|| "no worker".to_owned(), |e| e.to_string());
+        return Err(CatalogError::Io(std::io::Error::other(format!(
+            "analyze: cannot start any worker thread ({why})"
+        ))));
     }
     // Every claimed index was finished, and claims are consecutive from `base`.
     let new_next = next.load(Ordering::SeqCst).min(total);
@@ -1293,17 +1403,25 @@ pub fn asset_analysis(reader: &CatalogReader, id: &str) -> Result<AssetAnalysis,
             .filter(|(v, _)| *v == i64::from(version))
             .and_then(|(_, json)| parse_envelope(&json));
         reps.push(match env {
-            Some(env) => RepAnalysis {
-                format,
-                path,
-                analyzer: analyzer.to_owned(),
-                status: status_name(env.status).to_owned(),
-                reason: env.reason,
-                facts: serde_json::json!({
+            Some(env) => {
+                // Facts are text read from the file: display-cleaned here, the one place for
+                // every surface (FE-7 L10).
+                let mut facts = serde_json::json!({
                     "index": serde_json::to_value(&env.index).unwrap_or_default(),
                     "facts": env.facts,
-                }),
-            },
+                });
+                asset_core::facts::display_value(&mut facts);
+                RepAnalysis {
+                    format,
+                    path,
+                    analyzer: analyzer.to_owned(),
+                    status: status_name(env.status).to_owned(),
+                    reason: env
+                        .reason
+                        .map(|r| asset_core::facts::display_text(&r).into_owned()),
+                    facts,
+                }
+            }
             None => RepAnalysis {
                 format,
                 path,

@@ -435,6 +435,29 @@ struct AssetMeta {
     tile: u32,
     /// Original-case representation paths, one per line (snippets only).
     paths: Box<str>,
+    /// (format ID, file index) of each representation, in format order (FE-7 M4: a card's
+    /// thumbnail version without an index read).
+    reps: Box<[(u32, u32)]>,
+}
+
+/// An asset's representations in a snapshot ([`Catalog::asset_reps`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssetReps<'a> {
+    pub id: &'a str,
+    pub media: &'a str,
+    pub active: bool,
+    pub reps: Vec<RepFile<'a>>,
+}
+
+/// One representation file of [`AssetReps`]: the index's `files` row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RepFile<'a> {
+    pub format: &'a str,
+    /// Pack-relative path as stored.
+    pub path: &'a str,
+    pub size: u64,
+    /// `b3:...` as stored.
+    pub hash: &'a str,
 }
 
 #[derive(Debug)]
@@ -986,6 +1009,7 @@ impl Catalog {
             facets: facets.into_boxed_slice(),
             tile,
             paths: paths.into_boxed_str(),
+            reps: b.reps.clone().into_boxed_slice(),
         }
     }
 
@@ -1053,6 +1077,36 @@ impl Catalog {
     pub fn generation(&self) -> i64 {
         self.generation
     }
+    /// The asset ID at `row`.
+    pub fn asset_id(&self, row: u32) -> Option<&str> {
+        self.assets.get(row as usize).map(|a| &*a.id)
+    }
+
+    /// The representations of the asset at `row` as the index holds them (format order):
+    /// what a thumbnail's render key is made of for a single-file source (FE-7 M4). `None` for
+    /// a row out of range.
+    pub fn asset_reps(&self, row: u32) -> Option<AssetReps<'_>> {
+        let a = self.assets.get(row as usize)?;
+        Some(AssetReps {
+            id: &a.id,
+            media: self.dict.media.val(a.media),
+            active: a.active,
+            reps: a
+                .reps
+                .iter()
+                .filter_map(|(f, fi)| {
+                    let file = self.files.get(*fi as usize)?;
+                    Some(RepFile {
+                        format: self.dict.formats.val(*f),
+                        path: &file.path,
+                        size: file.size,
+                        hash: &file.hash,
+                    })
+                })
+                .collect(),
+        })
+    }
+
     pub fn asset_count(&self) -> usize {
         self.assets.len()
     }

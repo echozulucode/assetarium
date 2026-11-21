@@ -396,7 +396,7 @@ fn show_and_related_carry_the_rig() {
     let medium = id_in(&e, "kk", "Mannequin_Medium");
     let o = e.run(&["show", &medium]);
     assert_eq!(o.code, 0, "{}", o.stderr);
-    let want = format!("  rig {SIG_MEDIUM} (21 joints): compatible with {SIG_LARGE} (2 assets, 1 animations; missing here: handslot.l, handslot.r)");
+    let want = format!("  rig {SIG_MEDIUM} (21 joints): compatible with {SIG_LARGE} (2 assets, 1 animation; missing here: handslot.l, handslot.r)");
     assert!(
         o.stdout.lines().any(|l| l == want),
         "{}\nwant {want}",

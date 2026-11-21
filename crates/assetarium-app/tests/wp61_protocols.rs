@@ -286,12 +286,20 @@ fn thumb_protocol_real_service() {
         );
         assert!(!r.body().is_empty());
         // Second time: answered before serve_thumb returns, immutable under the card's token.
+        // The chest's and the crates' glTF buffers are not buffers, so their thumbnails are
+        // remembered render failures: never pinned (FE-7 M2), since `thumbs --force` may turn
+        // one into a picture under the same token.
         let token = card(&core, needle).thumb_version;
         assert_eq!(token.len(), 12, "{needle}: the card carries the token");
         let (rx, _) = thumb(&core, "GET", &format!("/{id}/128?v={token}"));
         let r2 = rx.try_recv().expect("cached hit is synchronous");
         assert_eq!(r2.status(), 200);
-        assert_eq!(r2.headers()[header::CACHE_CONTROL], IMMUTABLE, "{needle}");
+        let want = if matches!(needle, "chest" | "crate_03") {
+            "no-cache"
+        } else {
+            IMMUTABLE
+        };
+        assert_eq!(r2.headers()[header::CACHE_CONTROL], want, "{needle}");
         assert_eq!(r2.body(), r.body(), "{needle}");
     }
     // Thumbnails live in the machine-local data folder, never in the pack (I5).

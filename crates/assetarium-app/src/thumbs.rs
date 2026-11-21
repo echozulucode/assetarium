@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use asset_catalog::preview::{PreviewService, Thumb, ThumbsReport, ThumbsRequest};
 use asset_catalog::reader::CatalogReader;
 use asset_catalog::CatalogError;
+use asset_core::search::catalog::Catalog;
 use parking_lot::{Condvar, Mutex};
 
 pub type Waiter = Box<dyn FnOnce(Result<Thumb, String>) + Send>;
@@ -62,6 +63,17 @@ pub trait ThumbSource: Send + Sync {
     /// falls back to the token of the last thumbnail served.
     fn version(&self, _reader: &CatalogReader, _asset: &str) -> Option<String> {
         None
+    }
+    /// The version of the card at `row` from the in-memory snapshot alone (FE-7 M4): a
+    /// single-file source needs no index or cache read. `None` when the snapshot cannot say
+    /// (ask [`Self::versions`]); the default knows nothing.
+    fn snapshot_version(&self, _snap: &Catalog, _row: u32) -> Option<String> {
+        None
+    }
+    /// [`Self::version`] of many assets (FE-7 M4): `PreviewService` reads them in one batch
+    /// (one index session, one cache connection). Same order as `assets`.
+    fn versions(&self, reader: &CatalogReader, assets: &[&str]) -> Vec<Option<String>> {
+        assets.iter().map(|a| self.version(reader, a)).collect()
     }
     /// A view size rendered on demand (never by `thumbs` jobs, §19.25.3).
     fn view(
@@ -135,6 +147,15 @@ impl ThumbSource for PreviewThumbs {
     }
     fn view(&self, reader: &CatalogReader, asset: &str, size: u32) -> Result<Thumb, CatalogError> {
         self.svc()?.view(reader, asset, size)
+    }
+    fn versions(&self, reader: &CatalogReader, assets: &[&str]) -> Vec<Option<String>> {
+        asset_catalog::preview::thumb_versions(reader, assets)
+    }
+    fn snapshot_version(&self, snap: &Catalog, row: u32) -> Option<String> {
+        match asset_catalog::preview::snapshot_thumb_version(&snap.asset_reps(row)?) {
+            asset_catalog::preview::SnapshotVersion::Known(v) => Some(v),
+            asset_catalog::preview::SnapshotVersion::NeedsIndex => None,
+        }
     }
     fn version(&self, reader: &CatalogReader, asset: &str) -> Option<String> {
         match asset_catalog::preview::thumb_version(reader, asset) {
@@ -452,6 +473,7 @@ mod tests {
             key: format!("b3:{a}"),
             placeholder: false,
             problem: None,
+            cacheable: true,
         }
     }
 

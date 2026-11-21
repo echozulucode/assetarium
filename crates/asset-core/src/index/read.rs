@@ -259,6 +259,127 @@ pub fn get_asset(conn: &Connection, key: &str) -> Result<Option<AssetRecord>, Co
     Ok(Some(rec))
 }
 
+/// IDs per statement of [`get_assets_files`] (well under SQLite's bound-parameter limit).
+const MANY_CHUNK: usize = 500;
+
+/// The head row, representations and companions of many assets by ID, in one pass over an open
+/// connection (FE-7 M4: `get_cards` versions for up to 2,000 cards): three statements per 500
+/// IDs instead of six per asset. Tags, facets and kits are left empty, and an old handle is not
+/// followed; otherwise each record is what [`get_asset`] returns. `None` for an unknown ID.
+pub fn get_assets_files(
+    conn: &Connection,
+    ids: &[&str],
+) -> Result<Vec<Option<AssetRecord>>, CoreError> {
+    let mut out: Vec<Option<AssetRecord>> = vec![None; ids.len()];
+    let mut at: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+    for (i, id) in ids.iter().enumerate() {
+        at.entry(*id).or_default().push(i);
+    }
+    let unique: Vec<&str> = {
+        let mut u: Vec<&str> = at.keys().copied().collect();
+        u.sort_unstable();
+        u
+    };
+    let mut recs: std::collections::HashMap<String, AssetRecord> = std::collections::HashMap::new();
+    for chunk in unique.chunks(MANY_CHUNK) {
+        let marks = vec!["?"; chunk.len()].join(",");
+        let mut st = conn.prepare(&format!(
+            "SELECT a.id, a.handle, a.name, a.kind, a.media, a.category, a.status, a.first_seen, \
+                    a.last_seen, a.changed_in, p.slug, p.license_id, COALESCE(p.current_release, ''), \
+                    s.slug \
+             FROM assets a JOIN packs p ON p.id = a.pack_id \
+             LEFT JOIN subpacks s ON s.id = a.subpack_id WHERE a.id IN ({marks})"
+        ))?;
+        let rows = st.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                AssetRecord {
+                    id: r.get(0)?,
+                    handle: r.get(1)?,
+                    redirected_from: None,
+                    name: r.get(2)?,
+                    kind: r.get(3)?,
+                    media: r.get(4)?,
+                    category: r.get(5)?,
+                    status: Status::Active,
+                    first_seen: r.get(7)?,
+                    last_seen: r.get(8)?,
+                    changed_in: r.get(9)?,
+                    pack: r.get(10)?,
+                    license: r.get(11)?,
+                    release: r.get(12)?,
+                    subpack: r.get(13)?,
+                    reps: Vec::new(),
+                    companions: Vec::new(),
+                    tags: Vec::new(),
+                    facets: Vec::new(),
+                    kits: Vec::new(),
+                },
+                r.get::<_, String>(6)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, mut rec, status) = row?;
+            rec.status = parse_status(&status)?;
+            recs.insert(id, rec);
+        }
+        let mut st = conn.prepare(&format!(
+            "SELECT r.asset_id, r.format, f.rel_path, f.size, f.hash FROM representations r \
+             JOIN files f ON f.id = r.file_id WHERE r.asset_id IN ({marks}) \
+             ORDER BY r.asset_id, r.format"
+        ))?;
+        let rows = st.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                FileRecord {
+                    format: r.get(1)?,
+                    rel: r.get(2)?,
+                    size: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
+                    hash: r.get(4)?,
+                    via: String::new(),
+                },
+            ))
+        })?;
+        for row in rows {
+            let (id, f) = row?;
+            if let Some(rec) = recs.get_mut(&id) {
+                rec.reps.push(f);
+            }
+        }
+        let mut st = conn.prepare(&format!(
+            "SELECT c.asset_id, c.format, f.rel_path, f.size, f.hash, c.via FROM companions c \
+             JOIN files f ON f.id = c.file_id WHERE c.asset_id IN ({marks}) \
+             ORDER BY c.asset_id, c.format, f.rel_path"
+        ))?;
+        let rows = st.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                FileRecord {
+                    format: r.get(1)?,
+                    rel: r.get(2)?,
+                    size: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
+                    hash: r.get(4)?,
+                    via: r.get(5)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (id, f) = row?;
+            if let Some(rec) = recs.get_mut(&id) {
+                rec.companions.push(f);
+            }
+        }
+    }
+    for (id, idx) in at {
+        if let Some(rec) = recs.get(id) {
+            for i in idx {
+                out[i] = Some(rec.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// `(representations, companions)` of a tombstoned asset.
 pub type TombstoneFiles = (Vec<FileRecord>, Vec<FileRecord>);
 
