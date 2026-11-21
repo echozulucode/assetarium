@@ -125,22 +125,22 @@ describe("viewer badge format (§19.25.8 item 5)", () => {
   });
 });
 
-describe("default hidden formats (§19.25.8 item 3)", () => {
-  it("are meta, url and xml in the store and the mock backend", async () => {
-    expect(DEFAULT_HIDDEN_FORMATS).toEqual(["meta", "url", "xml"]);
+describe("default hidden formats (§19.25.8 item 3, §19.26.1)", () => {
+  it("are meta, txt, url and xml in the store and the mock backend", async () => {
+    expect(DEFAULT_HIDDEN_FORMATS).toEqual(["meta", "txt", "url", "xml"]);
     const mock = await withMock();
-    expect((await mock.getAppState()).hiddenFormats).toEqual(["meta", "url", "xml"]);
+    expect((await mock.getAppState()).hiddenFormats).toEqual(["meta", "txt", "url", "xml"]);
   });
 
-  it("the dialog resets to meta, url, xml", async () => {
+  it("the dialog resets to meta, txt, url, xml", async () => {
     await withMock();
     useApp.setState({ state: { ...useApp.getState().state!, hiddenFormats: [] } });
     mount(<HiddenFormatsDialog />);
     act(() => useHiddenFormats.getState().openDialog());
     const reset = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Reset to"));
-    expect(reset?.textContent).toBe("Reset to meta, url, xml");
+    expect(reset?.textContent).toBe("Reset to meta, txt, url, xml");
     act(() => reset!.click());
-    expect(document.body.querySelector("[data-testid=hidden-summary]")!.textContent).toBe("Hidden: meta, url, xml");
+    expect(document.body.querySelector("[data-testid=hidden-summary]")!.textContent).toBe("Hidden: meta, txt, url, xml");
   });
 });
 

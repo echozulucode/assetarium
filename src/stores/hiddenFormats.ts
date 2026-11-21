@@ -1,6 +1,6 @@
 // Hidden formats (WP-72U, contract v5 §19.25.6): the machine-local list of formats whose assets
-// search leaves out (default meta, url, xml; §19.25.8 item 3), the dialog that edits it, and the alphabetical order every
-// format list in the UI uses.
+// search leaves out (default meta, txt, url, xml; §19.25.8 item 3, §19.26.1), the dialog that edits
+// it, and the alphabetical order every format list in the UI uses.
 import { create } from "zustand";
 import { errorMessage } from "../api/errors";
 import { backend } from "../app/backendRef";
@@ -8,8 +8,9 @@ import { useApp } from "./appStore";
 import { useSearch } from "./searchStore";
 import { toast } from "./uiStore";
 
-/** Hidden when `config.toml` has no `[search] hidden_formats` key (§19.25.8 item 3: Unity `.meta`). */
-export const DEFAULT_HIDDEN_FORMATS = ["meta", "url", "xml"];
+/** Hidden when `config.toml` has no `[search] hidden_formats` key (§19.25.8 item 3: Unity `.meta`;
+ *  §19.26.1: TXT-only assets too). A machine that has saved the key keeps its own list. */
+export const DEFAULT_HIDDEN_FORMATS = ["meta", "txt", "url", "xml"];
 /** §19.25.6: lowercased, `^[a-z0-9][a-z0-9_-]{0,15}$`, at most 64 entries. */
 export const FORMAT_ID = /^[a-z0-9][a-z0-9_-]{0,15}$/;
 export const MAX_HIDDEN_FORMATS = 64;
@@ -47,7 +48,7 @@ export function normalizeFormats(input: readonly string[]): { formats: string[];
   return { formats: sortFormats([...seen], (s) => s).slice(0, MAX_HIDDEN_FORMATS), invalid };
 }
 
-/** "meta, url, xml" for notes and menus. */
+/** "meta, txt, url, xml" for notes and menus. */
 export function formatListText(formats: readonly string[]): string {
   return sortFormats(formats, (s) => s).join(", ");
 }

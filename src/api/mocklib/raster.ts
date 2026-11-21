@@ -1,12 +1,14 @@
 // Mock rasterizations for the `raster` viewer and for the gallery thumbnails of the format samples
 // (WP-72U). The real backend renders SVG/SWF/DXF/TMX/TSX/MAT to PNG (contract v5 §19.25.3); the mock
 // draws original procedural pictures of the same kind and encodes them as PNG. The UI only ever
-// sees these PNGs (never SVG or other source bytes), exactly as with the `thumb` protocol.
+// sees these PNGs (never SVG or other source bytes), exactly as with the `thumb` protocol. WP-76U:
+// SWF frames (the `?f=` frame renders of §19.26.5) move the picture per frame, and a `.blend`
+// shows its embedded 128×68 `TEST` thumbnail scaled up (§19.26.3).
 import { encodePng } from "../../viewers/fixtures/png";
 import type { MockMaterial } from "./formats";
 
-export type RasterExt = "svg" | "swf" | "dxf" | "tmx" | "tsx" | "mat";
-export const RASTER_EXTS: readonly RasterExt[] = ["svg", "swf", "dxf", "tmx", "tsx", "mat"];
+export type RasterExt = "svg" | "swf" | "dxf" | "tmx" | "tsx" | "mat" | "blend";
+export const RASTER_EXTS: readonly RasterExt[] = ["svg", "swf", "dxf", "tmx", "tsx", "mat", "blend"];
 export const isRasterExt = (e: string): e is RasterExt => (RASTER_EXTS as readonly string[]).includes(e);
 
 export interface RasterSpec {
@@ -19,6 +21,8 @@ export interface RasterSpec {
   height?: number;
   /** MAT only: the material the sphere is shaded with. */
   material?: MockMaterial;
+  /** SWF only: the 1-based frame drawn (default 1, the thumbnail). */
+  frame?: number;
 }
 
 type RGBA = [number, number, number, number];
@@ -100,22 +104,48 @@ function svgShader(s: RasterSpec): (u: number, v: number) => RGBA {
   };
 }
 
+/** The SWF banner sample (variant 2, 468×60): stripes scroll and a ball bounces along it. */
+function bannerShader(s: RasterSpec): (u: number, v: number) => RGBA {
+  const f = (s.frame ?? 1) - 1;
+  const a = hsl(s.hue, 0.55, 0.42);
+  const b = hsl(s.hue, 0.55, 0.36);
+  const ball = hsl((s.hue + 180) % 360, 0.75, 0.6);
+  const aspect = (s.width ?? 468) / (s.height ?? 60);
+  const bx = 0.04 + 0.92 * (0.5 - 0.5 * Math.cos((f / 300) * Math.PI * 2));
+  const by = 0.3 + 0.45 * Math.abs(Math.sin((f / 30) * Math.PI));
+  return (u, v) => {
+    const d = Math.hypot((u - bx) * aspect, v - (1 - by));
+    if (d < 0.17) return d > 0.14 ? [30, 30, 40, 255] : rgba(ball);
+    const stripe = Math.floor((u * aspect + v - f * 0.02) * 4) % 2 === 0;
+    return rgba(stripe ? a : b);
+  };
+}
+
 function swfShader(s: RasterSpec): (u: number, v: number) => RGBA {
+  if (s.variant === 2) return bannerShader(s);
+  // Frame k of the 48-frame scene: the character walks to the right and back; the sun sinks.
+  const f = (s.frame ?? 1) - 1;
+  const walk = 0.5 - 0.5 * Math.cos((f / 48) * Math.PI * 2);
+  const cx = walk * 0.4;
+  const hop = Math.abs(Math.sin((f / 6) * Math.PI)) * 0.03;
+  const sunY = 0.24 + 0.18 * (f / 48);
   const skyTop = hsl((s.hue + 200) % 360, 0.6, 0.45);
   const skyBot = hsl((s.hue + 190) % 360, 0.55, 0.78);
   const ground = hsl(110, 0.4, 0.38);
   const groundDark = hsl(110, 0.42, 0.3);
   const body = hsl(s.hue, 0.6, 0.55);
   return (u, v) => {
-    const sun = Math.hypot((u - 0.78) * 1.375, v - 0.24);
+    const sun = Math.hypot((u - 0.78) * 1.375, v - sunY);
     if (sun < 0.11) {
       const t = sun / 0.11;
       const c = [255, Math.round(236 - 60 * t), Math.round(140 - 100 * t)];
       return [c[0], c[1], c[2], 255];
     }
     // the "sprite": a box character standing on the ground
-    if (u > 0.3 && u < 0.42 && v > 0.52 && v < 0.75) {
-      if (v > 0.58 && v < 0.62 && ((u > 0.33 && u < 0.35) || (u > 0.37 && u < 0.39))) return [20, 20, 30, 255];
+    const x = u - cx;
+    const y = v + hop;
+    if (x > 0.1 && x < 0.22 && y > 0.52 && y < 0.75) {
+      if (y > 0.58 && y < 0.62 && ((x > 0.13 && x < 0.15) || (x > 0.17 && x < 0.19))) return [20, 20, 30, 255];
       return rgba(body);
     }
     if (v > 0.75 + 0.03 * Math.sin(u * 12)) return rgba((Math.floor(u * 22) + Math.floor(v * 30)) % 2 ? ground : groundDark);
@@ -166,6 +196,32 @@ function tsxShader(s: RasterSpec): (u: number, v: number) => RGBA {
     const ty = py >> 4;
     if ((px & 15) === 15 || (py & 15) === 15) return [0, 0, 0, 60];
     return tilePixel(kind, tx * 3 + ty, ty * 5, px & 15, py & 15, 9);
+  };
+}
+
+/** `.blend` embedded thumbnail (the `TEST` block, here 128×68): a viewport-grey render of a few
+ *  shaded blocks, drawn at its own resolution and scaled up nearest, as `image2d::fit` upscales. */
+function blendShader(s: RasterSpec): (u: number, v: number) => RGBA {
+  const W = s.width ?? 128;
+  const H = s.height ?? 68;
+  const cols = [hsl(s.hue, 0.5, 0.5), hsl((s.hue + 120) % 360, 0.45, 0.5), hsl((s.hue + 240) % 360, 0.4, 0.55)];
+  return (u, v) => {
+    const px = Math.min(W - 1, Math.floor(u * W));
+    const py = Math.min(H - 1, Math.floor(v * H));
+    // three figures standing on a floor
+    for (let k = 0; k < 3; k++) {
+      const x0 = 20 + k * 36;
+      const head = Math.hypot(px - (x0 + 8), py - 18) < 6;
+      const body = px >= x0 + 2 && px < x0 + 15 && py >= 24 && py < 50;
+      if (head || body) {
+        const lit = px < x0 + 8 ? 1.12 : 0.82;
+        const c = cols[k];
+        return [Math.min(255, Math.round(c[0] * lit)), Math.min(255, Math.round(c[1] * lit)), Math.min(255, Math.round(c[2] * lit)), 255];
+      }
+    }
+    if (py >= 50) return [72 - (py - 50), 72 - (py - 50), 76 - (py - 50), 255];
+    const g = 58 + Math.round((py / H) * 20);
+    return [g, g, g + 2, 255];
   };
 }
 
@@ -296,9 +352,11 @@ export function renderRaster(s: RasterSpec, maxSide: number): { w: number; h: nu
     dxfDraw(px, w, h, s);
     return { w, h, px };
   }
-  const shader = s.ext === "svg" ? svgShader(s) : s.ext === "swf" ? swfShader(s) : s.ext === "tmx" ? tmxShader(s) : s.ext === "tsx" ? tsxShader(s) : matShader(s);
-  // 2×2 supersampling for the smooth shapes up to 1024 px; tiles are drawn nearest.
-  const ss = (s.ext === "svg" || s.ext === "mat" || s.ext === "swf") && maxSide <= 1024 ? 2 : 1;
+  const shader =
+    s.ext === "svg" ? svgShader(s) : s.ext === "swf" ? swfShader(s) : s.ext === "tmx" ? tmxShader(s) : s.ext === "tsx" ? tsxShader(s) : s.ext === "blend" ? blendShader(s) : matShader(s);
+  // 2×2 supersampling for the smooth shapes up to 1024 px (not for SWF frames, which are drawn on
+  // demand during playback); tiles and the blend thumbnail are drawn nearest.
+  const ss = (s.ext === "svg" || s.ext === "mat" || (s.ext === "swf" && s.frame === undefined)) && maxSide <= 1024 ? 2 : 1;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       let r = 0, g = 0, b = 0, a = 0;

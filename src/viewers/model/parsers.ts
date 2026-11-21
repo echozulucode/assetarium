@@ -20,11 +20,12 @@ export interface ParseResult {
 }
 
 export interface ParseOptions {
-  /** `viewer.files`: the only files a 3DS texture name may resolve to (§19.25.4). */
+  /** `viewer.files`: the only files a 3DS texture name may resolve to (§19.25.4); for OBJ, the
+   *  entries with an `alias` map 8.3 names to the resolved files (§19.26.8). */
   files?: PackFile[];
   /** URL of a pack file (default: the active backend's `packUrl`). */
   packUrl?: (file: PackFile) => string;
-  /** How long a 3DS load waits for its textures before showing the model without them. */
+  /** How long a 3DS or OBJ load waits for its textures before showing the model without them. */
   textureWaitMs?: number;
 }
 
@@ -147,6 +148,24 @@ export async function tdsObject(buf: ArrayBuffer, opts: ParseOptions, failed: st
   return root;
 }
 
+/** Counts a manager's loads in flight; `idle(ms)` resolves when none is left, or after `ms`. The
+ *  viewer renders on demand, so a model is shown once its textures are in (bounded). */
+function pendingLoads(manager: THREE.LoadingManager): { idle(ms: number): Promise<void> } {
+  let n = 0;
+  let wake: (() => void) | null = null;
+  manager.itemStart = ((orig) => (u: string) => {
+    n++;
+    orig.call(manager, u);
+  })(manager.itemStart);
+  manager.itemEnd = ((orig) => (u: string) => {
+    orig.call(manager, u);
+    if (--n <= 0) wake?.();
+  })(manager.itemEnd);
+  return {
+    idle: (ms) => (n <= 0 ? Promise.resolve() : Promise.race([new Promise<void>((r) => (wake = r)), new Promise<void>((r) => setTimeout(r, ms))])),
+  };
+}
+
 function forceDoubleSide(root: THREE.Object3D): void {
   root.traverse((o) => {
     const m = (o as THREE.Mesh).material;
@@ -171,10 +190,56 @@ export function allowedUrl(url: string, base: string): boolean {
   }
 }
 
-/** A `LoadingManager` that refuses URLs outside `base`; each refused URL is listed in `failed`. */
-export function guardedManager(base: string, failed: string[]): THREE.LoadingManager {
+/** The pack-relative key of a URL under `base` (contract v5 §19.26.8): the base and the `{pack}/`
+ *  segment stripped, each segment percent-decoded, joined with `/` and lowercased. Null for a URL
+ *  outside the base, without a path in the pack, or that does not decode. */
+export function packKeyOf(url: string, base: string): string | null {
+  if (!base || base.startsWith("data:") || base.startsWith("blob:")) return null;
+  let href: string;
+  try {
+    // Normalizes scheme and host case, `\`, and `.`/`..` segments the way the request would.
+    href = new URL(url, base).href;
+  } catch {
+    return null;
+  }
+  if (!href.startsWith(base)) return null;
+  const rest = href.slice(base.length).replace(/[?#].*$/, "");
+  const segs = rest.split("/");
+  if (segs.length < 2) return null;
+  try {
+    const key = segs.slice(1).map((x) => decodeURIComponent(x)).join("/");
+    return key ? key.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The OBJ 8.3 alias modifier (contract v5 §19.26.8): a URL under the pack base whose key (see
+ * {@link packKeyOf}) equals an entry's `alias` (lowercased) becomes `packUrl(entry)`. Anything else
+ * is returned unchanged, so the guard still decides; an alias only ever maps to `packUrl` of a
+ * listed file. Without alias entries it is the identity.
+ */
+export function objAliasResolver(files: readonly PackFile[], packUrl: (f: PackFile) => string, base: string): (url: string) => string {
+  const byAlias = new Map<string, PackFile>();
+  for (const f of files) {
+    const a = f.alias?.toLowerCase();
+    if (a && !byAlias.has(a)) byAlias.set(a, f);
+  }
+  if (byAlias.size === 0) return (u) => u;
+  return (u) => {
+    const key = packKeyOf(u, base);
+    const f = key ? byAlias.get(key) : undefined;
+    return f ? packUrl(f) : u;
+  };
+}
+
+/** A `LoadingManager` that refuses URLs outside `base`; each refused URL is listed in `failed`.
+ *  `map` (OBJ aliases) rewrites a URL first; its result is guarded like any other. */
+export function guardedManager(base: string, failed: string[], map: (u: string) => string = (u) => u): THREE.LoadingManager {
   const manager = new THREE.LoadingManager();
-  manager.setURLModifier((u) => {
+  manager.setURLModifier((requested) => {
+    const u = map(requested);
     if (allowedUrl(u, base)) return u;
     failed.push(u);
     return BLOCKED_URL;
@@ -196,11 +261,20 @@ export const parseModel: Parser = async (format, url, opts = {}) => {
     return { root: g.scene, animations: g.animations, failed };
   }
   if (f === "fbx") {
+    // FBXLoader starts texture loads during the parse and resolves before they finish. The viewer
+    // renders on demand, so a texture arriving later stayed black until the next interaction
+    // (WP-76U bridge run): wait (bounded) for them, as OBJ and 3DS do. Loading is unchanged.
+    const loads = pendingLoads(manager);
     const root = await new FBXLoader(manager).loadAsync(url);
     forceDoubleSide(root); // FBX exports from the packs have back-faces culled wrongly (S3)
+    await loads.idle(opts.textureWaitMs ?? 5000);
     return { root, animations: root.animations, failed };
   }
   if (f === "obj") {
+    // 8.3 texture names in the MTL resolve through `viewer.files` aliases (§19.26.8).
+    const base = packBase();
+    const manager = guardedManager(base, failed, objAliasResolver(opts.files ?? [], opts.packUrl ?? ((p) => backend().packUrl(p)), base));
+    const loads = pendingLoads(manager);
     const text = (await new THREE.FileLoader(manager).loadAsync(url)) as string;
     if (text.length > MAX_OBJ_BYTES) throw new Error("OBJ file is too large to preview");
     const loader = new OBJLoader(manager);
@@ -218,6 +292,8 @@ export const parseModel: Parser = async (format, url, opts = {}) => {
     }
     const root = loader.parse(text);
     forceDoubleSide(root);
+    // MTL textures load after the parse: wait (bounded) so the first render shows them.
+    await loads.idle(opts.textureWaitMs ?? 5000);
     return { root, animations: [], failed };
   }
   throw new Error(`No 3D loader for format "${format}"`);
