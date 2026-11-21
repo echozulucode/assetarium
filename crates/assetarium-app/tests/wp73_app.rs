@@ -120,12 +120,15 @@ fn every_card_carries_the_render_key_version_before_any_thumbnail() {
     add_pack(&fx.cfg, "vec", &vec_src, "1.0.0", 21);
     let core = fx.start(real_hooks(&fx), Arc::new(Quiet));
 
-    // No thumbnail has been served: every card still has its version.
+    // No thumbnail has been served: every card still has its version, except an FBX-only one
+    // (contract v5 §19.26.12: its key covers its textures, so it is pending until its FBX row
+    // exists or its first thumbnail is served).
     let (_, cards) = all_cards(&core);
     assert!(cards.len() >= 10, "{}", cards.len());
     for c in &cards {
-        assert!(
+        assert_eq!(
             is_version(&c.thumb_version),
+            !fbx_only(c),
             "{}: {:?}",
             c.name,
             c.thumb_version
@@ -158,12 +161,12 @@ fn every_card_carries_the_render_key_version_before_any_thumbnail() {
 
     // A changed file changes the version (the asset keeps its ID); a companion counts too.
     let chest = by_name(&cards, "chest");
-    let torch = by_name(&cards, "torch");
+    let crate0 = by_name(&cards, "crate_00");
     update_with_changed_files(&fx);
     assert!(core.refresh_now().unwrap(), "the generation moved");
     let (_, after) = all_cards(&core);
     for c in &after {
-        if c.status == "active" {
+        if c.status == "active" && !fbx_only(c) {
             assert!(
                 is_version(&c.thumb_version),
                 "{}: {:?}",
@@ -182,10 +185,15 @@ fn every_card_carries_the_render_key_version_before_any_thumbnail() {
         "its texture changed"
     );
     assert_eq!(
-        by_name(&after, "torch").thumb_version,
-        torch.thumb_version,
+        by_name(&after, "crate_00").thumb_version,
+        crate0.thumb_version,
         "an unchanged asset keeps its version"
     );
+}
+
+/// An FBX-only model (contract v5 §19.26.2).
+fn fbx_only(c: &assetarium_app::dto::AssetCard) -> bool {
+    !c.formats.is_empty() && c.formats.iter().all(|f| f.starts_with("fbx"))
 }
 
 #[test]

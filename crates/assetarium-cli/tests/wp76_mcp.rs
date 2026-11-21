@@ -5,8 +5,8 @@
 //! `include_hidden_formats` description are verbatim. A real `assetarium-cli mcp` child over stdio,
 //! against a catalog built through the binary from generated files (never the asset folders).
 //!
-//! The `preview_assets` FBX-only and `.blend` acceptance of 76S needs WP-76A1 and WP-76C2 merged
-//! and is not part of this file yet.
+//! `preview_assets` (76S acceptance, added by WP-76C2): an FBX-only asset and a `.blend` asset
+//! give real renders, not placeholders (contract v5 §19.26.2, §19.26.3).
 
 #[path = "fixtures/wp21/env.rs"]
 mod env;
@@ -16,6 +16,8 @@ mod fx;
 mod mcp;
 #[path = "fixtures/wp72/pack.rs"]
 mod pack;
+#[path = "../../asset-catalog/tests/wp76_preview_support/mod.rs"]
+mod w;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -249,4 +251,99 @@ async fn line_7_and_parameter_description_are_verbatim() {
         assert!(!desc.contains("meta, url and xml"), "{desc}");
         c.cancel().await.unwrap();
     }
+}
+
+/// Pack `fb`: an FBX-only model with a texture in `../Textures/`, a `.blend` with a 128 x 68
+/// `TEST` thumbnail, and a junk FBX, added through `pack add`.
+fn add_fbx_blend_pack(e: &Env) -> Vec<(String, String)> {
+    let src = e.root.join("src/fb");
+    let files: Vec<(&str, Vec<u8>)> = vec![
+        (
+            "Models/crate.fbx",
+            w::fbx_quad(Some("../Textures/quad.png")),
+        ),
+        ("Textures/quad.png", w::flat(8, 8, [230, 20, 20, 255])),
+        (
+            "Source/kit.blend",
+            w::blend(Some((128, 68, &w::corners(128, 68)))),
+        ),
+        ("Models/junk.fbx", b"Kaydara FBX Binary  \0junk".to_vec()),
+    ];
+    for (rel, bytes) in &files {
+        let p = src.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, bytes).unwrap();
+    }
+    let o = e.run(&[
+        "pack",
+        "add",
+        "fb",
+        "--from",
+        src.to_str().unwrap(),
+        "--version",
+        "1.0.0",
+        "--json",
+    ]);
+    assert_eq!(o.code, 0, "pack add fb: {} {}", o.stdout, o.stderr);
+    let o = e.run(&["search", "--json", "--limit", "100", "-p", "fb"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    o.json()["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| {
+            (
+                h["name"].as_str().unwrap().to_owned(),
+                h["id"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// `preview_assets` draws an FBX-only asset and a `.blend` asset (contract v5 §19.26.2,
+/// §19.26.3): each legend cell names the format it shows and has no problem, the cell of a broken
+/// FBX says it was not rendered.
+#[tokio::test(flavor = "multi_thread")]
+async fn preview_assets_renders_fbx_only_and_blend() {
+    let e = Env::new();
+    let ids = add_fbx_blend_pack(&e);
+    let id = |name: &str| {
+        ids.iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("no {name} in {ids:?}"))
+            .1
+            .clone()
+    };
+    let (fbx, blend, junk) = (id("crate"), id("kit"), id("junk"));
+    let c = connect(&e, &[]).await;
+    let r = call(
+        &c,
+        "preview_assets",
+        json!({"ids": [fbx, blend, junk], "cell": 128}),
+    )
+    .await;
+    assert_ne!(r.is_error, Some(true), "{}", text(&r));
+    assert_schema_valid(&c, "preview_assets", &r).await;
+    assert!(image_data(&r).is_some(), "an image block");
+    let sc = r.structured_content.clone().unwrap();
+    let cells = sc["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 3, "{sc}");
+    for (cell, shown) in cells.iter().zip(["fbx", "blend"]) {
+        assert_eq!(cell["shown"], shown, "{cell}");
+        assert!(cell.get("problem").is_none(), "a render: {cell}");
+    }
+    assert!(cells[2].get("shown").is_none(), "{}", cells[2]);
+    let problem = cells[2]["problem"].as_str().unwrap();
+    assert!(
+        !problem.starts_with("no_preview"),
+        "rendered and failed: {problem}"
+    );
+    let t = text(&r);
+    assert!(!t.contains("no_preview"), "{t}");
+    assert_eq!(
+        t.matches("(not rendered").count(),
+        1,
+        "only the junk FBX: {t}"
+    );
+    c.cancel().await.unwrap();
 }

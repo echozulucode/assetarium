@@ -82,10 +82,11 @@ fn cli_thumbs_report() {
         assert!(j.get(k).is_some(), "missing {k}: {j}");
     }
     assert_eq!(j["assets"], 6);
-    // one count per asset (WP-34): 5 rendered + 1 placeholder = 6 assets
+    // one count per asset (WP-34): 5 rendered + 1 failed = 6 assets (the FBX-only junk file is
+    // rendered since WP-76, contract v5 §19.26.2, and fails)
     assert_eq!(j["rendered"], 5);
-    assert_eq!(j["placeholders"], 1);
-    assert_eq!(j["failed"], 0);
+    assert_eq!(j["placeholders"], 0);
+    assert_eq!(j["failed"], 1);
     let again = e
         .run(&["thumbs", "--size", "128", "--size", "256", "--json"])
         .json();

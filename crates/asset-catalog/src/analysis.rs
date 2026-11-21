@@ -515,6 +515,29 @@ impl<'a> PackView<'a> {
         if let Some(guid) = uri.strip_prefix(UNITY_GUID) {
             return self.resolve_guid(source, guid, transient);
         }
+        let found = self.resolve_path(source, uri, mode);
+        if found.is_ok() || source.ext_lower().as_deref() != Some("fbx") {
+            return found;
+        }
+        // An FBX texture lookup (contract v5 §19.26.2): when it does not resolve joined to the
+        // FBX's folder and it names folders (often the artist's, or a layout the pack does not
+        // keep), its final component in the FBX's own folder, then the 8.3 rule there.
+        let text = normalize_uri(uri, mode)?;
+        let last = text.rsplit(['/', '\\']).next().unwrap_or("").trim();
+        if last.is_empty() || last.len() == text.trim().len() || matches!(last, "." | "..") {
+            return found;
+        }
+        self.resolve_path(source, last, UriMode::AsIs).or(found)
+    }
+
+    /// [`Self::resolve_dep`] for a path reference: joined to the source's folder, then the DOS
+    /// 8.3 rule in the source's own folder.
+    fn resolve_path(
+        &self,
+        source: &RelPath,
+        uri: &str,
+        mode: UriMode,
+    ) -> Result<FileEntry, String> {
         let text = normalize_uri(uri, mode)?;
         // The key the reference joins to, kept for the 8.3 fallback (§19.25.8 item 1).
         let joined: RefCell<Option<String>> = RefCell::new(None);

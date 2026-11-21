@@ -646,7 +646,8 @@ fn with_72a_previews_render_every_new_format() {
     let t = svc.thumb(&r2, &ids["icon"], 1024).unwrap();
     assert_eq!(t.mime, "image/webp");
 
-    // A job over the mixed-format pack completes with nothing failed.
+    // A job over the mixed-format pack completes with nothing failed but the junk FBX (`Misc/
+    // crate.fbx` is not a real FBX; FBX-only models render since WP-76, contract v5 §19.26.2).
     let rep = svc
         .warm(
             &r2,
@@ -659,7 +660,7 @@ fn with_72a_previews_render_every_new_format() {
         )
         .unwrap();
     assert!(rep.complete, "{rep:?}");
-    assert_eq!(rep.failed, 0, "{rep:?}");
+    assert_eq!(rep.failed, 1, "{rep:?}");
     assert_eq!(
         rep.assets,
         rep.rendered + rep.cached + rep.placeholders + rep.failed + rep.skipped

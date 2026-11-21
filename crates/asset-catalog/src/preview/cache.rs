@@ -20,6 +20,14 @@ pub fn thumb_path(dir: &Path, key: &str, renderer_version: u32, size: u32, ext: 
         .join(format!("{h}-r{renderer_version}-s{size}.{ext}"))
 }
 
+/// File of an SWF frame (contract v5 §19.26.5): `{h}-r{rv}-s{size}-f{frame}.png`, beside the
+/// render key's thumbnails (`h` = BLAKE3 of the render key, as in [`thumb_path`]).
+pub fn frame_path(dir: &Path, key: &str, renderer_version: u32, size: u32, frame: u32) -> PathBuf {
+    let h = blake3::hash(key.as_bytes()).to_hex();
+    dir.join(&h[..2])
+        .join(format!("{h}-r{renderer_version}-s{size}-f{frame}.png"))
+}
+
 // ------------------------------------------------------------------------------------------
 // `cache.sqlite3` access for thumbnails, failures and analysis rows.
 //
@@ -276,6 +284,63 @@ pub(crate) fn analysis_get_many(
         drop(st);
         Ok(out)
     })
+}
+
+/// The analysis lookup statement (one row per `(blob, analyzer)`).
+const ANALYSIS_GET: &str = "SELECT version, json FROM analysis WHERE blob = ?1 AND analyzer = ?2";
+
+/// A cache connection kept by its owner across calls (contract v5 §19.26.9,
+/// `preview::VersionLookup`), with its statements cached by the connection. The cache file is
+/// never renamed over, so holding it blocks nothing.
+pub(crate) struct HeldCache {
+    conn: Box<dyn Any + Send>,
+    pub(crate) path: PathBuf,
+}
+
+impl std::fmt::Debug for HeldCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeldCache")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The connection inside a box, typed by the function that opened it.
+fn held<C: 'static>(
+    _open: fn(&Path) -> Result<C, CoreError>,
+    b: &(dyn Any + Send),
+) -> Result<&C, CoreError> {
+    b.downcast_ref::<C>()
+        .ok_or_else(|| CoreError::Invalid("held cache connection of another type".into()))
+}
+
+impl HeldCache {
+    pub(crate) fn open(cache: &Path) -> Result<HeldCache, CoreError> {
+        Ok(HeldCache {
+            conn: Box::new(schema::open_cache(cache)?),
+            path: cache.to_path_buf(),
+        })
+    }
+
+    /// [`analysis_get_many`] on this connection (a cached statement).
+    pub(crate) fn analysis_get_many(
+        &self,
+        pairs: &[(String, String)],
+    ) -> Result<Vec<Option<(i64, String)>>, CoreError> {
+        let conn = held(schema::open_cache, &*self.conn)?;
+        let mut st = conn.prepare_cached(ANALYSIS_GET)?;
+        let mut out = Vec::with_capacity(pairs.len());
+        for (blob, analyzer) in pairs {
+            let mut rows = st.query_map([blob.as_str(), analyzer.as_str()], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?;
+            out.push(match rows.next() {
+                Some(r) => Some(r?),
+                None => None,
+            });
+        }
+        Ok(out)
+    }
 }
 
 /// Write `bytes` to `path` atomically (temp file in the same folder, then rename). A lost race

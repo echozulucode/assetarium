@@ -4,7 +4,8 @@ use crate::dto::AssetDetail;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PreviewSource {
-    /// glb > gltf > obj (pack-relative path of the representation, its format).
+    /// glb > gltf > obj > 3ds > stl > fbx (pack-relative path of the representation, its
+    /// format; `fbx` for both FBX format IDs, contract v5 §19.26.2).
     Model {
         format: String,
         path: String,
@@ -19,13 +20,14 @@ pub enum PreviewSource {
         path: String,
     },
     /// A §19.25.1 display format drawn by its own renderer (contract v5 §19.25.3): `svg`, `swf`,
-    /// `dxf`, `tmx`, `tsx`, `mat` (`stl` and `3ds` are [`PreviewSource::Model`]).
+    /// `dxf`, `tmx`, `tsx`, `mat` (`stl` and `3ds` are [`PreviewSource::Model`]); and `blend`
+    /// (the embedded thumbnail of a `.blend`, an asset of media `source`, §19.26.3).
     Format {
         /// Lowercase extension.
         ext: String,
         path: String,
     },
-    /// FBX-only models, sources, documents, archives, other.
+    /// Sources other than `.blend`, documents, archives, other.
     Placeholder {
         media: String,
         badge: String,
@@ -54,16 +56,26 @@ fn badge_of(format: &str) -> String {
     }
 }
 
-/// Model representations in preview order (contract v5 §19.25.3): glb > gltf > obj > 3ds > stl.
-const MODEL_ORDER: [&str; 5] = ["glb", "gltf", "obj", "3ds", "stl"];
+/// Model representations in preview order (contract v5 §19.25.3, §19.26.2): glb > gltf > obj >
+/// 3ds > stl > fbx.
+const MODEL_ORDER: [&str; 6] = ["glb", "gltf", "obj", "3ds", "stl", "fbx"];
 /// Other display formats (§19.25.1), in a fixed order for the rare multi-format asset.
 const FORMAT_ORDER: [&str; 6] = ["svg", "swf", "dxf", "tmx", "tsx", "mat"];
 
-/// Display formats whose render key covers fetched dependencies (`rk:`, §19.25.3).
-pub const DEP_FORMATS: [&str; 4] = ["tmx", "tsx", "3ds", "mat"];
+/// Formats whose render key covers fetched dependencies (`rk:`, §19.25.3, §19.26.2).
+pub const DEP_FORMATS: [&str; 5] = ["tmx", "tsx", "3ds", "mat", "fbx"];
 
-/// Display formats the `raster` viewer shows through the view sizes (§19.25.5).
-pub const RASTER_FORMATS: [&str; 5] = ["svg", "swf", "tmx", "dxf", "mat"];
+/// Formats the `raster` viewer shows through the view sizes (§19.25.5, §19.26.3).
+pub const RASTER_FORMATS: [&str; 6] = ["svg", "swf", "tmx", "dxf", "mat", "blend"];
+
+/// The FBX representation of an asset (contract v5 §19.26.2): format ID `fbx` before
+/// `fbx-unity`, each by its `.fbx` extension.
+fn fbx_rep(detail: &AssetDetail) -> Option<&crate::dto::RepDto> {
+    let is_fbx = |r: &&crate::dto::RepDto| rep_ext(&r.path).as_deref() == Some("fbx");
+    ["fbx", "fbx-unity"]
+        .iter()
+        .find_map(|f| detail.reps.iter().filter(is_fbx).find(|r| r.format == *f))
+}
 
 /// The lowercase extension of a representation path.
 fn rep_ext(path: &str) -> Option<String> {
@@ -86,11 +98,16 @@ fn choose_display(detail: &AssetDetail) -> Option<PreviewSource> {
     }
     let by_ext = |want: &str| exts.iter().find(|(e, _)| e == want).map(|(_, r)| *r);
     for f in MODEL_ORDER {
-        if let Some(r) = by_ext(f) {
+        let rep = if f == "fbx" {
+            fbx_rep(detail)
+        } else {
+            by_ext(f)
+        };
+        if let Some(r) = rep {
             return Some(PreviewSource::Model {
                 // glTF and OBJ keep their representation format ID (a model's texture
-                // companions are keyed by it); STL and 3DS are named by extension.
-                format: if matches!(f, "3ds" | "stl") {
+                // companions are keyed by it); STL, 3DS and FBX are named by extension.
+                format: if matches!(f, "3ds" | "stl" | "fbx") {
                     f.to_owned()
                 } else {
                     r.format.clone()
@@ -111,6 +128,7 @@ fn choose_display(detail: &AssetDetail) -> Option<PreviewSource> {
 pub fn dep_ext(source: &PreviewSource) -> Option<&str> {
     match source {
         PreviewSource::Model { format, .. } if format == "3ds" => Some("3ds"),
+        PreviewSource::Model { format, .. } if format == "fbx" => Some("fbx"),
         PreviewSource::Format { ext, .. } if DEP_FORMATS.contains(&ext.as_str()) => {
             Some(ext.as_str())
         }
@@ -130,7 +148,8 @@ pub fn source_path(source: &PreviewSource) -> Option<&str> {
     }
 }
 
-/// The source is shown by the `raster` viewer (§19.25.5): svg, swf, tmx, dxf, mat.
+/// The source is shown by the `raster` viewer (§19.25.5, §19.26.3): svg, swf, tmx, dxf, mat,
+/// blend.
 pub fn is_raster(source: &PreviewSource) -> bool {
     matches!(source, PreviewSource::Format { ext, .. } if RASTER_FORMATS.contains(&ext.as_str()))
 }
@@ -163,8 +182,21 @@ pub const DXF_KEY_REV: &str = "dxf@2";
 pub const SWF_FAILURE_REV: &str = "#swf2";
 
 /// A revised render key (contract v5 §19.26.12): `"rk:" + hex(BLAKE3(tag + "\n" + inner))`.
-pub fn rev_key(_tag: &str, _inner: &str) -> String {
-    todo!("WP-76C2: §19.26.12 source::rev_key")
+pub fn rev_key(tag: &str, inner: &str) -> String {
+    format!(
+        "rk:{}",
+        blake3::hash(format!("{tag}\n{inner}").as_bytes()).to_hex()
+    )
+}
+
+/// The format revision of a key (contract v5 §19.26.12): TMX keys wrapped in
+/// [`TMX_KEY_REV`], DXF keys in [`DXF_KEY_REV`]; every other key unchanged.
+pub fn revise_key(ext: &str, key: String) -> String {
+    match ext {
+        "tmx" => rev_key(TMX_KEY_REV, &key),
+        "dxf" => rev_key(DXF_KEY_REV, &key),
+        _ => key,
+    }
 }
 
 /// An OBJ's render key extended by the files its MTL maps resolve to outside its grouping
@@ -201,6 +233,19 @@ pub fn choose(detail: &AssetDetail) -> PreviewSource {
     if let Some(src) = choose_display(detail) {
         return src;
     }
+    // A `.blend` shows its embedded thumbnail (contract v5 §19.26.3); its media stays `source`.
+    if detail.media == "source" {
+        if let Some(r) = detail
+            .reps
+            .iter()
+            .find(|r| rep_ext(&r.path).as_deref() == Some("blend"))
+        {
+            return PreviewSource::Format {
+                ext: "blend".to_owned(),
+                path: r.path.clone(),
+            };
+        }
+    }
     let rep = |f: &str| detail.reps.iter().find(|r| r.format == f);
     let pick = |order: &[&str]| order.iter().find_map(|f| rep(f));
     match detail.media.as_str() {
@@ -211,13 +256,14 @@ pub fn choose(detail: &AssetDetail) -> PreviewSource {
                     path: r.path.clone(),
                 };
             }
-            // FBX-only (and anything else): the format badge, not rendered in v5.
-            placeholder(
-                rep("fbx")
-                    .or_else(|| rep("fbx-unity"))
-                    .map(|r| badge_of(&r.format))
-                    .unwrap_or_else(first_badge),
-            )
+            // FBX-only (contract v5 §19.26.2): the CPU renderer, `fbx` before `fbx-unity`.
+            if let Some(r) = fbx_rep(detail) {
+                return PreviewSource::Model {
+                    format: "fbx".to_owned(),
+                    path: r.path.clone(),
+                };
+            }
+            placeholder(first_badge())
         }
         "image" => pick(&IMAGE_ORDER).map_or_else(
             || placeholder(first_badge()),
@@ -288,16 +334,16 @@ pub(crate) fn render_key_with(
         // TSX and MAT here have no resolved dependencies (`PreviewService` passes them to
         // [`dep_key`]).
         PreviewSource::Model { format, path } if format == "stl" => rep_hash(path),
-        PreviewSource::Model { format, path } if format == "3ds" => {
-            dep_key("3ds", &rep_hash(path), &[])
+        PreviewSource::Model { format, path } if matches!(format.as_str(), "3ds" | "fbx") => {
+            dep_key(format, &rep_hash(path), &[])
         }
         PreviewSource::Model { format, path } => {
             composite_key("model", &rep_hash(path), detail, format, companion_hash)
         }
         PreviewSource::Format { ext, path } if DEP_FORMATS.contains(&ext.as_str()) => {
-            dep_key(ext, &rep_hash(path), &[])
+            revise_key(ext, dep_key(ext, &rep_hash(path), &[]))
         }
-        PreviewSource::Format { path, .. } => rep_hash(path),
+        PreviewSource::Format { ext, path } => revise_key(ext, rep_hash(path)),
     }
 }
 
@@ -396,10 +442,17 @@ mod tests {
             &[],
         );
         assert!(matches!(choose(&d), PreviewSource::Model { ref format, .. } if format == "glb"));
-        // FBX only: a placeholder keyed by media and badge
+        // FBX only: the FBX renderer, keyed by its (dependency) render key (§19.26.2)
         let d = detail("model", &[("fbx-unity", "a.fbx", "b3:02")], &[]);
         let s = choose(&d);
-        assert_eq!(render_key(&d, &s), "ph:model:FBX");
+        assert_eq!(
+            s,
+            PreviewSource::Model {
+                format: "fbx".into(),
+                path: "a.fbx".into()
+            }
+        );
+        assert_eq!(render_key(&d, &s), dep_key("fbx", "b3:02", &[]));
         // a BMFont: keyed by the descriptor and its page, so a changed page re-renders
         let d = detail("font", &[("fnt", "f.fnt", "b3:0f")], &[("fnt", "f_0.png")]);
         let s = choose(&d);

@@ -65,7 +65,7 @@ fn models_pack(e: &Env) {
             ("Art/other.png", synth::swatch(2)),
             ("Models/cube.glb", synth::model_glb("cube", 0)),
             ("Models/hostile.glb", bad),
-            ("Models/only.fbx", b"Kaydara FBX Binary  \0junk".to_vec()),
+            ("Models/only.dae", b"<COLLADA>junk".to_vec()),
             ("Audio/tone.wav", synth::wav(0.5)),
             ("Fonts/mini.ttf", synth::MINI_TTF.to_vec()),
         ],

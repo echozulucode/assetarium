@@ -8,13 +8,13 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use asset_catalog::config::{Config, Flags};
 use asset_catalog::dto::ResolvedFile;
-use asset_catalog::preview::Thumb;
+use asset_catalog::preview::{CardVersion, Thumb, VersionLookup};
 use asset_catalog::reader::{map_core, CatalogReader};
 use asset_catalog::CatalogError;
 use asset_core::search::catalog::{Catalog, Filters, StatusFilter};
@@ -26,7 +26,7 @@ use serde_json::Value;
 
 use crate::dto::*;
 use crate::jobs::{JobCtx, JobEmit, JobRunner, Jobs};
-use crate::thumbs::{default_workers, PreviewThumbs, RenderFn, ThumbPool, ThumbSource};
+use crate::thumbs::{default_workers, FrameRenderFn, PreviewThumbs, ThumbPool, ThumbSource};
 use crate::{AppCore, AppEvent, EventSink, StartOptions};
 
 mod catalog_admin;
@@ -203,24 +203,46 @@ pub(crate) struct Session {
     /// Card `thumbVersion`s of this snapshot by row (FE-7 M4), filled by `get_cards` and by a
     /// background pass after a search.
     versions: Mutex<Option<VersionMemo>>,
+    /// The card-version lookup of `get_cards` (contract v5 §19.26.9), opened with the session.
+    fg: Mutex<VersionLookup>,
+    /// The card-version lookup of the background pass: its own lock, so a card call never
+    /// waits for a background batch.
+    bg: Mutex<VersionLookup>,
+    /// While non-zero (an index sync is running), the lookups close their index session after
+    /// each call, so a rebuild's exclusive lock is never held up by them (see
+    /// [`Session::with_lookups_released`]).
+    lookups_paused: AtomicU32,
     /// The background pass over every row of the snapshot is running.
     versions_warming: AtomicBool,
     /// (epoch, generation) of the last snapshot the background pass finished.
     versions_warmed: Mutex<Option<(String, i64)>>,
 }
 
-/// Known `thumbVersion`s of one snapshot, by row. Only versions that are known are kept: a
-/// dependency format without its analysis row (or a MAT whose GUIDs need a read) is asked again
-/// on the next call, so a row that lands later is picked up within the same generation. Every
-/// other input of a version is in the index (generation) or a committed manifest (release).
+/// `thumbVersion`s of one snapshot, by row (contract v5 §19.26.9). `Known` and `Pending` are
+/// remembered for the snapshot (epoch, generation): a dependency card without its analysis row
+/// (or a MAT whose GUIDs need a read) is not asked again until the generation moves (an
+/// `analyze` that writes its row moves it) or its first thumbnail is served (its token then
+/// stands in). `Unknown` (an error) is asked again. Every other input of a version is in the
+/// index (generation) or a committed manifest (release).
 struct VersionMemo {
     epoch: String,
     generation: i64,
-    by_row: Vec<Option<[u8; VERSION_LEN]>>,
+    by_row: Vec<Slot>,
+}
+
+/// One row of a [`VersionMemo`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Slot {
+    #[default]
+    Unset,
+    Known([u8; VERSION_LEN]),
+    Pending,
 }
 
 /// `asset_catalog::preview::key_version` is 12 hex digits.
 const VERSION_LEN: usize = 12;
+/// A card-version lookup unused this long closes its index session (§19.26.9).
+const LOOKUP_IDLE: Duration = Duration::from_secs(1);
 /// Rows per batch of the background version pass.
 const VERSION_WARM_CHUNK: usize = 2000;
 
@@ -229,17 +251,29 @@ impl VersionMemo {
         self.generation == snap.generation() && self.epoch == snap.epoch()
     }
 
-    fn get(&self, row: u32) -> Option<String> {
-        let v = self.by_row.get(row as usize).copied().flatten()?;
-        std::str::from_utf8(&v).ok().map(str::to_owned)
+    /// The remembered version of `row`; `None` when it was never asked (or was `Unknown`).
+    fn get(&self, row: u32) -> Option<CardVersion> {
+        match self.by_row.get(row as usize).copied().unwrap_or_default() {
+            Slot::Unset => None,
+            Slot::Pending => Some(CardVersion::Pending),
+            Slot::Known(v) => std::str::from_utf8(&v)
+                .ok()
+                .map(|v| CardVersion::Known(v.to_owned())),
+        }
     }
 
-    fn put(&mut self, row: u32, v: &str) {
-        if let (Some(slot), Ok(b)) = (
-            self.by_row.get_mut(row as usize),
-            <[u8; VERSION_LEN]>::try_from(v.as_bytes()),
-        ) {
-            *slot = Some(b);
+    fn put(&mut self, row: u32, v: &CardVersion) {
+        let Some(slot) = self.by_row.get_mut(row as usize) else {
+            return;
+        };
+        match v {
+            CardVersion::Known(v) => {
+                if let Ok(b) = <[u8; VERSION_LEN]>::try_from(v.as_bytes()) {
+                    *slot = Slot::Known(b);
+                }
+            }
+            CardVersion::Pending => *slot = Slot::Pending,
+            CardVersion::Unknown => {}
         }
     }
 }
@@ -346,11 +380,15 @@ pub fn start_with(
 
     let core = Arc::new_cyclic(|me: &Weak<AppCore>| {
         let w = me.clone();
-        let render: RenderFn = Arc::new(move |asset: &str, size: u32| {
+        let render: FrameRenderFn = Arc::new(move |asset: &str, size: u32, frame: u32| {
             let core = w
                 .upgrade()
                 .ok_or_else(|| "unavailable: shutting down".to_owned())?;
-            render_thumb(&core, asset, size)
+            if frame == 0 {
+                render_thumb(&core, asset, size)
+            } else {
+                render_frame(&core, asset, size, frame)
+            }
         });
         AppCore {
             inner: Inner {
@@ -365,7 +403,7 @@ pub fn start_with(
                 platform,
                 session: RwLock::new(None),
                 setup_problem: RwLock::new(None),
-                pool: ThumbPool::new(workers, render),
+                pool: ThumbPool::with_frames(workers, render),
                 jobs: Jobs::new(),
                 tokens: Mutex::new(HashMap::new()),
                 last_generation: Mutex::new(None),
@@ -443,6 +481,11 @@ fn refresher(w: Weak<AppCore>, interval: Duration) {
         let Some(core) = w.upgrade() else { return };
         if core.inner.stop.load(Ordering::Relaxed) {
             return;
+        }
+        // An idle card lookup lets go of the index's read lock (§19.26.9), so a rebuild that
+        // another process or a job starts never waits on it for long.
+        if let Some(s) = core.inner.session() {
+            s.release_idle_lookups();
         }
         // While a job runs, at most every 30 s (H1); the job refreshes once more when it ends.
         let due = if core.inner.jobs.any_running() {
@@ -523,6 +566,12 @@ impl Inner {
             Some(t) => t.clone(),
             None => Arc::new(PreviewThumbs::new(&cfg)),
         };
+        // The card lookup is opened with the session (§19.26.9); a failure only means the first
+        // card call opens it.
+        let mut fg = VersionLookup::new();
+        if let Err(e) = fg.open(&reader) {
+            tracing::debug!("card versions: lookup not opened: {e}");
+        }
         Ok(Arc::new(Session {
             cfg,
             reader,
@@ -532,6 +581,9 @@ impl Inner {
             rigs: Mutex::new(None),
             rigs_build: Mutex::new(()),
             versions: Mutex::new(None),
+            fg: Mutex::new(fg),
+            bg: Mutex::new(VersionLookup::new()),
+            lookups_paused: AtomicU32::new(0),
             versions_warming: AtomicBool::new(false),
             versions_warmed: Mutex::new(None),
         }))
@@ -619,19 +671,25 @@ impl Inner {
 }
 
 impl Session {
-    /// `thumbVersion`s of `rows` (with their asset IDs) of `snap` (FE-7 M4): known versions
-    /// from the memo; then a single-file source from the snapshot itself; the rest from the
-    /// thumbnail source in one batch (one index session, at most one cache connection). New
-    /// versions are remembered.
-    fn card_versions(&self, snap: &Catalog, rows: &[(u32, &str)]) -> Vec<Option<String>> {
-        let mut out: Vec<Option<String>> = vec![None; rows.len()];
+    /// `thumbVersion`s of `rows` (with their asset IDs) of `snap` (FE-7 M4, contract v5
+    /// §19.26.9): remembered versions (known or pending) from the memo; then a single-file
+    /// source from the snapshot itself; the rest from the thumbnail source in one batch through
+    /// `lookup` (its index session and cache connection stay open between calls). New known and
+    /// pending versions are remembered for the snapshot.
+    fn card_versions(
+        &self,
+        snap: &Catalog,
+        rows: &[(u32, &str)],
+        lookup: &Mutex<VersionLookup>,
+    ) -> Vec<CardVersion> {
+        let mut out: Vec<CardVersion> = vec![CardVersion::Unknown; rows.len()];
         let mut miss: Vec<usize> = Vec::new();
         {
             let memo = self.versions.lock();
             let m = memo.as_ref().filter(|m| m.fits(snap));
             for (i, (row, _)) in rows.iter().enumerate() {
                 match m.and_then(|m| m.get(*row)) {
-                    Some(v) => out[i] = Some(v),
+                    Some(v) => out[i] = v,
                     None => miss.push(i),
                 }
             }
@@ -644,20 +702,27 @@ impl Session {
         for i in miss {
             match self.thumbs.snapshot_version(snap, rows[i].0) {
                 Some(v) => {
-                    out[i] = Some(v);
+                    out[i] = CardVersion::Known(v);
                     fresh.push(i);
                 }
                 None => need.push(i),
             }
         }
         if !need.is_empty() {
-            let ids: Vec<&str> = need.iter().map(|&i| rows[i].1).collect();
-            let got = guarded("thumbnail version", || {
-                Ok(self.thumbs.versions(&self.reader, &ids))
-            })
-            .unwrap_or_default();
+            let asked: Vec<(u32, &str)> = need.iter().map(|&i| rows[i]).collect();
+            let got = {
+                let mut l = lookup.lock();
+                let got = guarded("thumbnail version", || {
+                    Ok(self.thumbs.versions(&mut l, &self.reader, snap, &asked))
+                })
+                .unwrap_or_default();
+                if self.lookups_paused.load(Ordering::Acquire) > 0 {
+                    l.release();
+                }
+                got
+            };
             for (&i, v) in need.iter().zip(got) {
-                if v.is_some() {
+                if v != CardVersion::Unknown {
                     fresh.push(i);
                 }
                 out[i] = v;
@@ -669,17 +734,37 @@ impl Session {
                 *memo = Some(VersionMemo {
                     epoch: snap.epoch().to_owned(),
                     generation: snap.generation(),
-                    by_row: vec![None; snap.asset_count()],
+                    by_row: vec![Slot::Unset; snap.asset_count()],
                 });
             }
             let m = memo.as_mut().expect("set above");
             for i in fresh {
-                if let Some(v) = &out[i] {
-                    m.put(rows[i].0, v);
-                }
+                m.put(rows[i].0, &out[i]);
             }
         }
         out
+    }
+
+    /// Close a card-version lookup that has not been used for [`LOOKUP_IDLE`] (never waits for
+    /// one that is in use).
+    pub(crate) fn release_idle_lookups(&self) {
+        for l in [&self.fg, &self.bg] {
+            if let Some(mut g) = l.try_lock() {
+                g.release_if_idle(LOOKUP_IDLE);
+            }
+        }
+    }
+
+    /// Run `f` (an index sync) with both card-version lookups closed, and keep them from holding
+    /// the index's read lock until it returns (contract v5 §19.26.9): a rebuild that the sync
+    /// starts must never wait for a lookup that is only reopened by the next card call.
+    pub(crate) fn with_lookups_released<R>(&self, f: impl FnOnce() -> R) -> R {
+        self.lookups_paused.fetch_add(1, Ordering::AcqRel);
+        self.fg.lock().release();
+        self.bg.lock().release();
+        let r = f();
+        self.lookups_paused.fetch_sub(1, Ordering::AcqRel);
+        r
     }
 
     /// Fill the version memo for every row of the current snapshot on a background thread, in
@@ -720,7 +805,7 @@ impl Session {
                             .collect()
                     };
                     if !pairs.is_empty() {
-                        s.card_versions(&snap, &pairs);
+                        s.card_versions(&snap, &pairs, &s.bg);
                     }
                     start = end;
                     std::thread::sleep(t.elapsed().max(Duration::from_millis(1)));
@@ -728,6 +813,8 @@ impl Session {
                 if complete {
                     *s.versions_warmed.lock() = Some((snap.epoch().to_owned(), snap.generation()));
                 }
+                // The pass is over: its index session must not hold the read lock meanwhile.
+                s.bg.lock().release();
                 s.versions_warming.store(false, Ordering::Release);
             });
         if spawned.is_err() {
@@ -779,7 +866,8 @@ impl AppCore {
         let Some(s) = self.inner.session() else {
             return Ok(false);
         };
-        s.reader.refresh_now().map_err(cat_err)?;
+        s.with_lookups_released(|| s.reader.refresh_now())
+            .map_err(cat_err)?;
         Ok(self.inner.check_generation(&s))
     }
 
@@ -879,6 +967,20 @@ fn render_thumb(core: &AppCore, asset: &str, size: u32) -> Result<Thumb, String>
     .map_err(|e| e.to_string())?;
     core.inner.remember_token(asset, &t);
     Ok(t)
+}
+
+/// An SWF frame on a pool thread (contract v5 §19.26.5): rendered on demand, never by jobs.
+fn render_frame(core: &AppCore, asset: &str, size: u32, frame: u32) -> Result<Thumb, String> {
+    let s = core
+        .inner
+        .session()
+        .ok_or_else(|| "no_catalog: no catalog is open".to_owned())?;
+    guarded("frame rendering", || {
+        s.thumbs
+            .frame(&s.reader, asset, size, frame)
+            .map_err(cat_err)
+    })
+    .map_err(|e| e.to_string())
 }
 
 // ------------------------------------------------------------------------------- commands
@@ -1136,12 +1238,12 @@ pub fn get_cards(
     let hits = snap.hits_for_rows(rows, query.filter(|q| !q.trim().is_empty()));
     // `thumbVersion` (contract v5 §19.25.8 item 4 as narrowed by §19.25.9 item 1): the render
     // key's version, known from the catalog and the cache; `get_cards` never reads pack files.
-    // A dependency format (3DS, TMX, TSX, MAT) whose key needs a read has the token of the last
-    // thumbnail served, and an empty version until its analysis row exists or a thumbnail is
-    // served. The token is the same version once served (`protocol::thumb_token`), so the two
-    // never disagree.
-    // FE-7 M4: from the per-snapshot memo, the rest in one batch (one index session and at
-    // most one cache connection per call, not per card).
+    // A dependency format (3DS, TMX, TSX, MAT, FBX) whose key needs a read is pending: it has
+    // the token of the last thumbnail served, and an empty version until the first generation
+    // after its analysis row exists or its first thumbnail is served (§19.26.9). The token is
+    // the same version once served (`protocol::thumb_token`), so the two never disagree.
+    // FE-7 M4 and §19.26.9: from the per-snapshot memo (known and pending), the rest in one
+    // batch over the session's card lookup (connections kept open between calls).
     let wanted: Vec<(usize, (u32, &str))> = rows
         .iter()
         .zip(&hits)
@@ -1150,8 +1252,8 @@ pub fn get_cards(
         .collect();
     let pairs: Vec<(u32, &str)> = wanted.iter().map(|(_, p)| *p).collect();
     let mut versions: Vec<Option<String>> = vec![None; hits.len()];
-    for ((i, _), v) in wanted.iter().zip(s.card_versions(&snap, &pairs)) {
-        versions[*i] = v;
+    for ((i, _), v) in wanted.iter().zip(s.card_versions(&snap, &pairs, &s.fg)) {
+        versions[*i] = v.known();
     }
     let tokens = core.inner.tokens.lock();
     let cards = rows
@@ -1388,10 +1490,13 @@ fn viewer_source(
     if !available {
         return none_view("pack root unavailable on this machine");
     }
-    // Display formats (contract v5 §19.25.5) before the media rules, as the thumbnail chooses.
+    // Display formats (contract v5 §19.25.5) before the media rules, as the thumbnail chooses;
+    // and a `.blend` source, shown by its embedded thumbnail (§19.26.3).
     let display = detail.reps.iter().any(|r| {
-        asset_core::formats::ext_of(&r.path)
-            .is_some_and(|e| asset_core::formats::display_format(&e).is_some())
+        asset_core::formats::ext_of(&r.path).is_some_and(|e| {
+            asset_core::formats::display_format(&e).is_some()
+                || (e == "blend" && detail.media == "source")
+        })
     });
     if display {
         if let Some(v) = format_viewer(s, detail, analysis) {
@@ -1460,6 +1565,24 @@ fn viewer_source(
                 v.duration_ms = fact(r, "duration_ms").and_then(Value::as_u64);
             }
             _ => {}
+        }
+    }
+    // OBJ (contract v5 §19.26.8): an MTL map named by a DOS 8.3 alias that resolves to a file of
+    // another name is listed as that file plus the alias it is asked for by.
+    if format == "obj" && v.main.is_some() {
+        match asset_catalog::preview::obj_aliases(&s.reader, &detail.id) {
+            Ok(aliases) => {
+                for (alias, e) in aliases {
+                    let rel = e.rel.as_str();
+                    v.files.push(PackFile {
+                        rel: rel.to_owned(),
+                        pack_path: crate::protocol::pack_path(&detail.pack, rel),
+                        size: e.size,
+                        alias: Some(alias),
+                    });
+                }
+            }
+            Err(e) => tracing::debug!("OBJ aliases of {}: {e}", detail.id),
         }
     }
     if v.main.is_none() {
@@ -1553,26 +1676,67 @@ fn format_viewer(
                 v.grid = tsx_grid(r);
             }
         }
+        "blend" => {
+            // Contract v5 §19.26.3: the embedded `TEST` thumbnail at one view size; a current
+            // row that found none says so instead.
+            let thumb = rep
+                .filter(|r| matches!(r.status.as_str(), "ok" | "partial"))
+                .map(|r| facts_obj(r, "thumbnail"));
+            if let Some(None) = thumb {
+                return Some(none_view("no embedded thumbnail"));
+            }
+            let t = thumb.flatten();
+            v.kind = "raster".into();
+            v.view = Some(RasterViewDto {
+                sizes: vec![BLEND_VIEW_SIZE],
+                version: fv.version(),
+                width: t.and_then(|t| as_u32(t.get("width"))),
+                height: t.and_then(|t| as_u32(t.get("height"))),
+                timeline: None,
+            });
+        }
         _ => {
             v.kind = "raster".into();
-            // Intrinsic px: SVG size, SWF stage, TMX map px; none for DXF (and MAT).
+            // Intrinsic px: SVG size, SWF stage, TMX map px (`map_rect`, §19.26.6); none for
+            // DXF (and MAT).
             let (width, height) = match (fv.ext.as_str(), rep) {
                 ("svg" | "swf" | "tmx", Some(r)) => {
                     (as_u32(fact(r, "width")), as_u32(fact(r, "height")))
                 }
                 _ => (None, None),
             };
+            // SWF frames (§19.26.5): the scrubber's timeline for N >= 2, from the current row
+            // or the file.
+            let timeline = if fv.ext == "swf" {
+                match asset_catalog::preview::swf_view_timeline(&s.reader, &detail.id) {
+                    Ok(t) => t.map(|t| TimelineDto {
+                        frames: t.frames,
+                        frame_rate: t.frame_rate,
+                        sample: t.sample,
+                        sizes: crate::protocol::FRAME_SIZES.to_vec(),
+                    }),
+                    Err(e) => {
+                        tracing::debug!("SWF timeline of {}: {e}", detail.id);
+                        None
+                    }
+                }
+            } else {
+                None
+            };
             v.view = Some(RasterViewDto {
                 sizes: asset_catalog::preview::VIEW_SIZES.to_vec(),
                 version: fv.version(),
                 width,
                 height,
-                timeline: None,
+                timeline,
             });
         }
     }
     Some(v)
 }
+
+/// The one view size of a `.blend`'s embedded thumbnail (contract v5 §19.26.3).
+const BLEND_VIEW_SIZE: u32 = 1024;
 
 /// Most triangles an STL or 3DS may have to open in the 3D viewer (FE-7 H2).
 pub const MAX_VIEWER_TRIANGLES: u64 = 2_000_000;

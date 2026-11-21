@@ -373,14 +373,32 @@ fn dep_analyzer(ext: &str) -> Option<(&'static str, u32)> {
     asset_analyze::analyzer_for(ext)
 }
 
-/// [`DepRow`] of a row `(version, json)` when it is of the analyzer's current version.
-fn dep_row_of(row: Option<(i64, String)>, version: u32) -> Option<DepRow> {
+/// [`DepRow`] of a row `(version, json)` of `analyzer` when it is of the analyzer's current
+/// version. An `fbx` row names its textures in `facts.textures[].lookup` (contract v5 §19.26.2:
+/// non-empty, first occurrence only, in fact order, as `asset_analyze::deps("fbx")` gives them);
+/// every other dependency analyzer in `facts.deps[].uri`.
+fn dep_row_of(row: Option<(i64, String)>, analyzer: &str, version: u32) -> Option<DepRow> {
     let (v, json) = row?;
     if v != i64::from(version) {
         return None;
     }
     let env = asset_core::facts::parse_envelope(&json)?;
     let mut out = DepRow::default();
+    if analyzer == "fbx" {
+        for l in env
+            .facts
+            .get("textures")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t.get("lookup").and_then(serde_json::Value::as_str))
+        {
+            if !l.is_empty() && !out.uris.iter().any(|u| u == l) {
+                out.uris.push(l.to_owned());
+            }
+        }
+        return Some(out);
+    }
     for d in env
         .facts
         .get("deps")
@@ -410,7 +428,7 @@ fn analysis_deps(cache_db: &std::path::Path, blob: &str, ext: &str) -> Option<De
     let (analyzer, version) = dep_analyzer(ext)?;
     let rows =
         cache::analysis_get_many(cache_db, &[(blob.to_owned(), analyzer.to_owned())]).ok()?;
-    dep_row_of(rows.into_iter().next().flatten(), version)
+    dep_row_of(rows.into_iter().next().flatten(), analyzer, version)
 }
 
 /// `target` relative to the folder of `base` (both URIs as written, `\\` read as `/`), `.` and
@@ -507,7 +525,34 @@ pub enum SnapshotVersion {
 pub fn snapshot_thumb_version(
     asset: &asset_core::search::catalog::AssetReps<'_>,
 ) -> SnapshotVersion {
-    let rec = AssetRecord {
+    let rec = snapshot_record(asset);
+    let detail = detail_of(&rec);
+    let src = source::choose(&detail);
+    let single = match &src {
+        source::PreviewSource::Placeholder { .. }
+        | source::PreviewSource::Image { .. }
+        | source::PreviewSource::Audio { .. } => true,
+        source::PreviewSource::Model { format, .. } => format == "stl",
+        source::PreviewSource::Font { path } => rec
+            .reps
+            .iter()
+            .find(|r| r.rel == *path)
+            .is_some_and(|r| r.format != "fnt"),
+        source::PreviewSource::Format { .. } => source::dep_ext(&src).is_none(),
+    };
+    if !single {
+        return SnapshotVersion::NeedsIndex;
+    }
+    SnapshotVersion::Known(key_version(&source::render_key_with(
+        &detail,
+        &src,
+        &|_| None,
+    )))
+}
+
+/// The index record a snapshot row can stand for: ID, media, status and representations only.
+fn snapshot_record(asset: &asset_core::search::catalog::AssetReps<'_>) -> AssetRecord {
+    AssetRecord {
         id: asset.id.to_owned(),
         handle: String::new(),
         redirected_from: None,
@@ -542,29 +587,7 @@ pub fn snapshot_thumb_version(
         tags: Vec::new(),
         facets: Vec::new(),
         kits: Vec::new(),
-    };
-    let detail = detail_of(&rec);
-    let src = source::choose(&detail);
-    let single = match &src {
-        source::PreviewSource::Placeholder { .. }
-        | source::PreviewSource::Image { .. }
-        | source::PreviewSource::Audio { .. } => true,
-        source::PreviewSource::Model { format, .. } => format == "stl",
-        source::PreviewSource::Font { path } => rec
-            .reps
-            .iter()
-            .find(|r| r.rel == *path)
-            .is_some_and(|r| r.format != "fnt"),
-        source::PreviewSource::Format { .. } => source::dep_ext(&src).is_none(),
-    };
-    if !single {
-        return SnapshotVersion::NeedsIndex;
     }
-    SnapshotVersion::Known(key_version(&source::render_key_with(
-        &detail,
-        &src,
-        &|_| None,
-    )))
 }
 
 /// A card's thumbnail version as a [`VersionLookup`] sees it (contract v5 §19.26.9).
@@ -582,111 +605,289 @@ pub enum CardVersion {
 /// Card-version lookups that keep one index read connection and one cache connection open
 /// across calls, with prepared statements cached (contract v5 §19.26.9). Reopened when (index
 /// path, epoch) changes, or after an error. Opaque and `Send`.
-#[derive(Debug)]
+///
+/// The index session holds the index's shared read lock while it is open, so a rebuild (which
+/// renames a new file over the index) waits until [`VersionLookup::release`]: an owner that keeps
+/// a lookup between calls must release it before it syncs the index, and when it sits idle
+/// ([`VersionLookup::release_if_idle`]; the app does both). A session older than [`MAX_HOLD`]
+/// is reopened by the next call, so a rebuild waiting for the lock gets it then.
+#[derive(Debug, Default)]
 pub struct VersionLookup {
-    _private: (),
+    index: Option<crate::reader::HeldIndex>,
+    cache: Option<cache::HeldCache>,
+    last_used: Option<Instant>,
+}
+
+/// Longest a [`VersionLookup`] reuses one index session before it opens a fresh one.
+pub const MAX_HOLD: Duration = Duration::from_secs(2);
+
+/// Asset rows read from the index by every [`VersionLookup`] of this process (for tests and
+/// probes: the `pending_memo` acceptance counts them).
+static VERSION_INDEX_ROWS: AtomicU64 = AtomicU64::new(0);
+
+/// Asset rows the card-version lookups of this process have read from the index so far.
+#[doc(hidden)]
+pub fn version_index_rows() -> u64 {
+    VERSION_INDEX_ROWS.load(Ordering::Relaxed)
 }
 
 impl VersionLookup {
     /// Opens nothing; the first [`VersionLookup::versions`] call opens the connections.
     pub fn new() -> VersionLookup {
-        todo!("WP-76C2: §19.26.9 VersionLookup::new")
+        VersionLookup {
+            index: None,
+            cache: None,
+            last_used: None,
+        }
     }
 
-    /// One [`CardVersion`] per ID, in order (§19.26.9).
-    pub fn versions(&mut self, _reader: &CatalogReader, _ids: &[&str]) -> Vec<CardVersion> {
-        todo!("WP-76C2: §19.26.9 VersionLookup::versions")
+    /// [`VersionLookup::release`] when the index session has not been used for `idle`.
+    pub fn release_if_idle(&mut self, idle: Duration) -> bool {
+        let quiet = self.last_used.is_none_or(|t| t.elapsed() >= idle);
+        if self.index.is_some() && quiet {
+            self.release();
+            return true;
+        }
+        false
+    }
+
+    /// Open the index session and the cache connection now (the app opens its card lookup when
+    /// the session opens, so the first cards do not pay for it).
+    pub fn open(&mut self, reader: &CatalogReader) -> Result<(), CatalogError> {
+        self.index_for(reader).map_err(crate::reader::map_core)?;
+        self.cache_for(reader).map_err(crate::reader::map_core)?;
+        self.last_used = Some(Instant::now());
+        Ok(())
+    }
+
+    /// Close both connections and release the index's read lock.
+    pub fn release(&mut self) {
+        self.index = None;
+        self.cache = None;
+    }
+
+    /// The index session is open (it holds the read lock).
+    pub fn is_open(&self) -> bool {
+        self.index.is_some()
+    }
+
+    fn index_for(
+        &mut self,
+        reader: &CatalogReader,
+    ) -> Result<&crate::reader::HeldIndex, asset_core::CoreError> {
+        let path = &reader.config().index;
+        let snap = reader.snapshot();
+        let fresh = self.index.as_ref().is_some_and(|h| {
+            h.path == *path && h.epoch == snap.epoch() && h.opened.elapsed() < MAX_HOLD
+        });
+        if !fresh {
+            // The old session (and its lock) goes before the new one is taken.
+            self.index = None;
+            self.index = Some(crate::reader::HeldIndex::open(path)?);
+        }
+        Ok(self.index.as_ref().expect("opened above"))
+    }
+
+    fn cache_for(
+        &mut self,
+        reader: &CatalogReader,
+    ) -> Result<&cache::HeldCache, asset_core::CoreError> {
+        let path = &reader.config().cache;
+        if self.cache.as_ref().is_none_or(|c| c.path != *path) {
+            self.cache = None;
+            self.cache = Some(cache::HeldCache::open(path)?);
+        }
+        Ok(self.cache.as_ref().expect("opened above"))
+    }
+
+    /// One [`CardVersion`] per ID, in order (§19.26.9). Never reads asset files. An error closes
+    /// both connections (the next call opens them again) and answers `Unknown`.
+    pub fn versions(&mut self, reader: &CatalogReader, ids: &[&str]) -> Vec<CardVersion> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        let r = self.try_versions(reader, ids);
+        self.last_used = Some(Instant::now());
+        match r {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::debug!("thumbnail versions: {e}");
+                self.release();
+                vec![CardVersion::Unknown; ids.len()]
+            }
+        }
+    }
+
+    /// [`VersionLookup::versions`] for rows of the snapshot `snap` (with their asset IDs), as
+    /// `get_cards` asks: a dependency source whose current analysis row is missing is `Pending`
+    /// from the snapshot's representations and one cache lookup, without reading the index
+    /// (contract v5 §19.26.9; `prepare` answers the same without a row). Every other row (and a
+    /// row whose ID is not the snapshot's) goes through [`VersionLookup::versions`].
+    pub fn versions_rows(
+        &mut self,
+        reader: &CatalogReader,
+        snap: &asset_core::search::catalog::Catalog,
+        rows: &[(u32, &str)],
+    ) -> Vec<CardVersion> {
+        let mut out: Vec<Option<CardVersion>> = vec![None; rows.len()];
+        let mut cand: Vec<(usize, (String, String), u32)> = Vec::new();
+        for (i, (row, id)) in rows.iter().enumerate() {
+            let Some(a) = snap.asset_reps(*row).filter(|a| a.id == *id) else {
+                continue;
+            };
+            let rec = snapshot_record(&a);
+            let detail = detail_of(&rec);
+            let src = source::choose(&detail);
+            let (Some(ext), Some(path)) = (source::dep_ext(&src), source::source_path(&src)) else {
+                continue;
+            };
+            let Some(rep) = rec
+                .reps
+                .iter()
+                .find(|r| r.rel == path)
+                .filter(|r| entry_of(r).is_some())
+            else {
+                continue;
+            };
+            let Some((analyzer, version)) = dep_analyzer(ext) else {
+                continue;
+            };
+            cand.push((i, (rep.hash.clone(), analyzer.to_owned()), version));
+        }
+        if !cand.is_empty() {
+            let pairs: Vec<(String, String)> = cand.iter().map(|c| c.1.clone()).collect();
+            match self
+                .cache_for(reader)
+                .and_then(|c| c.analysis_get_many(&pairs))
+            {
+                Ok(got) => {
+                    for ((i, (_, analyzer), version), row) in cand.iter().zip(got) {
+                        if dep_row_of(row, analyzer, *version).is_none() {
+                            out[*i] = Some(CardVersion::Pending);
+                        }
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!("thumbnail versions: {e}");
+                    self.cache = None;
+                }
+            }
+        }
+        let rest: Vec<usize> = (0..rows.len()).filter(|i| out[*i].is_none()).collect();
+        if rest.is_empty() {
+            self.last_used = Some(Instant::now());
+        } else {
+            let ids: Vec<&str> = rest.iter().map(|&i| rows[i].1).collect();
+            for (i, v) in rest.into_iter().zip(self.versions(reader, &ids)) {
+                out[i] = Some(v);
+            }
+        }
+        out.into_iter()
+            .map(|v| v.unwrap_or(CardVersion::Unknown))
+            .collect()
+    }
+
+    fn try_versions(
+        &mut self,
+        reader: &CatalogReader,
+        ids: &[&str],
+    ) -> Result<Vec<CardVersion>, asset_core::CoreError> {
+        let recs = self.index_for(reader)?.asset_rows_many(ids)?;
+        VERSION_INDEX_ROWS.fetch_add(ids.len() as u64, Ordering::Relaxed);
+        let limits = render_limits();
+        // The analysis rows of the dependency sources, fetched together.
+        let mut wanted: Vec<(String, String)> = Vec::new();
+        let mut versions: Vec<u32> = Vec::new();
+        let mut objs: Vec<&str> = Vec::new();
+        for rec in recs.iter().flatten() {
+            let detail = detail_of(rec);
+            let src = source::choose(&detail);
+            if matches!(&src, source::PreviewSource::Model { format, .. } if format == "obj") {
+                objs.push(rec.id.as_str());
+            }
+            let (Some(ext), Some(path)) = (source::dep_ext(&src), source::source_path(&src)) else {
+                continue;
+            };
+            let (Some(rep), Some((analyzer, version))) =
+                (rec.reps.iter().find(|r| r.rel == path), dep_analyzer(ext))
+            else {
+                continue;
+            };
+            wanted.push((rep.hash.clone(), analyzer.to_owned()));
+            versions.push(version);
+        }
+        let rows: HashMap<(String, String), DepRow> = if wanted.is_empty() {
+            HashMap::new()
+        } else {
+            let got = self.cache_for(reader)?.analysis_get_many(&wanted)?;
+            wanted
+                .into_iter()
+                .zip(got)
+                .zip(versions)
+                .filter_map(|((k, row), v)| dep_row_of(row, &k.1, v).map(|d| (k, d)))
+                .collect()
+        };
+        let maps = if objs.is_empty() {
+            HashMap::new()
+        } else {
+            self.index_for(reader)?.unresolved_obj_maps(&objs)?
+        };
+        let obj_maps = |id: &str| maps.get(id).cloned().unwrap_or_default();
+        let lookup = |blob: &str, ext: &str| -> Option<DepRow> {
+            let (analyzer, _) = dep_analyzer(ext)?;
+            rows.get(&(blob.to_owned(), analyzer.to_owned())).cloned()
+        };
+        Ok(recs
+            .into_iter()
+            .map(|rec| {
+                let Some(rec) = rec else {
+                    return CardVersion::Unknown;
+                };
+                match prepare_rec(reader, rec, false, &limits, &lookup, &obj_maps) {
+                    Ok(Some(p)) => CardVersion::Known(key_version(&p.key)),
+                    Ok(None) => CardVersion::Pending,
+                    Err(e) => {
+                        tracing::debug!("thumbnail version: {e}");
+                        CardVersion::Unknown
+                    }
+                }
+            })
+            .collect())
     }
 }
 
-impl Default for VersionLookup {
-    fn default() -> Self {
-        VersionLookup::new()
+impl CardVersion {
+    /// The version when it is known.
+    pub fn known(self) -> Option<String> {
+        match self {
+            CardVersion::Known(v) => Some(v),
+            CardVersion::Pending | CardVersion::Unknown => None,
+        }
     }
 }
 
 /// The 8.3 alias pairs of an OBJ asset (contract v5 §19.26.8): `(joined key, resolved file)`,
 /// the same list the thumbnail uses (`Prepared.aliases`). The joined key is the `RelPath::key()`
-/// form `joined_key` gives (`/`-separated, lowercased).
+/// form `joined_key` gives (`/`-separated, lowercased). Empty for any other asset. Reads the
+/// index and the manifest only, never the pack folder.
 pub fn obj_aliases(
-    _reader: &CatalogReader,
-    _asset: &str,
+    reader: &CatalogReader,
+    asset: &str,
 ) -> Result<Vec<(String, FileEntry)>, CatalogError> {
-    todo!("WP-76C2: §19.26.8 obj_aliases")
+    Ok(prepare_mode(reader, asset, false, &render_limits())?
+        .map(|p| p.aliases)
+        .unwrap_or_default())
 }
 
-/// [`thumb_version`] of many assets by ID in one pass (FE-7 M4, `get_cards`): one index read
-/// session for every asset's rows, and (only when some asset is a dependency format) one cache
-/// connection and one batched lookup of their analysis rows. `None` where [`thumb_version`]
-/// gives `None` or an error (unknown ID included).
+/// [`thumb_version`] of many assets by ID in one pass (FE-7 M4): a temporary [`VersionLookup`]
+/// (one index read session for every asset's rows, and only when some asset is a dependency
+/// format one cache connection). `None` where [`thumb_version`] gives `None` or an error
+/// (unknown ID included).
 pub fn thumb_versions(reader: &CatalogReader, ids: &[&str]) -> Vec<Option<String>> {
-    let recs = match reader.asset_rows_many(ids) {
-        Ok(r) => r,
-        Err(e) => {
-            tracing::debug!("thumbnail versions: {e}");
-            return vec![None; ids.len()];
-        }
-    };
-    let limits = render_limits();
-    // The analysis rows of the dependency sources, fetched together.
-    let mut wanted: Vec<(String, String)> = Vec::new();
-    let mut versions: Vec<u32> = Vec::new();
-    let mut objs: Vec<&str> = Vec::new();
-    for rec in recs.iter().flatten() {
-        let detail = detail_of(rec);
-        let src = source::choose(&detail);
-        if matches!(&src, source::PreviewSource::Model { format, .. } if format == "obj") {
-            objs.push(rec.id.as_str());
-        }
-        let Some(ext) = source::dep_ext(&src) else {
-            continue;
-        };
-        let Some(path) = source::source_path(&src) else {
-            continue;
-        };
-        let (Some(rep), Some((analyzer, version))) =
-            (rec.reps.iter().find(|r| r.rel == path), dep_analyzer(ext))
-        else {
-            continue;
-        };
-        wanted.push((rep.hash.clone(), analyzer.to_owned()));
-        versions.push(version);
-    }
-    let cache_db = &reader.config().cache;
-    let _db = (!wanted.is_empty()).then(|| cache::Session::open(cache_db));
-    let rows: HashMap<(String, String), DepRow> = if wanted.is_empty() {
-        HashMap::new()
-    } else {
-        let got = cache::analysis_get_many(cache_db, &wanted)
-            .unwrap_or_else(|_| vec![None; wanted.len()]);
-        wanted
-            .into_iter()
-            .zip(got)
-            .zip(versions)
-            .filter_map(|((k, row), v)| dep_row_of(row, v).map(|d| (k, d)))
-            .collect()
-    };
-    let maps = if objs.is_empty() {
-        HashMap::new()
-    } else {
-        reader.unresolved_obj_maps(&objs).unwrap_or_default()
-    };
-    let obj_maps = |id: &str| maps.get(id).cloned().unwrap_or_default();
-    let lookup = |blob: &str, ext: &str| -> Option<DepRow> {
-        let (analyzer, _) = dep_analyzer(ext)?;
-        rows.get(&(blob.to_owned(), analyzer.to_owned())).cloned()
-    };
-    recs.into_iter()
-        .map(|rec| {
-            let rec = rec?;
-            match prepare_rec(reader, rec, false, &limits, &lookup, &obj_maps) {
-                Ok(p) => p.map(|p| key_version(&p.key)),
-                Err(e) => {
-                    tracing::debug!("thumbnail version: {e}");
-                    None
-                }
-            }
-        })
+    VersionLookup::new()
+        .versions(reader, ids)
+        .into_iter()
+        .map(CardVersion::known)
         .collect()
 }
 
@@ -897,6 +1098,16 @@ fn prepare_rec(
                 Some(format.clone()),
             )
         }
+        // FBX (contract v5 §19.26.2): its textures are dependencies, fetched from the whole
+        // manifest; the legend names the representation's own format ID.
+        source::PreviewSource::Model { format, path } if format == "fbx" => {
+            let rep = rep_at(path);
+            (
+                rep.and_then(entry_of),
+                Vec::new(),
+                rep.map(|r| r.format.clone()),
+            )
+        }
         source::PreviewSource::Format { path, .. } => {
             let rep = rep_at(path);
             (
@@ -943,11 +1154,16 @@ fn prepare_rec(
     // renderer will fetch, from the analysis row or (without one) the source bytes.
     let mut deps = None;
     if let (Some(ext), Some(m)) = (source::dep_ext(&src), main.as_ref()) {
+        let blob = m.hash.to_string();
+        let row = dep_row(&blob, ext);
+        // Without a row the key needs a read: nothing more to look up (not even the manifest)
+        // when reading is not allowed (contract v5 §19.26.9: a pending card).
+        if row.is_none() && !may_read {
+            return Ok(None);
+        }
         let pack: Option<PackId> = rec.pack.parse().ok();
         let files = manifest_files(reader.catalog_dir(), &rec.pack, &rec.release);
         if let (Some(files), Some(pack)) = (files, pack) {
-            let blob = m.hash.to_string();
-            let row = dep_row(&blob, ext);
             let has_row = row.is_some();
             let guid_targets = row
                 .as_ref()
@@ -1051,7 +1267,7 @@ fn prepare_rec(
                 .filter(|d| d.rel.is_some())
                 .map(|d| (d.uri.clone(), d.hash.clone()))
                 .collect();
-            key = source::dep_key(ext, &blob, &pairs);
+            key = source::revise_key(ext, source::dep_key(ext, &blob, &pairs));
             drop(view);
             deps = Some(DepPlan { files, deps: out });
         }
@@ -1128,7 +1344,8 @@ fn prepare_rec(
 
 /// The display-format part of an asset's detail view (contract v5 §19.25.5): the shown
 /// representation, its render key and resolved dependencies. `None` for assets without a
-/// §19.25.1 representation. May read the source (no analysis row) and `.meta` files.
+/// §19.25.1 representation (a `.blend` source has one too, §19.26.3; an FBX model does not: it
+/// keeps the 3D viewer). May read the source (no analysis row) and `.meta` files.
 pub fn format_view(
     reader: &CatalogReader,
     asset: &str,
@@ -1200,6 +1417,8 @@ fn render_source(
                 // Contract v5 §19.25.3.
                 "stl" => asset_render::mesh::render_stl(&bytes, &opts),
                 "3ds" => asset_render::mesh::render_3ds(&bytes, &fetch, &opts),
+                // Contract v5 §19.26.2: textures only through `fetch`, by their lookups.
+                "fbx" => asset_render::fbx::render_fbx(&bytes, &fetch, &opts),
                 _ => model::render_gltf(&bytes, &fetch, &opts),
             }
         }
@@ -1213,6 +1432,7 @@ fn render_source(
             ),
             "swf" => asset_render::swf::render_swf(&bytes, size),
             "dxf" => asset_render::drawing::render_dxf(&bytes, size),
+            "blend" => asset_render::blend::render_blend(&bytes, size),
             "tmx" => asset_render::tilemap::render_tmx(&bytes, &fetch, size),
             "tsx" => asset_render::tilemap::render_tsx(&bytes, &fetch, size),
             "mat" => asset_render::material::render_unity_mat(&bytes, &fetch, size),
@@ -1382,12 +1602,115 @@ impl ProgressGate {
 /// The `thumb_failures` key of a render at `size` (FE-7 L4). Thumbnail sizes (64-512) share the
 /// render key's row, as before. A view size (1024, 2048) has a row of its own, so a failure that
 /// only the larger output hits (a sample or pixel budget) never turns thumbnails into `ERR`.
+/// An SWF's failures carry the revision [`source::SWF_FAILURE_REV`] (contract v5 §19.26.12:
+/// failures remembered by the WP-72 renderer, such as every ZWS, are tried once more).
 fn failure_key(p: &Prepared, size: u32) -> String {
-    if VIEW_SIZES.contains(&size) {
-        format!("{}@{size}", view_cache_key(p, size))
+    let rev = if is_swf(p) {
+        source::SWF_FAILURE_REV
     } else {
-        p.key.clone()
+        ""
+    };
+    if VIEW_SIZES.contains(&size) {
+        format!("{}{rev}@{size}", view_cache_key(p, size))
+    } else {
+        format!("{}{rev}", p.key)
     }
+}
+
+/// The source is an SWF.
+fn is_swf(p: &Prepared) -> bool {
+    matches!(&p.source, source::PreviewSource::Format { ext, .. } if ext == "swf")
+}
+
+/// The `thumbs` row key of an SWF frame (contract v5 §19.26.5): `<render key>#f<frame>`.
+fn frame_row_key(p: &Prepared, frame: u32) -> String {
+    format!("{}#f{frame}", p.key)
+}
+
+/// The failure key of an SWF frame (contract v5 §19.26.5): `<render key>#swf2#f<frame>@<size>`.
+fn frame_failure_key(p: &Prepared, size: u32, frame: u32) -> String {
+    format!("{}{}#f{frame}@{size}", p.key, source::SWF_FAILURE_REV)
+}
+
+/// The timeline of an SWF source (contract v5 §19.26.5): from its current `swf` v2 row
+/// (`shownFrames`, `frameRate`) when there is one, else (`may_read`) from the file. `None` when
+/// neither says (no row and reading is not allowed, or the file cannot be read or parsed).
+fn swf_timeline(
+    reader: &CatalogReader,
+    p: &Prepared,
+    may_read: bool,
+    limits: &Limits,
+) -> Option<asset_render::swf::Timeline> {
+    let main = p.main.as_ref()?;
+    let (analyzer, version) = asset_analyze::analyzer_for("swf")?;
+    let row = cache::analysis_get_many(
+        &reader.config().cache,
+        &[(main.hash.to_string(), analyzer.to_owned())],
+    )
+    .ok()
+    .and_then(|mut v| v.pop().flatten())
+    .filter(|(v, _)| *v == i64::from(version))
+    .and_then(|(_, json)| asset_core::facts::parse_envelope(&json));
+    if let Some(env) = row {
+        let frames = env
+            .facts
+            .get("shownFrames")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok());
+        if let Some(n) = frames.filter(|n| (1..=65_535).contains(n)) {
+            let rate = env
+                .facts
+                .get("frameRate")
+                .and_then(serde_json::Value::as_f64)
+                .map(|r| r as f32)
+                .filter(|r| r.is_finite() && *r > 0.0)
+                .unwrap_or(12.0)
+                .clamp(1.0, 60.0);
+            return Some(asset_render::swf::Timeline {
+                frames: n,
+                frame_rate: rate,
+                sample: asset_render::swf::sample_frames(n),
+            });
+        }
+    }
+    if !may_read {
+        return None;
+    }
+    let roots = reader.roots();
+    let pack = p.pack_id.as_ref()?;
+    let view = PackView::new(&roots, pack, std::iter::once(main.clone()));
+    let bytes = view.read(main, limits.max_file_bytes).ok()?;
+    on_big_stack(|| asset_render::swf::timeline(&bytes))
+        .ok()?
+        .ok()
+}
+
+/// `NotFound` unless the timeline has at least 2 frames and `frame` is in its sample (contract
+/// v5 §19.26.5).
+fn check_frame(t: &asset_render::swf::Timeline, frame: u32) -> Result<(), CatalogError> {
+    if t.frames >= 2 && t.sample.contains(&frame) {
+        Ok(())
+    } else {
+        Err(CatalogError::NotFound(format!(
+            "frame {frame} is not a sampled frame of this SWF"
+        )))
+    }
+}
+
+/// The timeline of an SWF asset's `raster` view (contract v5 §19.26.5): `Some` only for an SWF
+/// with at least 2 frames. From the current `swf` v2 row, else from the file (may read it).
+pub fn swf_view_timeline(
+    reader: &CatalogReader,
+    asset: &str,
+) -> Result<Option<asset_render::swf::Timeline>, CatalogError> {
+    let limits = render_limits();
+    let Some(p) = prepare_mode(reader, asset, false, &limits)? else {
+        return Ok(None);
+    };
+    if !is_swf(&p) {
+        return Ok(None);
+    }
+    Ok(swf_timeline(reader, &p, true, &limits).filter(|t| t.frames >= 2))
 }
 
 impl PreviewService {
@@ -1421,6 +1744,12 @@ impl PreviewService {
     /// Write the file and its `thumbs` row. The cache is expendable: a failure is logged only.
     fn store(&self, key: &str, size: u32, bytes: &[u8]) -> bool {
         let path = self.file_of(key, size);
+        self.store_file(&path, key, size, bytes)
+    }
+
+    /// [`Self::store`] at `path`, recorded under the `thumbs` row key `key`.
+    fn store_file(&self, path: &std::path::Path, key: &str, size: u32, bytes: &[u8]) -> bool {
+        let path = path.to_path_buf();
         if let Err(e) = cache::write_atomic(&path, bytes) {
             tracing::warn!("thumbnail cache: cannot write {}: {e}", path.display());
             return false;
@@ -1456,6 +1785,12 @@ impl PreviewService {
             problem,
             cacheable,
         }
+    }
+
+    /// An `ERR` placeholder for a frame request: PNG, as frames are (§19.26.5).
+    fn frame_err(&self, p: &Prepared, size: u32, problem: String) -> Thumb {
+        let r = placeholder::placeholder(&p.media, "ERR", size);
+        self.make_thumb(p, encode::encode_png(&r), true, Some(problem), false)
     }
 
     /// An `ERR` placeholder (not stored in the thumbnail cache, never cacheable).
@@ -1705,15 +2040,22 @@ impl PreviewService {
 
     /// An SWF frame (`frame` in the timeline's `sample`, `size` in `asset_render::FRAME_SIZES`,
     /// PNG) from the cache only (contract v5 §19.26.5); never reads asset files. `NotFound` for
-    /// any other asset, size or frame.
+    /// any other asset, size or frame. `Ok(None)`: not cached (or, without a current `swf` row,
+    /// the frame cannot be checked without reading: [`PreviewService::frame`] decides).
     pub fn cached_frame(
         &self,
-        _reader: &CatalogReader,
-        _asset: &str,
-        _size: u32,
-        _frame: u32,
+        reader: &CatalogReader,
+        asset: &str,
+        size: u32,
+        frame: u32,
     ) -> Result<Option<Thumb>, CatalogError> {
-        todo!("WP-76C2: §19.26.5 PreviewService::cached_frame")
+        let p = self.frame_source(reader, asset, size, false)?;
+        match swf_timeline(reader, &p, false, &self.limits) {
+            Some(t) => check_frame(&t, frame)?,
+            None => return Ok(None),
+        }
+        let _db = cache::Session::open(&self.cache);
+        Ok(self.frame_hit(&p, size, frame))
     }
 
     /// An SWF frame, cached or rendered now (contract v5 §19.26.5: on demand on the thumbnail
@@ -1722,12 +2064,101 @@ impl PreviewService {
     /// for any other asset, size or frame.
     pub fn frame(
         &self,
-        _reader: &CatalogReader,
-        _asset: &str,
-        _size: u32,
-        _frame: u32,
+        reader: &CatalogReader,
+        asset: &str,
+        size: u32,
+        frame: u32,
     ) -> Result<Thumb, CatalogError> {
-        todo!("WP-76C2: §19.26.5 PreviewService::frame")
+        let p = self.frame_source(reader, asset, size, true)?;
+        let Some(t) = swf_timeline(reader, &p, true, &self.limits) else {
+            return Err(CatalogError::NotFound(
+                "the SWF's frames cannot be read".into(),
+            ));
+        };
+        check_frame(&t, frame)?;
+        let _db = cache::Session::open(&self.cache);
+        if let Some(t) = self.frame_hit(&p, size, frame) {
+            return Ok(t);
+        }
+        let (Some(pack), Some(main)) = (p.pack_id.as_ref(), p.main.as_ref()) else {
+            return Ok(self.frame_err(&p, size, "no_hash".to_owned()));
+        };
+        let roots = reader.roots();
+        let view = PackView::new(&roots, pack, std::iter::once(main.clone()));
+        let (reason, remember) = match view.read(main, self.limits.max_file_bytes) {
+            Ok(bytes) => {
+                let drawn = on_big_stack(|| {
+                    asset_render::swf::render_swf_frame(&bytes, frame, size)
+                        .map_err(|e| e.to_string())
+                })
+                .and_then(|r| r);
+                match drawn {
+                    Ok(r) if r.width > 0 && r.height > 0 => {
+                        let bytes = encode::encode_png(&r);
+                        let path =
+                            cache::frame_path(&self.dir, &p.key, RENDERER_VERSION, size, frame);
+                        self.store_file(&path, &frame_row_key(&p, frame), size, &bytes);
+                        return Ok(self.make_thumb(&p, bytes, false, None, true));
+                    }
+                    Ok(_) => ("empty".to_owned(), true),
+                    Err(e) => (reason_code(&e), true),
+                }
+            }
+            Err(ReadFail::TooLarge) => ("limit:file_bytes".to_owned(), true),
+            Err(ReadFail::Changed) => ("changed_on_disk".to_owned(), false),
+            Err(ReadFail::Unavailable(_)) => ("unavailable".to_owned(), false),
+            Err(ReadFail::Refused(_)) => ("refused".to_owned(), false),
+            Err(ReadFail::Io(_)) => ("io_error".to_owned(), false),
+        };
+        if remember {
+            let fkey = frame_failure_key(&p, size, frame);
+            if let Err(e) = cache::failure_put(&self.cache, &fkey, RENDERER_VERSION, &reason) {
+                tracing::warn!("thumbnail cache: cannot record the failure of {fkey}: {e}");
+            }
+        }
+        Ok(self.frame_err(&p, size, reason))
+    }
+
+    /// The prepared SWF of a frame request; `NotFound` unless `size` is a frame size and the
+    /// asset's viewer is `raster` with source `swf`.
+    fn frame_source(
+        &self,
+        reader: &CatalogReader,
+        asset: &str,
+        size: u32,
+        may_read: bool,
+    ) -> Result<Prepared, CatalogError> {
+        if !asset_render::FRAME_SIZES.contains(&size) {
+            return Err(CatalogError::NotFound(format!("no frame size {size}")));
+        }
+        let p = prepare_mode(reader, asset, may_read, &self.limits)?
+            .filter(|p| p.raster && is_swf(p) && !p.tombstoned);
+        p.ok_or_else(|| CatalogError::NotFound("only SWF assets have frames".into()))
+    }
+
+    /// A cached frame file, or its remembered failure (`ERR`, never cacheable).
+    fn frame_hit(&self, p: &Prepared, size: u32, frame: u32) -> Option<Thumb> {
+        let path = cache::frame_path(&self.dir, &p.key, RENDERER_VERSION, size, frame);
+        match std::fs::read(&path) {
+            Ok(b) if encode::thumb_intact(&b) => {
+                return Some(self.make_thumb(p, b, false, None, true));
+            }
+            Ok(_) => {
+                let _ = std::fs::remove_file(&path);
+                let _ = cache::thumb_delete(
+                    &self.cache,
+                    &frame_row_key(p, frame),
+                    RENDERER_VERSION,
+                    size,
+                );
+            }
+            Err(_) => {}
+        }
+        let fkey = frame_failure_key(p, size, frame);
+        match cache::failure_get(&self.cache, &fkey, RENDERER_VERSION) {
+            Ok(Some(reason)) => Some(self.frame_err(p, size, reason_code(&reason))),
+            _ => None,
+        }
     }
 
     /// Cached, or rendered now and cached. A failed render is remembered in `thumb_failures` and

@@ -640,9 +640,10 @@ pub(super) fn refresh_reader(core: &AppCore) {
     let Some(s) = core.inner.session() else {
         return;
     };
-    match s.reader.refresh_now() {
+    // The card lookups release the index's read lock while it syncs (§19.26.9).
+    match s.with_lookups_released(|| s.reader.refresh_now()) {
         Ok(rep) if rep.roots_reloaded => {
-            let _ = s.reader.refresh_now();
+            let _ = s.with_lookups_released(|| s.reader.refresh_now());
         }
         Ok(_) => {}
         Err(e) => tracing::warn!("refresh after pack change failed: {e}"),
