@@ -7,7 +7,6 @@ use asset_analyze::{analyze, AnalysisEnvelope, Limits};
 #[path = "../examples/gen_pathological.rs"]
 mod gen;
 
-#[allow(dead_code)]
 #[path = "fixtures/wp41/common.rs"]
 mod common;
 
@@ -176,6 +175,278 @@ fn fbx_facts_unchanged() {
         bad.len(),
         bad.join("\n")
     );
+}
+
+// ------------------------------------------------------------------ deps("fbx")
+
+fn lookups(env: &AnalysisEnvelope) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    env.facts["textures"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|t| t["lookup"].as_str())
+                .filter(|l| !l.is_empty() && seen.insert(l.to_string()))
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn deps_fbx_equals_fact_lookups() {
+    let l = Limits::default();
+    let mut inputs = vec![
+        common::fbx_binary(7400, &common::fbx_scene()),
+        common::fbx_ascii_scene().into_bytes(),
+    ];
+    inputs.extend(
+        w::fixtures::all(png(4, 4, [0, 200, 0, 255]))
+            .into_iter()
+            .map(|(_, b)| b),
+    );
+    let mut with_textures = 0;
+    for bytes in inputs {
+        let env = analyze("fbx", "x", &bytes, &none, &l).unwrap();
+        let want = lookups(&env);
+        if !want.is_empty() {
+            with_textures += 1;
+        }
+        assert_eq!(asset_analyze::deps("fbx", &bytes, &l), want);
+        assert_eq!(asset_analyze::deps("FBX", &bytes, &l), want);
+    }
+    assert!(with_textures >= 10, "{with_textures}");
+    // the WP-41 scene: two lookups, in fact order
+    assert_eq!(
+        asset_analyze::deps("fbx", &common::fbx_binary(7500, &common::fbx_scene()), &l),
+        ["knight_texture.png", "only_abs.png"]
+    );
+    // Unity-style relative path kept as written; textured quad: one lookup for texture + video
+    let unity = w::fixtures::unity_style().binary(7400, false);
+    assert_eq!(
+        asset_analyze::deps("fbx", &unity, &l),
+        ["..\\Textures\\colormap.png"]
+    );
+    let quad = w::fixtures::textured_quad(None).ascii();
+    assert_eq!(asset_analyze::deps("fbx", &quad, &l), ["textures/quad.png"]);
+    // unreadable input: no deps, no panic
+    assert!(asset_analyze::deps("fbx", b"garbage", &l).is_empty());
+    assert!(asset_analyze::deps("fbx", &w::fbx_deep(10_000), &l).is_empty());
+}
+
+// ------------------------------------------------------------------ .blend facts
+
+use w::blendw::{self, Layout};
+
+fn blend_env(bytes: &[u8]) -> AnalysisEnvelope {
+    let b = bytes.to_vec();
+    run_on_big_stack(move || analyze("blend", "x", &b, &none, &Limits::default()).unwrap())
+}
+
+const LAYOUTS: [(Layout, &str); 3] = [
+    (
+        Layout::Legacy8 {
+            big: false,
+            version: 300,
+        },
+        "le8",
+    ),
+    (
+        Layout::Legacy4 {
+            big: true,
+            version: 279,
+        },
+        "be4",
+    ),
+    (Layout::New { version: 500 }, "new"),
+];
+
+fn containers(raw: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("none", raw.to_vec()),
+        ("gzip", blendw::gzip(raw)),
+        ("zstd", blendw::zstd_multi(raw)),
+    ]
+}
+
+#[test]
+fn blend_golden_facts() {
+    let px = blendw::corners(128, 68);
+    for (layout, tag) in LAYOUTS {
+        let raw = blendw::file(layout, Some((128, 68, &px)));
+        for (cname, bytes) in containers(&raw) {
+            let e = blend_env(&bytes);
+            let (fv, ver, hf, ps, endian) = match tag {
+                "le8" => (300, "3.0", 0, 8, "little"),
+                "be4" => (279, "2.79", 0, 4, "big"),
+                _ => (500, "5.0", 1, 8, "little"),
+            };
+            let want = serde_json::json!({
+                "$analysis": 1, "analyzer": "blend", "version": 1, "status": "ok", "index": {},
+                "facts": {
+                    "fileVersion": fv, "version": ver, "headerFormat": hf, "pointerSize": ps,
+                    "endian": endian, "compression": cname,
+                    "thumbnail": {"width": 128, "height": 68},
+                    "blocks": 7,
+                    "blockCounts": {"DATA": 2, "DNA1": 1, "GLOB": 1, "REND": 1, "SC": 1, "TEST": 1},
+                    "blockCountsTruncated": false, "warnings": []
+                }
+            });
+            assert_eq!(serde_json::to_value(&e).unwrap(), want, "{tag}/{cname}");
+        }
+        // no TEST: no thumbnail, 6 blocks
+        let e = blend_env(&blendw::file(layout, None));
+        assert_eq!(e.status, asset_analyze::AnalysisStatus::Ok, "{tag}");
+        assert!(e.facts.get("thumbnail").is_none(), "{tag}");
+        assert_eq!(e.facts["blocks"], 6, "{tag}");
+    }
+    // Eric's file shape: BLENDER-v300, uncompressed, TEST 128x68
+    let raw = blendw::file(LAYOUTS[0].0, Some((128, 68, &px)));
+    assert!(raw.starts_with(b"BLENDER-v300"));
+    // the registry and dispatch
+    assert_eq!(asset_analyze::analyzer_for("blend"), Some(("blend", 1)));
+    let e = analyze("BLEND", "x", &raw, &none, &Limits::default()).unwrap();
+    assert_eq!(e.analyzer, "blend");
+    assert!(e.index.width.is_none() && e.index.triangles.is_none());
+}
+
+#[test]
+fn blend_headers_and_codes() {
+    // not a blend, short header, bad pointer char, bad 17-byte format
+    for (bytes, reason) in [
+        (&b"NOTBLENDFILE...."[..], "malformed:header"),
+        (&b"BLENDER-v3"[..], "malformed:header"),
+        (&b"BLENDER*v300"[..], "malformed:header"),
+        (&b"BLENDER17-02v0500"[..], "malformed:header"),
+        (&b"BLENDER-vABC"[..], "malformed:header"),
+    ] {
+        let e = blend_env(bytes);
+        assert_eq!(e.status, asset_analyze::AnalysisStatus::Failed);
+        assert_eq!(e.reason.as_deref(), Some(reason));
+    }
+    // codes: trailing NULs cut, non-printable -> "?"; >64 codes capped with a warning
+    let l = LAYOUTS[0].0;
+    let mut v = l.header();
+    v.extend(l.block(b"\x01\x02AB", &[0; 4]));
+    for i in 0..70u32 {
+        v.extend(l.block(format!("C{i:03}").as_bytes(), &[]));
+    }
+    v.extend(l.bhead(b"ENDB", 0));
+    let e = blend_env(&v);
+    assert_eq!(e.facts["blockCounts"]["?"], 1);
+    assert_eq!(e.facts["blockCounts"].as_object().unwrap().len(), 64);
+    assert_eq!(e.facts["blocks"], 71);
+    assert_eq!(
+        e.facts["warnings"],
+        serde_json::json!(["block_codes_capped"])
+    );
+    // missing ENDB: partial
+    let mut v = l.header();
+    v.extend(l.block(b"REND", &[0; 8]));
+    let e = blend_env(&v);
+    assert_eq!(e.reason.as_deref(), Some("malformed:block"));
+    assert_eq!(e.facts["blocks"], 1);
+    // gzip corrupted after the header: partial, header facts only
+    let mut gz = blendw::gzip(&blendw::file(l, Some((4, 4, &blendw::corners(4, 4)))));
+    let n = gz.len();
+    for b in &mut gz[30..n - 8] {
+        *b ^= 0x5A;
+    }
+    let e = blend_env(&gz);
+    assert_ne!(e.status, asset_analyze::AnalysisStatus::Ok);
+}
+
+/// ruzstd 0.9.1's `StreamingDecoder` reads one frame only (the architect's open question);
+/// `parse/blend.rs` therefore decodes frames in sequence itself.
+#[test]
+fn ruzstd_streaming_decoder_stops_after_one_frame() {
+    use std::io::Read;
+    let data: Vec<u8> = (0..3000u32).map(|i| (i % 251) as u8).collect();
+    let multi = blendw::zstd_multi(&data);
+    let mut d = ruzstd::decoding::StreamingDecoder::new(&multi[..]).unwrap();
+    let mut out = Vec::new();
+    d.read_to_end(&mut out).unwrap();
+    assert_eq!(out, data[..1000], "one frame only");
+    // our reader: all three frames, skippable frame skipped
+    let raw = blendw::file(LAYOUTS[0].0, None);
+    assert_eq!(
+        blend_env(&blendw::zstd_multi(&raw)).facts,
+        blend_env(&raw)
+            .facts
+            .as_object()
+            .map(|o| {
+                let mut o = o.clone();
+                o.insert("compression".into(), "zstd".into());
+                serde_json::Value::Object(o)
+            })
+            .unwrap()
+    );
+}
+
+// ------------------------------------------------------------------ hostile
+
+fn peak_rss_kb() -> Option<u64> {
+    let s = std::fs::read_to_string("/proc/self/status").ok()?;
+    let l = s.lines().find(|l| l.starts_with("VmHWM:"))?;
+    l.split_whitespace().nth(1)?.parse().ok()
+}
+
+#[test]
+fn hostile_files_meet_the_bar() {
+    use asset_analyze::AnalysisStatus::*;
+    let mut times = Vec::new();
+    for (name, bytes, not_ok) in w::all() {
+        let ext = name.rsplit('.').next().unwrap().to_owned();
+        let t = std::time::Instant::now();
+        let e = run_on_big_stack(move || {
+            analyze(&ext, "x", &bytes, &none, &Limits::default()).unwrap()
+        });
+        let took = t.elapsed();
+        times.push(format!("{name}: {took:?} {:?} {:?}", e.status, e.reason));
+        assert!(took < std::time::Duration::from_secs(2), "{name}: {took:?}");
+        assert_ne!(e.reason.as_deref(), Some("panic"), "{name}");
+        if not_ok {
+            assert_ne!(e.status, Ok, "{name}");
+        }
+        let want: Option<(asset_analyze::AnalysisStatus, Option<&str>)> = match name {
+            "wp76_zlib_100m.fbx" => Some((Partial, Some("limit"))),
+            "wp76_depth_10000.fbx" => Some((Failed, Some("limit:depth"))),
+            "wp76_nodes_3m.fbx" => Some((Partial, Some("limit"))),
+            "wp76_test_65535.blend" | "wp76_test_len_mismatch.blend" => Some((Ok, None)),
+            "wp76_bhead_negative.blend" | "wp76_bhead_overlong.blend" => {
+                Some((Partial, Some("malformed:block")))
+            }
+            "wp76_zstd_window_2g.blend" => Some((Failed, Some("malformed:compression"))),
+            "wp76_gzip_1g_zeros.blend" | "wp76_blocks_2m.blend" => Some((Ok, None)),
+            _ => None,
+        };
+        if let Some((st, r)) = want {
+            assert_eq!((e.status, e.reason.as_deref()), (st, r), "{name}");
+        }
+        match name {
+            "wp76_test_65535.blend" | "wp76_test_len_mismatch.blend" => {
+                assert!(e.facts.get("thumbnail").is_none());
+                assert_eq!(
+                    e.facts["warnings"],
+                    serde_json::json!(["thumbnail_malformed"])
+                );
+            }
+            "wp76_gzip_1g_zeros.blend" => {
+                assert_eq!(e.facts["blockCountsTruncated"], true);
+                assert_eq!(e.facts["blocks"], 1);
+            }
+            "wp76_blocks_2m.blend" => {
+                assert_eq!(e.facts["blockCountsTruncated"], true);
+                assert_eq!(e.facts["blocks"], 1_000_000);
+            }
+            _ => {}
+        }
+    }
+    println!("{}", times.join("\n"));
+    if let Some(kb) = peak_rss_kb() {
+        println!("peak RSS {kb} kB");
+        assert!(kb < 512 * 1024, "peak RSS {kb} kB");
+    }
 }
 
 /// Facts JSON (or its BLAKE3 for the long WP-76 entries) recorded before the refactor.
