@@ -336,43 +336,86 @@ pub fn sample_frames(n: u32) -> Vec<u32> {
     swfraw::sample_frames(n)
 }
 
+/// An SWF inflated once (FE-8 M1): the decode (zlib, or LZMA for `ZWS`, the costly part: about
+/// 50 ns per literal-heavy byte with lzma-rs) and the frame count, reusable for the timeline and
+/// any number of frame renders. A caller that renders several frames of one blob (the scrubber,
+/// WP-77C) keeps one of these instead of handing the bytes to [`render_swf_frame`] each time.
+/// The pixels and errors are those of [`timeline`] and [`render_swf_frame`] on the same bytes
+/// (they are built on it). `Send + Sync`: share it behind an `Arc`.
+pub struct DecodedSwf {
+    buf: ::swf::SwfBuf,
+    frames: u32,
+}
+
+impl std::fmt::Debug for DecodedSwf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DecodedSwf")
+            .field("frames", &self.frames)
+            .field("bytes", &self.buf.data.len())
+            .finish()
+    }
+}
+
+impl DecodedSwf {
+    /// Inflate `bytes` (the §19.25.2 / §19.26.4 caps apply) and count the frames.
+    pub fn decode(bytes: &[u8]) -> Result<DecodedSwf, RenderError> {
+        let r = std::panic::catch_unwind(|| {
+            let buf = swfraw::open(bytes).map_err(open_err)?;
+            let frames = swfraw::frame_count(&buf.data);
+            Ok(DecodedSwf { buf, frames })
+        });
+        r.unwrap_or_else(|_| {
+            Err(RenderError::Malformed(
+                "renderer panicked on this file".into(),
+            ))
+        })
+    }
+
+    /// The timeline (§19.26.5), as [`timeline`].
+    pub fn timeline(&self) -> Timeline {
+        Timeline {
+            frames: self.frames,
+            frame_rate: swfraw::frame_rate(self.buf.header.frame_rate().to_f32()),
+            sample: swfraw::sample_frames(self.frames),
+        }
+    }
+
+    /// Frame `frame` (1-based) with the longest side `max_side`, as [`render_swf_frame`].
+    pub fn render_frame(&self, frame: u32, max_side: u32) -> Result<Raster, RenderError> {
+        guarded(|| {
+            if frame == 0 {
+                return Err(RenderError::Malformed("SWF frames start at 1".into()));
+            }
+            if frame > 1 && frame > self.frames {
+                return Err(RenderError::Malformed(format!(
+                    "SWF frame {frame} is past the last frame {}",
+                    self.frames
+                )));
+            }
+            render_buf(&self.buf, frame, max_side)
+        })
+    }
+
+    /// Bytes held (the inflated tag data), for a cache's weight.
+    pub fn heap_bytes(&self) -> usize {
+        self.buf.data.capacity()
+    }
+}
+
 /// The timeline of an SWF (§19.26.5).
 pub fn timeline(bytes: &[u8]) -> Result<Timeline, RenderError> {
-    let r = std::panic::catch_unwind(|| {
-        let buf = swfraw::open(bytes).map_err(open_err)?;
-        let frames = swfraw::frame_count(&buf.data);
-        Ok(Timeline {
-            frames,
-            frame_rate: swfraw::frame_rate(buf.header.frame_rate().to_f32()),
-            sample: swfraw::sample_frames(frames),
-        })
-    });
-    r.unwrap_or_else(|_| {
-        Err(RenderError::Malformed(
-            "renderer panicked on this file".into(),
-        ))
-    })
+    DecodedSwf::decode(bytes).map(|d| d.timeline())
 }
 
 /// Draw frame `frame` (1-based, 1 <= frame <= N) through the display list with the longest side
 /// `max_side` (§19.26.5). `render_swf(bytes, max_side)` becomes `render_swf_frame(bytes, 1,
-/// max_side)`, with pixels equal to the WP-72 renderer's.
+/// max_side)`, with pixels equal to the WP-72 renderer's. Decodes `bytes` on every call: see
+/// [`DecodedSwf`] to decode once.
 pub fn render_swf_frame(bytes: &[u8], frame: u32, max_side: u32) -> Result<Raster, RenderError> {
-    guarded(|| {
-        if frame == 0 {
-            return Err(RenderError::Malformed("SWF frames start at 1".into()));
-        }
-        let buf = swfraw::open(bytes).map_err(open_err)?;
-        if frame > 1 {
-            let n = swfraw::frame_count(&buf.data);
-            if frame > n {
-                return Err(RenderError::Malformed(format!(
-                    "SWF frame {frame} is past the last frame {n}"
-                )));
-            }
-        }
-        render_buf(&buf, frame, max_side)
-    })
+    if frame == 0 {
+        return Err(RenderError::Malformed("SWF frames start at 1".into()));
+    }
+    DecodedSwf::decode(bytes)?.render_frame(frame, max_side)
 }
 
 /// Draw frame 1 (up to the first ShowFrame) with the longest side `max_side` (§19.25.3).

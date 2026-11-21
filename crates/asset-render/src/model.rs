@@ -8,7 +8,7 @@
 
 use crate::raster::{
     det3, ident, mat_mul, norm3, normal_matrix, render_best, xform_pt, AlphaMode, Img, Mat, Prim,
-    Scene, TexRef, M4, V3,
+    Scene, TexBudget, TexRef, M4, V3,
 };
 use crate::{Fetch, Raster, RenderError};
 use asset_core::{refs, RelPath};
@@ -398,6 +398,8 @@ fn load_gltf(
 
     // Images: failures leave the slot empty (untextured), never fail the render.
     let mut imgs: Vec<Option<Arc<Img>>> = (0..doc.images().len()).map(|_| None).collect();
+    // FE-8 H3: decoded pixels of this render, one decode per distinct content.
+    let mut tex_budget = TexBudget::new(opts.size, opts.ss, opts.max_texture_pixels);
     for image in doc.images() {
         if !used_images.contains(&image.index()) {
             continue;
@@ -418,7 +420,7 @@ fn load_gltf(
                     .to_vec()
                 }
             };
-            decode_texture(&data, opts)
+            tex_budget.decode(&data, |b| decode_texture(b, opts))
         })();
         match res {
             Ok(i) => imgs[image.index()] = Some(i),
@@ -787,6 +789,8 @@ fn load_obj(
     let mut sc = Scene::default();
     let mut mat_of: HashMap<String, usize> = HashMap::new();
     let mut img_of: HashMap<String, usize> = HashMap::new();
+    // FE-8 H3: decoded pixels of this render, one decode per distinct content.
+    let mut tex_budget = TexBudget::new(opts.size, opts.ss, opts.max_texture_pixels);
     for g in &groups {
         if g.faces.is_empty() {
             continue;
@@ -802,7 +806,7 @@ fn load_obj(
                         Some(i) => Some(*i),
                         None => {
                             let r = load_uri(&tex, fetch, &mut budget)
-                                .and_then(|b| decode_texture(&b, opts));
+                                .and_then(|b| tex_budget.decode(&b, |b| decode_texture(b, opts)));
                             match r {
                                 Ok(i) => {
                                     sc.imgs.push(Some(i));

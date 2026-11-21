@@ -18,6 +18,10 @@ pub mod wp76_fbx_blend;
 #[path = "pathological/wp76_swf_tmx_dxf.rs"]
 pub mod wp76_swf_tmx_dxf;
 
+/// WP-77A (FE-8): renderer budgets (H1, H2, H3, L6, M1).
+#[path = "pathological/wp77_fe8.rs"]
+pub mod wp77_fe8;
+
 /// What the analyzers are expected to do with a file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Expect {
@@ -381,6 +385,7 @@ pub fn all() -> Vec<Gen> {
     for (name, bytes, not_ok) in wp76_fbx_blend::all()
         .into_iter()
         .chain(wp76_swf_tmx_dxf::all())
+        .chain(wp77_fe8::all())
     {
         add(
             name,

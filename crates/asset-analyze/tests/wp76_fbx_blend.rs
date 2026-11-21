@@ -114,7 +114,8 @@ fn golden_inputs() -> Vec<(String, Vec<u8>, Limits)> {
         ));
     }
     for g in gen::all() {
-        if g.name.ends_with(".fbx") {
+        // WP-77A's files came after the golden was recorded (`wp77_fe8.rs` covers them).
+        if g.name.ends_with(".fbx") && !g.name.starts_with("wp77_") {
             v.push((format!("gen.{}", g.name), g.bytes, d()));
         }
     }

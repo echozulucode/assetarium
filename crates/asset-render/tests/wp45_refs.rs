@@ -98,8 +98,13 @@ fn obj_mtllib_groups_and_warnings_are_bounded() {
         *calls.borrow_mut() += 1;
         Err("not in the manifest".to_owned())
     };
-    let (r, warnings) =
-        render_obj_report(obj.as_bytes(), &fetch, &ModelOptions::default()).unwrap();
+    // One triangle drawn 10,000 times is FE-8 H2's fill pattern: at 256 px it meets the fill
+    // budget (WP-77A), so it is drawn at 16 px; the fetches and warnings do not depend on size.
+    let small = ModelOptions {
+        size: 16,
+        ..ModelOptions::default()
+    };
+    let (r, warnings) = render_obj_report(obj.as_bytes(), &fetch, &small).unwrap();
     assert!(r.coverage() > 0.0);
     assert_eq!(*calls.borrow(), 16);
     assert!(warnings.len() <= 33, "{}", warnings.len());
@@ -134,7 +139,12 @@ fn fetch_calls_are_capped() {
             Err("not in the manifest".to_owned())
         }
     };
-    let (r, w) = render_obj_report(obj.as_bytes(), &fetch, &ModelOptions::default()).unwrap();
+    // 16 px: one triangle drawn 4,096 times meets the WP-77A fill budget at 256 px.
+    let small = ModelOptions {
+        size: 16,
+        ..ModelOptions::default()
+    };
+    let (r, w) = render_obj_report(obj.as_bytes(), &fetch, &small).unwrap();
     assert!(r.coverage() > 0.0);
     assert_eq!(*calls.borrow(), 4096);
     assert!(w.len() <= 33, "{}", w.len());
