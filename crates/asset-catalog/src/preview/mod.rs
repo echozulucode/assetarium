@@ -3,6 +3,7 @@
 
 pub mod cache;
 pub mod source;
+mod swfbody;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -621,6 +622,26 @@ pub struct VersionLookup {
 /// Longest a [`VersionLookup`] reuses one index session before it opens a fresh one.
 pub const MAX_HOLD: Duration = Duration::from_secs(2);
 
+/// [`MAX_HOLD`] in milliseconds, unless a test set another value
+/// ([`set_version_max_hold_for_tests`]).
+static VERSION_MAX_HOLD_MS: AtomicU64 = AtomicU64::new(2000);
+
+/// Index sessions opened by every [`VersionLookup`] of this process (tests and probes).
+static VERSION_INDEX_SESSIONS: AtomicU64 = AtomicU64::new(0);
+
+/// Change how long a [`VersionLookup`] reuses an index session (process-wide; tests only: a zero
+/// hold makes every session check reopen, which shows how many checks a call makes).
+#[doc(hidden)]
+pub fn set_version_max_hold_for_tests(hold: Duration) {
+    VERSION_MAX_HOLD_MS.store(hold.as_millis() as u64, Ordering::Relaxed);
+}
+
+/// Index sessions the card-version lookups of this process have opened so far.
+#[doc(hidden)]
+pub fn version_index_sessions() -> u64 {
+    VERSION_INDEX_SESSIONS.load(Ordering::Relaxed)
+}
+
 /// Asset rows read from the index by every [`VersionLookup`] of this process (for tests and
 /// probes: the `pending_memo` acceptance counts them).
 static VERSION_INDEX_ROWS: AtomicU64 = AtomicU64::new(0);
@@ -677,13 +698,15 @@ impl VersionLookup {
     ) -> Result<&crate::reader::HeldIndex, asset_core::CoreError> {
         let path = &reader.config().index;
         let snap = reader.snapshot();
+        let hold = Duration::from_millis(VERSION_MAX_HOLD_MS.load(Ordering::Relaxed));
         let fresh = self.index.as_ref().is_some_and(|h| {
-            h.path == *path && h.epoch == snap.epoch() && h.opened.elapsed() < MAX_HOLD
+            h.path == *path && h.epoch == snap.epoch() && h.opened.elapsed() < hold
         });
         if !fresh {
             // The old session (and its lock) goes before the new one is taken.
             self.index = None;
             self.index = Some(crate::reader::HeldIndex::open(path)?);
+            VERSION_INDEX_SESSIONS.fetch_add(1, Ordering::Relaxed);
         }
         Ok(self.index.as_ref().expect("opened above"))
     }
@@ -787,12 +810,15 @@ impl VersionLookup {
             .collect()
     }
 
+    /// One index session per call (FE-8 L5): the asset rows and the OBJ maps are read through the
+    /// same session, so a reopen (after [`MAX_HOLD`]) can never put them on different index files.
     fn try_versions(
         &mut self,
         reader: &CatalogReader,
         ids: &[&str],
     ) -> Result<Vec<CardVersion>, asset_core::CoreError> {
-        let recs = self.index_for(reader)?.asset_rows_many(ids)?;
+        let index = self.index_for(reader)?;
+        let recs = index.asset_rows_many(ids)?;
         VERSION_INDEX_ROWS.fetch_add(ids.len() as u64, Ordering::Relaxed);
         let limits = render_limits();
         // The analysis rows of the dependency sources, fetched together.
@@ -816,6 +842,11 @@ impl VersionLookup {
             wanted.push((rep.hash.clone(), analyzer.to_owned()));
             versions.push(version);
         }
+        let maps = if objs.is_empty() {
+            HashMap::new()
+        } else {
+            index.unresolved_obj_maps(&objs)?
+        };
         let rows: HashMap<(String, String), DepRow> = if wanted.is_empty() {
             HashMap::new()
         } else {
@@ -826,11 +857,6 @@ impl VersionLookup {
                 .zip(versions)
                 .filter_map(|((k, row), v)| dep_row_of(row, &k.1, v).map(|d| (k, d)))
                 .collect()
-        };
-        let maps = if objs.is_empty() {
-            HashMap::new()
-        } else {
-            self.index_for(reader)?.unresolved_obj_maps(&objs)?
         };
         let obj_maps = |id: &str| maps.get(id).cloned().unwrap_or_default();
         let lookup = |blob: &str, ext: &str| -> Option<DepRow> {
@@ -1430,7 +1456,8 @@ fn render_source(
                 size,
                 &asset_render::vector::SvgFonts::system(),
             ),
-            "swf" => asset_render::swf::render_swf(&bytes, size),
+            // FE-8 M1: a `ZWS` file is inflated once per blob (shared with its frames).
+            "swf" => render_swf_bytes(&main.hash.to_string(), &bytes, 1, size),
             "dxf" => asset_render::drawing::render_dxf(&bytes, size),
             "blend" => asset_render::blend::render_blend(&bytes, size),
             "tmx" => asset_render::tilemap::render_tmx(&bytes, &fetch, size),
@@ -1679,10 +1706,101 @@ fn swf_timeline(
     let roots = reader.roots();
     let pack = p.pack_id.as_ref()?;
     let view = PackView::new(&roots, pack, std::iter::once(main.clone()));
-    let bytes = view.read(main, limits.max_file_bytes).ok()?;
-    on_big_stack(|| asset_render::swf::timeline(&bytes))
-        .ok()?
-        .ok()
+    swf_input(&view, main, limits, true, false).ok()?.timeline()
+}
+
+/// What the timeline and the frames of an SWF blob are computed from (FE-8 M1).
+struct SwfInput {
+    /// The blob's [`swfbody::Entry`] (timeline; the decoded `FWS` file of a `ZWS`), when it was
+    /// cached or had to be computed.
+    entry: Option<std::sync::Arc<swfbody::Entry>>,
+    /// The file's bytes, kept only when they are needed to draw and the entry has no body.
+    file: Option<Vec<u8>>,
+}
+
+impl SwfInput {
+    /// The bytes to draw from: the decoded body, else the file.
+    fn bytes(&self) -> Option<&[u8]> {
+        match (self.entry.as_ref().and_then(|e| e.fws.as_ref()), &self.file) {
+            (Some(b), _) => Some(b.as_slice()),
+            (None, Some(f)) => Some(f.as_slice()),
+            (None, None) => None,
+        }
+    }
+
+    fn timeline(&self) -> Option<asset_render::swf::Timeline> {
+        self.entry.as_ref()?.timeline.clone().ok()
+    }
+}
+
+/// The [`SwfInput`] of `main` for its `timeline` and/or to `draw` a frame: the cached entry when
+/// it serves (to draw, it must hold a body), else the file read once and, for a `ZWS` or when the
+/// timeline is wanted, its entry computed and kept (a `ZWS` is inflated once per blob). An
+/// `FWS`/`CWS` read only to draw computes nothing more (the renderer inflates `CWS` itself).
+fn swf_input(
+    view: &PackView<'_>,
+    main: &FileEntry,
+    limits: &Limits,
+    timeline: bool,
+    draw: bool,
+) -> Result<SwfInput, ReadFail> {
+    let blob = main.hash.to_string();
+    let cached = swfbody::cached(&blob);
+    if let Some(entry) = &cached {
+        if !draw || entry.fws.is_some() {
+            return Ok(SwfInput {
+                entry: cached,
+                file: None,
+            });
+        }
+    }
+    let file = view.read(main, limits.max_file_bytes)?;
+    let entry = if cached.is_some() {
+        cached
+    } else if timeline || swfbody::is_zws(&file) {
+        Some(
+            on_big_stack(|| swfbody::load(&blob, &file)).unwrap_or_else(|_| {
+                std::sync::Arc::new(swfbody::Entry {
+                    fws: None,
+                    timeline: Err(asset_render::RenderError::Malformed(
+                        "renderer panicked on this file".into(),
+                    )),
+                })
+            }),
+        )
+    } else {
+        None
+    };
+    let body = entry.as_ref().is_some_and(|e| e.fws.is_some());
+    let file = (draw && !body).then_some(file);
+    Ok(SwfInput { entry, file })
+}
+
+/// Frame `frame` of the SWF blob `blob` whose file is `bytes` (FE-8 M1): a `ZWS` file is drawn
+/// from its decoded body, inflated once per blob; other files as they are.
+fn render_swf_bytes(
+    blob: &str,
+    bytes: &[u8],
+    frame: u32,
+    size: u32,
+) -> Result<Raster, asset_render::RenderError> {
+    if swfbody::is_zws(bytes) {
+        let entry = swfbody::load(blob, bytes);
+        if let Some(fws) = &entry.fws {
+            return asset_render::swf::render_swf_frame(fws, frame, size);
+        }
+        // A stream that did not decode fails the same way in the renderer: not again.
+        if let Err(e) = &entry.timeline {
+            return Err(e.clone());
+        }
+    }
+    asset_render::swf::render_swf_frame(bytes, frame, size)
+}
+
+/// `ZWS` bodies the catalog has inflated in this process (FE-8 M1; tests and probes).
+#[doc(hidden)]
+pub fn swf_decodes() -> u64 {
+    swfbody::decodes()
 }
 
 /// `NotFound` unless the timeline has at least 2 frames and `frame` is in its sample (contract
@@ -2070,26 +2188,42 @@ impl PreviewService {
         frame: u32,
     ) -> Result<Thumb, CatalogError> {
         let p = self.frame_source(reader, asset, size, true)?;
-        let Some(t) = swf_timeline(reader, &p, true, &self.limits) else {
-            return Err(CatalogError::NotFound(
-                "the SWF's frames cannot be read".into(),
-            ));
+        let not_found = || CatalogError::NotFound("the SWF's frames cannot be read".into());
+        // FE-8 M1: without a current `swf` row the timeline comes from the blob's entry, and the
+        // frame below is drawn from the same read and the same decode.
+        let roots = reader.roots();
+        let target = p.pack_id.as_ref().zip(p.main.as_ref());
+        let view =
+            target.map(|(pack, main)| PackView::new(&roots, pack, std::iter::once(main.clone())));
+        let mut input: Option<Result<SwfInput, ReadFail>> = None;
+        let t = match swf_timeline(reader, &p, false, &self.limits) {
+            Some(t) => t,
+            None => {
+                let (Some(view), Some((_, main))) = (view.as_ref(), target) else {
+                    return Err(not_found());
+                };
+                let got =
+                    swf_input(view, main, &self.limits, true, true).map_err(|_| not_found())?;
+                let t = got.timeline().ok_or_else(not_found)?;
+                input = Some(Ok(got));
+                t
+            }
         };
         check_frame(&t, frame)?;
         let _db = cache::Session::open(&self.cache);
         if let Some(t) = self.frame_hit(&p, size, frame) {
             return Ok(t);
         }
-        let (Some(pack), Some(main)) = (p.pack_id.as_ref(), p.main.as_ref()) else {
+        let (Some(view), Some((_, main))) = (view.as_ref(), target) else {
             return Ok(self.frame_err(&p, size, "no_hash".to_owned()));
         };
-        let roots = reader.roots();
-        let view = PackView::new(&roots, pack, std::iter::once(main.clone()));
-        let (reason, remember) = match view.read(main, self.limits.max_file_bytes) {
-            Ok(bytes) => {
-                let drawn = on_big_stack(|| {
-                    asset_render::swf::render_swf_frame(&bytes, frame, size)
-                        .map_err(|e| e.to_string())
+        let input = input.unwrap_or_else(|| swf_input(view, main, &self.limits, false, true));
+        let (reason, remember) = match input {
+            Ok(input) => {
+                let drawn = on_big_stack(|| match input.bytes() {
+                    Some(bytes) => asset_render::swf::render_swf_frame(bytes, frame, size)
+                        .map_err(|e| e.to_string()),
+                    None => Err("malformed: no SWF bytes".to_owned()),
                 })
                 .and_then(|r| r);
                 match drawn {

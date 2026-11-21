@@ -16,7 +16,7 @@ import { DEFAULT_HIDDEN_FORMATS, formatListText } from "../stores/hiddenFormats"
 import { AssetViewer } from "../viewers/AssetViewer";
 import { allowedUrl, BLOCKED_URL, guardedManager, objAliasResolver, packKeyOf, parseModel } from "../viewers/model/parsers";
 import { setFrameLoader } from "../viewers/raster/SwfScrubber";
-import type { FrameLoad } from "../viewers/raster/scrubMath";
+import { FrameLoadError, type FrameLoad } from "../viewers/raster/scrubMath";
 import { backend, setBackend } from "./backendRef";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -95,7 +95,8 @@ const viewOf = (name: string): Promise<AssetView> => backend().getAssetView(samp
 
 /** A frame loader the test drives: records URLs and concurrency; `fail` frames reject; `hold`
  *  keeps requests open until released. */
-function testLoader(opts: { fail?: (url: string) => boolean; hold?: boolean; delayMs?: number } = {}) {
+/** `fail`: the frame fails for good (404); `flaky`: the first request fails with a 503 (FE-8 L7). */
+function testLoader(opts: { fail?: (url: string) => boolean; flaky?: (url: string) => boolean; hold?: boolean; delayMs?: number } = {}) {
   const calls: string[] = [];
   const signals: AbortSignal[] = [];
   const held: (() => void)[] = [];
@@ -107,14 +108,16 @@ function testLoader(opts: { fail?: (url: string) => boolean; hold?: boolean; del
       signals.push(signal);
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
-      const done = (ok: boolean) => {
+      const done = (ok: boolean, status?: number) => {
         inFlight--;
         if (ok) resolve();
-        else reject(new Error("frame failed"));
+        else reject(new FrameLoadError(status));
       };
       signal.addEventListener("abort", () => done(false), { once: true });
+      const flaky = !!opts.flaky?.(url) && calls.filter((c) => c === url).length === 1;
       if (opts.hold) held.push(() => !signal.aborted && done(true));
-      else setTimeout(() => !signal.aborted && done(!opts.fail?.(url)), opts.delayMs ?? 0);
+      else if (flaky) setTimeout(() => !signal.aborted && done(false, 503), opts.delayMs ?? 0);
+      else setTimeout(() => !signal.aborted && done(!opts.fail?.(url), 404), opts.delayMs ?? 0);
     });
   restoreLoader = setFrameLoader(load);
   return {
@@ -229,6 +232,20 @@ describe("SWF scrubber (§19.26.5)", () => {
     expect($("[data-viewer=raster]")!.textContent).not.toContain("could not be rendered");
     key(scrubber()!, "ArrowRight");
     await until(() => img()!.getAttribute("src") === urlFor(4), "frame 4 shown");
+  });
+
+  it("a frame dropped with a 503 is asked again and shown (FE-8 L7)", async () => {
+    await withMock();
+    const view = await viewOf("intro_scene");
+    const urlFor = (f: number) => backend().frameUrl({ id: view.detail.id, thumbVersion: view.viewer.view!.version }, 512, f);
+    const flaky = urlFor(2);
+    const loader = testLoader({ flaky: (u) => u === flaky });
+    mount(<AssetViewer view={view} extras={null} />);
+    await until(() => !!img(), "first frame");
+    key(scrubber()!, "ArrowRight");
+    await until(() => img()!.getAttribute("src") === urlFor(2), "frame 2 shown after its retry");
+    expect(loader.calls.filter((u) => u === flaky).length).toBe(2);
+    expect($$("[data-failed='1']")).toEqual([]);
   });
 
   it("while playing, prefetch keeps at most 2 requests in flight and at most 4 frames ahead", async () => {

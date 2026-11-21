@@ -10,6 +10,32 @@ export const PREFETCH_AHEAD = 4;
 export const MAX_IN_FLIGHT = 2;
 /** The two frame sizes the protocol serves (`asset_render::FRAME_SIZES`). */
 export const FRAME_SIZES = [512, 1024] as const;
+/** A frame that fails for a passing reason is asked again at most this many times (FE-8 L7). */
+export const MAX_RETRIES = 3;
+/** The first retry waits this long; each further one twice as long (0.5, 1, 2 s). */
+export const RETRY_BASE_MS = 500;
+
+/** Why a frame did not load. `status` is the HTTP status when the loader knows it; an `<img>`
+ *  error does not tell it. */
+export class FrameLoadError extends Error {
+  constructor(readonly status?: number) {
+    super(status === undefined ? "frame failed" : `frame failed (${status})`);
+  }
+}
+
+/** A failure worth another try (FE-8 L7): 503 (the pool dropped or superseded the request, or the
+ *  catalog was reopening; the server sends `Retry-After`), or a failure whose status is unknown (an
+ *  `<img>` error never says). Any other status (404: not a frame of this asset) is final. */
+export function transientFailure(e: unknown): boolean {
+  const status = e instanceof FrameLoadError ? e.status : (e as { status?: unknown } | null)?.status;
+  if (typeof status !== "number") return true;
+  return status === 503;
+}
+
+/** The wait before retry `k` (0-based). */
+export function retryDelayMs(k: number): number {
+  return RETRY_BASE_MS * 2 ** Math.max(0, k);
+}
 
 /** The backend already clamps the rate to [1, 60] (12 when absent); the UI guards it again. */
 export function safeRate(rate: number): number {
@@ -110,11 +136,18 @@ export type FrameLoad = (url: string, signal: AbortSignal) => Promise<void>;
  * The frames of one asset at one size: which are loaded, failed or in flight. `show(i)` asks for
  * the shown frame (it is never refused, and a shown request that is no longer wanted is aborted);
  * `prefetch(cur)` fills the remaining slots with frames ahead. `pause()` aborts prefetch requests;
- * `dispose()` (asset or size switch) aborts everything and ignores late answers.
+ * `dispose()` (asset or size switch) aborts everything and ignores late answers. A frame that fails
+ * for a passing reason ([`transientFailure`]) is asked again after `retryDelayMs`, at most
+ * `MAX_RETRIES` times, and stays `loading` meanwhile; then, or at once for a final failure (404),
+ * it is `failed` for as long as the queue lives.
  */
 export class FrameQueue {
   private readonly states = new Map<number, FrameState>();
   private readonly flights = new Map<number, { ctl: AbortController; kind: "show" | "prefetch" }>();
+  private readonly retries = new Map<number, number>();
+  private readonly timers = new Map<number, ReturnType<typeof setTimeout>>();
+  /** The index last passed to `show`. */
+  private shown: number | null = null;
   private disposed = false;
 
   constructor(
@@ -141,6 +174,7 @@ export class FrameQueue {
    *  other frames are aborted, so seeking quickly never piles up requests. */
   show(i: number): void {
     if (this.disposed) return;
+    this.shown = i;
     for (const [j, f] of this.flights) if (j !== i && f.kind === "show") this.abort(j);
     const f = this.flights.get(i);
     if (f) {
@@ -174,6 +208,13 @@ export class FrameQueue {
   dispose(): void {
     this.disposed = true;
     for (const i of [...this.flights.keys()]) this.abort(i);
+    for (const t of this.timers.values()) clearTimeout(t);
+    this.timers.clear();
+  }
+
+  /** Retries already spent on sample `i` (tests, diagnostics). */
+  retriesOf(i: number): number {
+    return this.retries.get(i) ?? 0;
   }
 
   private abort(i: number): void {
@@ -197,15 +238,38 @@ export class FrameQueue {
     }
     this.load(url, ctl.signal).then(
       () => this.settle(i, ctl, "ok"),
-      () => this.settle(i, ctl, "failed"),
+      (e: unknown) => this.settle(i, ctl, "failed", e),
     );
   }
 
-  private settle(i: number, ctl: AbortController, s: FrameState): void {
+  private settle(i: number, ctl: AbortController, s: FrameState, err?: unknown): void {
     if (this.disposed || ctl.signal.aborted || this.flights.get(i)?.ctl !== ctl) return;
     this.flights.delete(i);
+    const spent = this.retries.get(i) ?? 0;
+    if (s === "failed" && spent < MAX_RETRIES && transientFailure(err)) {
+      // Held as `loading` (no request) until the retry: neither `show` nor `prefetch` asks again
+      // meanwhile, and playback keeps the previous picture.
+      this.retries.set(i, spent + 1);
+      this.states.set(i, "loading");
+      this.timers.set(
+        i,
+        setTimeout(() => this.retry(i), retryDelayMs(spent)),
+      );
+      return;
+    }
+    if (s === "ok") this.retries.delete(i);
     this.states.set(i, s);
     this.onChange(i, s);
+  }
+
+  /** The wait is over: the shown frame is asked again now; another one is forgotten, so the next
+   *  prefetch plans it (`onChange` with `loading` wakes the owner). */
+  private retry(i: number): void {
+    this.timers.delete(i);
+    if (this.disposed || this.flights.has(i)) return;
+    this.states.delete(i);
+    if (this.shown === i) this.show(i);
+    else this.onChange(i, "loading");
   }
 }
 
@@ -229,7 +293,9 @@ export const imageFrameLoad: FrameLoad = (url, signal) =>
     };
     im.onerror = () => {
       signal.removeEventListener("abort", stop);
-      reject(new Error("frame failed"));
+      // An `<img>` does not tell the status (and the web view's CSP keeps `fetch` off the
+      // `thumb` protocol), so the failure is retried as a possibly passing one (FE-8 L7).
+      reject(new FrameLoadError());
     };
     im.decoding = "async";
     im.src = url;

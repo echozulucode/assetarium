@@ -153,7 +153,7 @@ fn read_stored(conn: &Connection) -> Result<Stored, CoreError> {
 /// Whether the stored signature of `slug` still matches the catalog (`base`, the stat signature)
 /// and the cache (the marker, see [`build::full_signature`]), with the analysis marker in `mode`
 /// (§19.26.11). In backfill mode the rows an unchanged pack's marker counted are appended to
-/// `backfill`.
+/// `claims.backfill`; in claimed mode the pack's claims without a row to `claims.orphans`.
 fn pack_unchanged(
     index: &Connection,
     cache: Option<&Connection>,
@@ -161,7 +161,7 @@ fn pack_unchanged(
     stored: Option<&String>,
     base: &str,
     mode: schema::ClaimsMode,
-    backfill: &mut Vec<schema::ClaimRow>,
+    acc: &mut Claims,
 ) -> Result<bool, CoreError> {
     let Some(stored) = stored else {
         return Ok(false);
@@ -173,22 +173,31 @@ fn pack_unchanged(
     let (n, a) = match cache {
         Some(c) => (
             build::count_cached_refs(index, c, slug)?,
-            build::count_cached_analysis_with(index, c, slug, mode, Some(&mut claims))?,
+            build::count_cached_analysis_full(
+                index,
+                c,
+                slug,
+                mode,
+                Some(&mut claims),
+                Some(&mut acc.orphans),
+            )?,
         ),
         None => (0, (0, 0)),
     };
     let same = *stored == build::full_signature_v5(base, n, a);
     if same {
-        backfill.append(&mut claims);
+        acc.backfill.append(&mut claims);
     }
     Ok(same)
 }
 
-/// The claims bookkeeping of one sync attempt (§19.26.11): what the backfill read, and whether
-/// every pack of the catalog had its marker computed.
+/// The claims bookkeeping of one sync attempt (§19.26.11): what the backfill read, whether
+/// every pack of the catalog had its marker computed, and the claims read whose row is gone
+/// (FE-8 L3).
 struct Claims {
     backfill: Vec<schema::ClaimRow>,
     complete: bool,
+    orphans: Vec<schema::ClaimRow>,
 }
 
 impl Claims {
@@ -206,6 +215,7 @@ impl Claims {
                 &self.backfill,
                 self.complete,
                 removed,
+                &self.orphans,
             ));
         }
     }
@@ -254,6 +264,7 @@ fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRepo
         let mut claims = Claims {
             backfill: Vec::new(),
             complete: true,
+            orphans: Vec::new(),
         };
         let mut changed: Vec<&String> = Vec::new();
         for (slug, base) in &disk {
@@ -264,7 +275,7 @@ fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRepo
                 stored.sigs.get(slug),
                 base,
                 mode,
-                &mut claims.backfill,
+                &mut claims,
             )? {
                 changed.push(slug);
             }
@@ -294,8 +305,9 @@ fn incremental(catalog: &Path, db: &Path, opts: &SyncOptions) -> Result<SyncRepo
                 opts.roots.as_ref(),
                 mode,
             ) {
-                Ok(Some(rows)) => {
+                Ok(Some(mut rows)) => {
                     report.warnings.extend(rows.warnings.iter().cloned());
+                    claims.orphans.append(&mut rows.orphan_claims);
                     loaded.push(rows);
                 }
                 Ok(None) => {}

@@ -1,14 +1,16 @@
 // WP-76U (contract v5 §19.26.5): the scrubber's arithmetic: per-sample durations, looping, step and
 // seek over sample indices, the frame-size rule, the prefetch queue (≤ 4 ahead, ≤ 2 in flight,
 // canceled on pause and on asset switch) and the frame URLs the backends build.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMockBackend, MISSING_FRAME_URL } from "../../api/mock";
 import { sampleFrames } from "../../api/mocklib/formats";
 import { framePath } from "../../api/tauri";
 import type { Timeline } from "../../api/types";
 import {
+  FrameLoadError,
   FrameQueue,
   frameLabel,
+  MAX_RETRIES,
   frameSize,
   indexForFrame,
   MAX_IN_FLIGHT,
@@ -18,9 +20,11 @@ import {
   prefetchPlan,
   safeRate,
   sampleDurationMs,
+  retryDelayMs,
   sampleUrl,
   seekIndex,
   stepIndex,
+  transientFailure,
   type FrameLoad,
 } from "./scrubMath";
 
@@ -28,7 +32,7 @@ const TL: Timeline = { frames: 9, frameRate: 24, sample: [1, 2, 5, 9], sizes: [5
 
 /** A loader whose requests stay open until the test settles them. */
 function deferredLoader() {
-  const open = new Map<string, { resolve(): void; reject(): void; signal: AbortSignal }>();
+  const open = new Map<string, { resolve(): void; reject(e?: unknown): void; signal: AbortSignal }>();
   const calls: string[] = [];
   const load: FrameLoad = (url, signal) =>
     new Promise<void>((resolve, reject) => {
@@ -36,11 +40,11 @@ function deferredLoader() {
       open.set(url, { resolve, reject, signal });
       signal.addEventListener("abort", () => reject(new Error("aborted")));
     });
-  const settle = async (url: string, ok = true) => {
+  const settle = async (url: string, ok = true, err?: unknown) => {
     const o = open.get(url)!;
     open.delete(url);
     if (ok) o.resolve();
-    else o.reject();
+    else o.reject(err);
     await Promise.resolve();
     await Promise.resolve();
   };
@@ -191,16 +195,113 @@ describe("scrubMath: prefetch", () => {
     expect(changes).toEqual([]);
   });
 
-  it("a failed frame is remembered and not asked again", async () => {
+  it("a frame that fails for good (404) is remembered and not asked again", async () => {
     const d = deferredLoader();
     const changes: [number, string][] = [];
     const q = new FrameQueue(urlOf, d.load, 4, (i, s) => changes.push([i, s]));
     q.show(2);
-    await d.settle("f2", false);
+    await d.settle("f2", false, new FrameLoadError(404));
     expect(q.state(2)).toBe("failed");
     q.show(2);
     expect(d.calls).toEqual(["f2"]);
     expect(changes).toEqual([[2, "failed"]]);
+  });
+});
+
+// FE-8 L7: a transient failure (503: dropped, superseded or the catalog reopening; or an `<img>`
+// error, whose status is unknown) is retried after 0.5, 1 and 2 s, then the frame is failed.
+describe("scrubMath: transient frame failures are retried (FE-8 L7)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("classifies 503 and unknown failures as transient, other statuses as final", () => {
+    expect(transientFailure(new FrameLoadError(503))).toBe(true);
+    expect(transientFailure(new FrameLoadError())).toBe(true);
+    expect(transientFailure(new Error("frame failed"))).toBe(true);
+    expect(transientFailure(undefined)).toBe(true);
+    expect(transientFailure(new FrameLoadError(404))).toBe(false);
+    expect(transientFailure(new FrameLoadError(500))).toBe(false);
+    expect([0, 1, 2].map(retryDelayMs)).toEqual([500, 1000, 2000]);
+  });
+
+  it("retries the shown frame with backoff, at most MAX_RETRIES times", async () => {
+    vi.useFakeTimers();
+    const d = deferredLoader();
+    const changes: [number, string][] = [];
+    const q = new FrameQueue(urlOf, d.load, 4, (i, s) => changes.push([i, s]));
+    q.show(2);
+    for (let k = 0; k < MAX_RETRIES; k++) {
+      await d.settle("f2", false, k === 1 ? new FrameLoadError() : new FrameLoadError(503));
+      expect(q.state(2)).toBe("loading");
+      expect(q.inFlight).toBe(0);
+      q.show(2); // asked again during the wait: no request
+      vi.advanceTimersByTime(retryDelayMs(k) - 1);
+      expect(d.calls.length).toBe(k + 1);
+      vi.advanceTimersByTime(1);
+      expect(d.calls.length).toBe(k + 2);
+    }
+    await d.settle("f2", false, new FrameLoadError(503));
+    expect(q.state(2)).toBe("failed");
+    expect(q.retriesOf(2)).toBe(MAX_RETRIES);
+    vi.advanceTimersByTime(60_000);
+    expect(d.calls).toEqual(["f2", "f2", "f2", "f2"]);
+    expect(changes).toEqual([[2, "failed"]]);
+  });
+
+  it("a retry that loads shows the frame; a 404 is not retried", async () => {
+    vi.useFakeTimers();
+    const d = deferredLoader();
+    const changes: [number, string][] = [];
+    const q = new FrameQueue(urlOf, d.load, 4, (i, s) => changes.push([i, s]));
+    q.show(1);
+    await d.settle("f1", false, new FrameLoadError(503));
+    vi.advanceTimersByTime(500);
+    await d.settle("f1");
+    expect(q.state(1)).toBe("ok");
+    expect(q.retriesOf(1)).toBe(0);
+    q.show(3);
+    await d.settle("f3", false, new FrameLoadError(404));
+    vi.advanceTimersByTime(10_000);
+    expect(q.state(3)).toBe("failed");
+    expect(d.calls).toEqual(["f1", "f1", "f3"]);
+    expect(changes).toEqual([
+      [1, "ok"],
+      [3, "failed"],
+    ]);
+  });
+
+  it("a prefetch frame is planned again after its wait; a frame no longer shown is not fetched", async () => {
+    vi.useFakeTimers();
+    const d = deferredLoader();
+    const changes: [number, string][] = [];
+    const q = new FrameQueue(urlOf, d.load, 10, (i, s) => changes.push([i, s]));
+    q.show(5);
+    await d.settle("f5", false, new FrameLoadError(503));
+    q.show(6); // the user moved on before the retry
+    await d.settle("f6");
+    expect(q.prefetch(6)).toEqual([7, 8]);
+    await d.settle("f7", false, new FrameLoadError(503));
+    expect(q.state(7)).toBe("loading");
+    expect(q.prefetch(6)).toEqual([9]); // 7 waits, 8 is in flight
+    vi.advanceTimersByTime(500);
+    expect(d.calls.filter((u) => u === "f5")).toEqual(["f5"]); // forgotten, not fetched
+    expect(q.state(5)).toBeUndefined();
+    expect(q.state(7)).toBeUndefined();
+    expect(changes).toContainEqual([7, "loading"]);
+    await d.settle("f8");
+    expect(q.prefetch(6)).toEqual([7]);
+  });
+
+  it("dispose cancels the retries that wait", async () => {
+    vi.useFakeTimers();
+    const d = deferredLoader();
+    const q = new FrameQueue(urlOf, d.load, 4);
+    q.show(2);
+    await d.settle("f2", false, new FrameLoadError(503));
+    q.dispose();
+    vi.advanceTimersByTime(10_000);
+    expect(d.calls).toEqual(["f2"]);
   });
 });
 

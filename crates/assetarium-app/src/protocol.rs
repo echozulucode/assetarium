@@ -156,7 +156,9 @@ pub struct ThumbRequest {
 }
 
 /// `/{asset_id}/{size}` with the `v` and `f` query parameters; `None` is a bad request (400).
-/// With `f`, `size` must be one of [`FRAME_SIZES`] exactly and `f` a decimal number.
+/// With `f`, `size` must be one of [`FRAME_SIZES`] exactly and `f` a decimal number in its one
+/// canonical form: no sign and no leading zero (`f=0001` is refused, QA-10; `f=0` parses and the
+/// service answers 404), so one frame has one URL.
 pub fn parse_thumb_request(path: &str, query: Option<&str>) -> Option<ThumbRequest> {
     let path = path.strip_prefix('/')?;
     let mut it = path.split('/');
@@ -184,6 +186,9 @@ pub fn parse_thumb_request(path: &str, query: Option<&str>) -> Option<ThumbReque
         None => None,
         Some(f) => {
             if f.is_empty() || f.len() > 9 || !f.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            if f.len() > 1 && f.starts_with('0') {
                 return None;
             }
             if !FRAME_SIZES.contains(&size) {
@@ -365,7 +370,18 @@ mod tests {
                 "{size}"
             );
         }
-        for f in ["", "x", "-1", "1.5", "1234567890", "+3"] {
+        for f in [
+            "",
+            "x",
+            "-1",
+            "1.5",
+            "1234567890",
+            "+3",
+            "0001",
+            "01",
+            "00",
+            "007",
+        ] {
             assert_eq!(
                 p("/ast_aaaaaaaa/512", Some(&format!("f={f}"))),
                 None,

@@ -340,9 +340,18 @@ const UPSERT_CLAIM_TAIL: &str = "ON CONFLICT (slug, blob, analyzer) DO UPDATE SE
      version = excluded.version, created_at = excluded.created_at \
      WHERE version <> excluded.version OR created_at <> excluded.created_at";
 
+/// The backfill's upsert (FE-8 L2): an existing claim is replaced only by a strictly newer row.
+/// The backfill writes what it read before its index commit; a claim `analyze_finish` wrote
+/// meanwhile carries the row as it is now (as new or newer) and must not be set back, or the pack
+/// would never reload for that analysis.
+const BACKFILL_CLAIM_TAIL: &str = "ON CONFLICT (slug, blob, analyzer) DO UPDATE SET \
+     version = excluded.version, created_at = excluded.created_at \
+     WHERE excluded.created_at > analysis_claims.created_at";
+
 /// Upsert claims with the values given (the backfill of a sync or rebuild records the rows it
-/// read), then, when `set_flag`, switch to claimed mode; one transaction. Returns the number of
-/// claims inserted or changed.
+/// read), then, when `set_flag`, switch to claimed mode; one transaction. A claim already there
+/// is only replaced by a row with a newer `created_at` (FE-8 L2). Returns the number of claims
+/// inserted or changed.
 pub fn put_claim_rows(
     cache: &Connection,
     rows: &[ClaimRow],
@@ -353,7 +362,7 @@ pub fn put_claim_rows(
     {
         let mut st = tx.prepare(&format!(
             "INSERT INTO analysis_claims (slug, blob, analyzer, version, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5) {UPSERT_CLAIM_TAIL}"
+             VALUES (?1, ?2, ?3, ?4, ?5) {BACKFILL_CLAIM_TAIL}"
         ))?;
         for c in rows {
             n += st.execute(params![c.slug, c.blob, c.analyzer, c.version, c.created_at])?;
@@ -412,22 +421,75 @@ pub fn delete_claims_of(cache: &Connection, slugs: &[String]) -> Result<usize, C
     Ok(n)
 }
 
+/// Delete claims whose analysis row is gone (FE-8 L3: a cache clear, or rows deleted by hand), so
+/// a stale claim cannot join a row that another pack's job writes later and move this pack's
+/// signature. Each `(slug, blob, analyzer)` is deleted only if its row is still missing when the
+/// statement runs (a job that wrote the row and claimed it meanwhile keeps its claim). Returns the
+/// number deleted; nothing is opened when `orphans` is empty.
+pub fn delete_orphan_claims(cache: &Connection, orphans: &[ClaimRow]) -> Result<usize, CoreError> {
+    if orphans.is_empty() {
+        return Ok(0);
+    }
+    let tx = cache.unchecked_transaction()?;
+    let mut n = 0;
+    {
+        let mut st = tx.prepare(
+            "DELETE FROM analysis_claims WHERE slug = ?1 AND blob = ?2 AND analyzer = ?3 \
+             AND NOT EXISTS (SELECT 1 FROM analysis a WHERE a.blob = ?2 AND a.analyzer = ?3)",
+        )?;
+        for c in orphans {
+            n += st.execute(params![c.slug, c.blob, c.analyzer])?;
+        }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
 /// `(blob, analyzer) -> (version, created_at)` of claims.
 pub type ClaimMap = HashMap<(String, String), (i64, i64)>;
 
 /// `(blob, analyzer) -> (version, created_at)` of the claims of `slug` (not `refs`) whose analysis
 /// row exists. A cache error is an empty map.
 pub fn claims_of(cache: &Connection, slug: &str) -> ClaimMap {
-    let q = || -> Result<ClaimMap, rusqlite::Error> {
+    claims_and_orphans_of(cache, slug).0
+}
+
+/// [`claims_of`], plus the claims of `slug` whose analysis row is gone (FE-8 L3), read by the same
+/// statement. A cache error is an empty map and no orphans.
+pub fn claims_and_orphans_of(cache: &Connection, slug: &str) -> (ClaimMap, Vec<ClaimRow>) {
+    let q = || -> Result<(ClaimMap, Vec<ClaimRow>), rusqlite::Error> {
         let mut st = cache.prepare_cached(
-            "SELECT c.blob, c.analyzer, c.version, c.created_at FROM analysis_claims c \
-             JOIN analysis a ON a.blob = c.blob AND a.analyzer = c.analyzer \
+            "SELECT c.blob, c.analyzer, c.version, c.created_at, a.blob IS NOT NULL \
+             FROM analysis_claims c \
+             LEFT JOIN analysis a ON a.blob = c.blob AND a.analyzer = c.analyzer \
              WHERE c.slug = ?1 AND c.analyzer <> ?2",
         )?;
         let rows = st.query_map(params![slug, REFS_ANALYZER], |r| {
-            Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?)))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, bool>(4)?,
+            ))
         })?;
-        rows.collect()
+        let mut map = ClaimMap::new();
+        let mut orphans = Vec::new();
+        for row in rows {
+            let (blob, analyzer, version, created_at, live) = row?;
+            if live {
+                map.insert((blob, analyzer), (version, created_at));
+            } else {
+                orphans.push(ClaimRow {
+                    slug: slug.to_owned(),
+                    blob,
+                    analyzer,
+                    version,
+                    created_at,
+                });
+            }
+        }
+        Ok((map, orphans))
     };
     q().unwrap_or_default()
 }

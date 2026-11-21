@@ -181,6 +181,9 @@ pub struct PackRows {
     /// Backfill mode only (§19.26.11): one claim per analysis row the marker counted, with the
     /// row's `(version, created_at)`. The sync or rebuild that applies the rows records them.
     pub claims: Vec<schema::ClaimRow>,
+    /// Claimed mode only (FE-8 L3): claims of this pack whose analysis row is gone. The sync or
+    /// rebuild deletes them after its commit ([`finish_claims`]).
+    pub orphan_claims: Vec<schema::ClaimRow>,
 }
 
 impl PackRows {
@@ -329,7 +332,21 @@ const ANALYZED_EXTS: &[&str] = &[
     "json", "atlas", "wav", "ogg", "mp3", "flac", "ttf", "otf", "fnt",
     // Contract v5 §19.25.2 (WP-72).
     "svg", "swf", "stl", "3ds", "dxf", "tmx", "tsx", "mat",
+    // Contract v5 §19.26.3 (WP-76; FE-8 L1).
+    "blend",
 ];
+
+/// The distinct `b3:` hashes of a pack's files with an [`ANALYZED_EXTS`] extension (B(P) of
+/// §19.26.11): the statement is built from the same list, so the index side and the build side
+/// of the marker cannot drift apart (FE-8 L1).
+static ANALYZED_HASHES_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let exts: Vec<String> = ANALYZED_EXTS.iter().map(|e| format!("'{e}'")).collect();
+    format!(
+        "SELECT DISTINCT f.hash FROM files f JOIN packs p ON p.id = f.pack_id \
+         WHERE p.slug = ?1 AND f.hash LIKE 'b3:%' AND f.ext IN ({})",
+        exts.join(",")
+    )
+});
 
 /// Analysis rows (not `refs`) of one blob: `(analyzer, version, json, created_at)`. A cache error
 /// is a miss.
@@ -398,17 +415,23 @@ impl Marker {
 ///   of these blobs whose analysis row exists;
 /// - [`schema::ClaimsMode::Backfill`]: every analysis row of these blobs (the pre-WP-76 marker);
 ///   each row counted is pushed to `backfill` as a claim of `slug` with the row's values.
+///
+/// In claimed mode the claims of `slug` whose row is gone are pushed to `orphans` (FE-8 L3).
 fn analysis_marker<'a>(
     cache: &Connection,
     slug: &str,
     blobs: impl Iterator<Item = &'a str>,
     mode: schema::ClaimsMode,
     backfill: Option<&mut Vec<schema::ClaimRow>>,
+    orphans: Option<&mut Vec<schema::ClaimRow>>,
 ) -> (usize, i64) {
     let mut m = Marker::default();
     match mode {
         schema::ClaimsMode::Claimed => {
-            let claims = schema::claims_of(cache, slug);
+            let (claims, mut gone) = schema::claims_and_orphans_of(cache, slug);
+            if let Some(o) = orphans {
+                o.append(&mut gone);
+            }
             if claims.is_empty() {
                 return (0, 0);
             }
@@ -463,10 +486,20 @@ pub fn count_cached_analysis_with(
     mode: schema::ClaimsMode,
     backfill: Option<&mut Vec<schema::ClaimRow>>,
 ) -> Result<(usize, i64), CoreError> {
-    let mut st = index.prepare_cached(
-        "SELECT DISTINCT f.hash FROM files f JOIN packs p ON p.id = f.pack_id \
-         WHERE p.slug = ?1 AND f.hash LIKE 'b3:%' AND f.ext IN ('gltf','glb','obj','mtl','fbx','png','jpg','jpeg','webp','gif','bmp','tga','xml','json','atlas','wav','ogg','mp3','flac','ttf','otf','fnt','svg','swf','stl','3ds','dxf','tmx','tsx','mat')",
-    )?;
+    count_cached_analysis_full(index, cache, slug, mode, backfill, None)
+}
+
+/// [`count_cached_analysis_with`]; in claimed mode the claims of `slug` whose analysis row is
+/// gone are pushed to `orphans` (FE-8 L3), for [`finish_claims`] to delete.
+pub fn count_cached_analysis_full(
+    index: &Connection,
+    cache: &Connection,
+    slug: &str,
+    mode: schema::ClaimsMode,
+    backfill: Option<&mut Vec<schema::ClaimRow>>,
+    orphans: Option<&mut Vec<schema::ClaimRow>>,
+) -> Result<(usize, i64), CoreError> {
+    let mut st = index.prepare_cached(&ANALYZED_HASHES_SQL)?;
     let hashes = st
         .query_map([slug], |r| r.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
@@ -476,6 +509,7 @@ pub fn count_cached_analysis_with(
         hashes.iter().map(String::as_str),
         mode,
         backfill,
+        orphans,
     ))
 }
 
@@ -861,7 +895,11 @@ pub fn load_pack_mode(
     let mut marker = Marker::default();
     if let Some(c) = cache {
         let claims = match mode {
-            schema::ClaimsMode::Claimed => schema::claims_of(c, slug),
+            schema::ClaimsMode::Claimed => {
+                let (claims, gone) = schema::claims_and_orphans_of(c, slug);
+                rows.orphan_claims = gone;
+                claims
+            }
             schema::ClaimsMode::Backfill => HashMap::new(),
         };
         let mut seen: HashSet<String> = HashSet::new();
@@ -1775,6 +1813,7 @@ pub fn rebuild_locked_with(
         .as_ref()
         .map_or(schema::ClaimsMode::Backfill, schema::claims_mode);
     let mut backfill: Vec<schema::ClaimRow> = Vec::new();
+    let mut orphans: Vec<schema::ClaimRow> = Vec::new();
     let mut slugs: Vec<String> = Vec::new();
 
     let epoch = schema::new_epoch()?;
@@ -1822,6 +1861,7 @@ pub fn rebuild_locked_with(
                         report.assets += rows.assets.len();
                         report.warnings.extend(rows.warnings.iter().cloned());
                         backfill.append(&mut rows.claims);
+                        orphans.append(&mut rows.orphan_claims);
                     }
                     Err(e) => report.errors.push((slug, e.to_string())),
                 },
@@ -1865,7 +1905,7 @@ pub fn rebuild_locked_with(
         let complete = report.errors.is_empty();
         report
             .warnings
-            .extend(finish_claims(c, mode, &backfill, complete, &gone));
+            .extend(finish_claims(c, mode, &backfill, complete, &gone, &orphans));
     }
     report.elapsed = t0.elapsed();
     Ok(report)
@@ -1874,14 +1914,16 @@ pub fn rebuild_locked_with(
 /// After a sync or rebuild committed (§19.26.11): in backfill mode record the claims it read and,
 /// when every pack of the catalog was computed (`complete`), switch the cache to claimed mode;
 /// then delete the claims of the packs in `gone` (packs the sync removed, or that a rebuild did
-/// not find). A cache error is a warning: the next sync does the backfill again, with the same
-/// values.
+/// not find) and the `orphans` (claims read in claimed mode whose analysis row is gone, FE-8 L3;
+/// each is deleted only if its row is still missing). A cache error is a warning: the next sync
+/// does the backfill again, with the same values.
 pub fn finish_claims(
     cache: &Connection,
     mode: schema::ClaimsMode,
     backfill: &[schema::ClaimRow],
     complete: bool,
     gone: &[String],
+    orphans: &[schema::ClaimRow],
 ) -> Vec<String> {
     let mut warnings = Vec::new();
     if mode == schema::ClaimsMode::Backfill {
@@ -1891,6 +1933,11 @@ pub fn finish_claims(
     }
     if let Err(e) = schema::delete_claims_of(cache, gone) {
         warnings.push(format!("claims of removed packs were not deleted: {e}"));
+    }
+    if let Err(e) = schema::delete_orphan_claims(cache, orphans) {
+        warnings.push(format!(
+            "claims without an analysis row were not deleted: {e}"
+        ));
     }
     warnings
 }

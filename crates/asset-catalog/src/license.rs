@@ -441,32 +441,144 @@ const NEGATIONS: &[&str] = &[
 /// How many words before a match a [`NEGATIONS`] word negates it (§19.26.10).
 const NEGATION_WINDOW: usize = 6;
 
-/// Where the sentence of the match at `at` starts: after the last `.`, `!`, `?` or `;` before it
-/// that is followed by whitespace or the end of the text (§19.26.10). A line break is whitespace,
-/// so `No credit required.\nCC0` puts the `cc0` in a sentence of its own.
-fn sentence_start(text: &str, at: usize) -> usize {
-    let before = &text[..at];
-    before
-        .char_indices()
-        .rev()
-        .find(|&(k, c)| {
-            matches!(c, '.' | '!' | '?' | ';')
-                && text[k + 1..].chars().next().is_none_or(char::is_whitespace)
-        })
-        .map_or(0, |(k, _)| k + 1)
+/// The `creativecommons.org` CC0 deed path, which a URL around a match may contain (§19.26.10).
+const ZERO_DEED: &str = "creativecommons.org/publicdomain/zero/";
+
+/// Where each sentence of `text` starts (§19.26.10), ascending: after every `.`, `!`, `?` or `;`
+/// that is followed by whitespace or the end of the text. A line break is whitespace, so
+/// `No credit required.\nCC0` puts the `cc0` in a sentence of its own. One pass (FE-8 M4).
+fn sentence_starts(text: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut it = text.char_indices().peekable();
+    while let Some((k, c)) = it.next() {
+        if matches!(c, '.' | '!' | '?' | ';') && it.peek().is_none_or(|(_, n)| n.is_whitespace()) {
+            out.push(k + 1);
+        }
+    }
+    out
 }
 
-/// The match at `at` is negated: one of the [`NEGATION_WINDOW`] words before it, within its
-/// sentence ([`sentence_start`]), is a [`NEGATIONS`] word (`this pack is not licensed under the
-/// cc0 licence`, `non-cc0`, `never cc0`).
-fn negated(text: &str, at: usize) -> bool {
-    let start = sentence_start(text, at);
-    text[start..at]
-        .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '\u{2019}'))
-        .filter(|w| !w.is_empty())
-        .rev()
-        .take(NEGATION_WINDOW)
-        .any(|w| NEGATIONS.contains(&w.replace('\u{2019}', "'").as_str()))
+/// The CC0 evidence scan of one text (FE-8 M4: linear in the text). Sentence starts are computed
+/// once; a match looks back over at most [`NEGATION_WINDOW`] words, and the URLs of a token are
+/// worked out once for all the matches in it (matches are asked in increasing order).
+struct Cc0Scan<'t> {
+    text: &'t str,
+    starts: Vec<usize>,
+    /// The last token examined: `(start, end, where its first foreign URL starts)`.
+    token: std::cell::Cell<Option<(usize, usize, Option<usize>)>>,
+}
+
+impl<'t> Cc0Scan<'t> {
+    fn new(text: &'t str) -> Cc0Scan<'t> {
+        Cc0Scan {
+            text,
+            starts: sentence_starts(text),
+            token: std::cell::Cell::new(None),
+        }
+    }
+
+    /// Where the sentence of the match at `at` starts.
+    fn sentence_start(&self, at: usize) -> usize {
+        match self.starts.partition_point(|&s| s <= at) {
+            0 => 0,
+            k => self.starts[k - 1],
+        }
+    }
+
+    /// The match at `at` is negated: one of the [`NEGATION_WINDOW`] words before it, within its
+    /// sentence, is a [`NEGATIONS`] word (`this pack is not licensed under the cc0 licence`,
+    /// `non-cc0`, `never cc0`). Not when that word opens `… required` or `… rights reserved`
+    /// (`attribution not required (cc0)`, `no rights reserved: cc0 1.0 universal`; FE-8 L8).
+    fn negated(&self, at: usize) -> bool {
+        let start = self.sentence_start(at);
+        let word_char = |c: char| c.is_alphanumeric() || c == '\'' || c == '\u{2019}';
+        // The last words before `at`, read backwards and then put in order.
+        let mut words: Vec<&str> = Vec::with_capacity(NEGATION_WINDOW);
+        let mut end: Option<usize> = None;
+        for (k, c) in self.text[start..at].char_indices().rev() {
+            if word_char(c) {
+                if end.is_none() {
+                    end = Some(k + c.len_utf8());
+                }
+            } else if let Some(e) = end.take() {
+                words.push(&self.text[start + k + c.len_utf8()..start + e]);
+                if words.len() == NEGATION_WINDOW {
+                    break;
+                }
+            }
+        }
+        if let Some(e) = end {
+            if words.len() < NEGATION_WINDOW {
+                words.push(&self.text[start..start + e]);
+            }
+        }
+        words.reverse();
+        (0..words.len()).any(|i| {
+            let w = words[i].replace('\u{2019}', "'");
+            if !NEGATIONS.contains(&w.as_str()) {
+                return false;
+            }
+            let next = |j: usize| words.get(i + j).copied();
+            let exempt = next(1) == Some("required")
+                || (next(1) == Some("rights") && next(2) == Some("reserved"));
+            !exempt
+        })
+    }
+
+    /// The match at `at` sits inside a URL that is not a `creativecommons.org/publicdomain/zero/`
+    /// one (§19.26.10): a link target such as `https://example.invalid/shop/cc0-alternatives` or
+    /// `example.invalid/cc0-free` says nothing of the licence. The token around the match runs up
+    /// to whitespace or `" ' ( ) [ ] < >`; a URL in it is `scheme://…`, `www.…` or a scheme-less
+    /// `host.tld/…`, and runs to the end of the token. The text of a Markdown link (`[CC0](…)`)
+    /// is not inside the URL.
+    fn in_foreign_url(&self, at: usize) -> bool {
+        let text = self.text;
+        let (start, end, foreign) = match self.token.get() {
+            Some(t @ (s, e, _)) if s <= at && at < e => t,
+            _ => {
+                let stop = |c: char| {
+                    c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>')
+                };
+                let start = text[..at]
+                    .char_indices()
+                    .rev()
+                    .find(|&(_, c)| stop(c))
+                    .map_or(0, |(k, c)| k + c.len_utf8());
+                let end = text[at..].find(stop).map_or(text.len(), |k| at + k);
+                let t = (start, end, first_foreign_url(&text[start..end]));
+                self.token.set(Some(t));
+                t
+            }
+        };
+        debug_assert!(start <= at && at <= end);
+        foreign.is_some_and(|u0| u0 <= at - start)
+    }
+}
+
+/// Where the first URL of `token` starts that does not contain the CC0 deed path after its start
+/// (§19.26.10), relative to the token. A URL starts at the scheme before a `://`, at a `www.`, or
+/// at the host of a scheme-less `host.tld/`.
+fn first_foreign_url(token: &str) -> Option<usize> {
+    let scheme = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
+    let schemes = token.match_indices("://").map(|(k, _)| {
+        token[..k]
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| scheme(*c))
+            .last()
+            .map_or(k, |(j, _)| j)
+    });
+    let wwws = token.match_indices("www.").map(|(k, _)| k);
+    let hosts = token
+        .match_indices('/')
+        .filter_map(|(k, _)| host_before(token, k));
+    // `token[u0..]` contains the deed path exactly when its last occurrence starts at or after u0.
+    let deed = token.rfind(ZERO_DEED);
+    schemes
+        .chain(wwws)
+        .chain(hosts)
+        .filter(|&u0| deed.is_none_or(|d| d < u0))
+        .min()
 }
 
 /// A scheme-less host directly before byte `slash` of `token` (which is a `/`): labels
@@ -493,51 +605,55 @@ fn host_before(token: &str, slash: usize) -> Option<usize> {
     (n >= 2).then_some(start)
 }
 
-/// The match at `at` sits inside a URL that is not a `creativecommons.org/publicdomain/zero/` one
-/// (§19.26.10): a link target such as `https://example.invalid/shop/cc0-alternatives` or
-/// `example.invalid/cc0-free` says nothing of the licence. The token around the match runs up to
-/// whitespace or `" ' ( ) [ ] < >`; a URL in it is `scheme://…`, `www.…` or a scheme-less
-/// `host.tld/…`, and runs to the end of the token. The text of a Markdown link (`[CC0](…)`) is
-/// not inside the URL.
-fn in_foreign_url(text: &str, at: usize) -> bool {
-    let stop =
-        |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>');
-    let start = text[..at]
-        .char_indices()
-        .rev()
-        .find(|&(_, c)| stop(c))
-        .map_or(0, |(k, c)| k + c.len_utf8());
-    let end = text[at..].find(stop).map_or(text.len(), |k| at + k);
-    let (token, rel) = (&text[start..end], at - start);
-    let scheme = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
-    // Where each URL of the token starts: its scheme before a `://`, a `www.`, or the host of a
-    // scheme-less `host.tld/`.
-    let schemes = token.match_indices("://").map(|(k, _)| {
-        token[..k]
-            .char_indices()
-            .rev()
-            .take_while(|(_, c)| scheme(*c))
-            .last()
-            .map_or(k, |(j, _)| j)
-    });
-    let wwws = token.match_indices("www.").map(|(k, _)| k);
-    let hosts = token
-        .match_indices('/')
-        .filter_map(|(k, _)| host_before(token, k));
-    schemes
-        .chain(wwws)
-        .chain(hosts)
-        .any(|u0| u0 <= rel && !token[u0..].contains("creativecommons.org/publicdomain/zero/"))
+/// Phrases of a commercial or proprietary licence (FE-8 M3): a file with one of them suggests CC0
+/// only when it also has the CC0 deed URL or the CC0 legal code itself, so an EULA that mentions
+/// CC0 favourably (`Unlike our free CC0 packs, this pack is sold under a commercial licence. All
+/// rights reserved.`) pre-fills nothing. Matched at the start of a word (`commercial licen` covers
+/// licence, license, licences and licensed).
+const COMMERCIAL: &[&str] = &[
+    "all rights reserved",
+    "commercial licen",
+    "proprietary",
+    "may not be redistributed",
+];
+
+/// `word` occurs in `text` where the character before it is not a letter or digit.
+fn starts_word(text: &str, word: &str) -> bool {
+    let mut from = 0;
+    while let Some(k) = text.get(from..).and_then(|t| t.find(word)) {
+        let at = from + k;
+        if !text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric)
+        {
+            return true;
+        }
+        from = at + word.chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+/// The text has a [`COMMERCIAL`] phrase and neither the CC0 deed URL nor the CC0 legal code
+/// (`CC0 1.0 Universal` with its `Statement of Purpose` and the `Affirmer`): no CC0 suggestion.
+fn commercial_without_cc0_deed(text: &str) -> bool {
+    COMMERCIAL.iter().any(|w| starts_word(text, w))
+        && !text.contains("publicdomain/zero/")
+        && !(find_word(text, "cc0 1.0 universal").is_some()
+            && find_word(text, "statement of purpose").is_some()
+            && find_word(text, "affirmer").is_some())
 }
 
 /// Where the text is CC0 evidence (contract v5 §19.24.3 with the guard v2 of §19.26.10): the first
 /// `publicdomain/zero/1.0` (never negated), or the first `creative commons zero` or bare `cc0`
-/// that counts. Those two do not count when negated ([`negated`]) or inside a foreign URL
-/// ([`in_foreign_url`]); in an RTF or HTML file (`markup`) a bare `cc0` counts only when the file
-/// also has the `publicdomain/zero/` URL, `creative commons zero` or `public domain` (unchanged).
+/// that counts. Those two do not count when negated ([`Cc0Scan::negated`]) or inside a foreign URL
+/// ([`Cc0Scan::in_foreign_url`]); in an RTF or HTML file (`markup`) a bare `cc0` counts only when
+/// the file also has the `publicdomain/zero/` URL, `creative commons zero` or `public domain`
+/// (unchanged). Linear in the text (FE-8 M4).
 fn cc0_at(text: &str, markup: bool) -> Option<usize> {
     let strong = find_word(text, "publicdomain/zero/1.0");
-    let counts = |at: usize| !negated(text, at) && !in_foreign_url(text, at);
+    let scan = Cc0Scan::new(text);
+    let counts = |at: usize| !scan.in_foreign_url(at) && !scan.negated(at);
     let phrase = word_positions(text, "creative commons zero").find(|&at| counts(at));
     let markup_ok = !markup
         || strong.is_some()
@@ -562,7 +678,12 @@ fn none_of(text: &str, words: &[&str]) -> bool {
 /// The SPDX rules of §19.24.3 in order: each rule that matches, with the offset of its match.
 fn rule_matches(text: &str, markup: bool) -> Vec<(&'static str, usize)> {
     let mut out = Vec::new();
-    if let Some(at) = cc0_at(text, markup) {
+    let cc0 = if commercial_without_cc0_deed(text) {
+        None
+    } else {
+        cc0_at(text, markup)
+    };
+    if let Some(at) = cc0 {
         if none_of(
             text,
             &[
@@ -1211,6 +1332,111 @@ mod tests {
         ] {
             assert_eq!(s(t), Ok(cc0), "{t}");
         }
+    }
+
+    /// FE-8 M3, L8: commercial texts that mention CC0 favourably suggest nothing unless they carry
+    /// the deed URL or the CC0 legal code; `no rights reserved` and `not required` do not negate.
+    #[test]
+    fn fe8_commercial_guard() {
+        let cc0 = Some("CC0-1.0");
+        let s = |t: &str| suggest(&normalize_text(t), false).map(|o| o.map(|(id, _)| id));
+        for t in [
+            // The four texts FE-8 M3 measured.
+            "END USER LICENSE AGREEMENT\nUnlike our free CC0 packs, this pack is sold under a commercial licence. All rights reserved. Redistribution is prohibited.",
+            "END USER LICENSE AGREEMENT\nOur other packs are CC0. This pack is licensed for use in a single game only. All rights reserved.",
+            "END USER LICENSE AGREEMENT\nLooking for CC0 assets? Visit our website. This licence is non-transferable and redistribution is prohibited. All rights reserved.",
+            "END USER LICENSE AGREEMENT\nThese assets are provided without a CC0 dedication; all rights reserved.",
+            // Each phrase on its own.
+            "Unlike our CC0 freebies, this is a commercial license.",
+            "Commercial licensing only. Our CC0 packs are elsewhere.",
+            "Proprietary assets. See our CC0 collection for free ones.",
+            "CC0 packs are on our site. These files may not be redistributed.",
+            "(c) Example Studio, all rights reserved. Not CC0... yet our CC0 page has more.",
+        ] {
+            assert_eq!(s(t), Ok(None), "{t}");
+        }
+        // The deed URL or the legal code keeps the suggestion.
+        for t in [
+            "All rights reserved for the logo. The art is CC0: https://creativecommons.org/publicdomain/zero/1.0/",
+            "Commercial licence for the code; textures under CC0 (creativecommons.org/publicdomain/zero/1.0/).",
+            "CC0 1.0 Universal. Statement of Purpose. ... the person associating CC0 with a Work (the \"Affirmer\") ... The proprietary rights ...",
+        ] {
+            assert_eq!(s(t), Ok(cc0), "{t}");
+        }
+        // Words that only start like a phrase do not trigger it.
+        assert_eq!(
+            s("Free for personal and commercial projects. CC0."),
+            Ok(cc0)
+        );
+        assert_eq!(s("Noncommercial licence holders welcome. CC0"), Ok(cc0));
+        // FE-8 L8: the negation opens `required` or `rights reserved`.
+        for t in [
+            "Attribution not required (CC0).",
+            "No rights reserved: CC0 1.0 Universal public domain dedication",
+            "Credit is not required, CC0",
+        ] {
+            assert_eq!(s(t), Ok(cc0), "{t}");
+        }
+        // ... and only those: other negations still count.
+        for t in [
+            "Free to use, no attribution required, CC0 1.0",
+            "Not required to be credited, but not CC0.",
+            "No rights here, CC0 does not apply",
+        ] {
+            assert_eq!(s(t), Ok(None), "{t}");
+        }
+    }
+
+    /// FE-8 M4: the CC0 scan is linear in the text. The FE-8 file (`a.io/cc0 ` x 29,000, 261 KB,
+    /// every match in a foreign URL, no sentence end) took 6 s in a release build; variants put
+    /// every match in one token, behind a long run of separators, or after a negation.
+    #[test]
+    fn fe8_cc0_scan_is_linear() {
+        let texts = [
+            "a.io/cc0 ".repeat(29_000),
+            "a.io/cc0/".repeat(29_000),
+            format!("{}{}", "! ".repeat(60_000), "a.io/cc0 ".repeat(15_000)),
+            "not cc0 ".repeat(30_000),
+            format!("{} cc0", "x".repeat(250_000)),
+            "https://example.invalid/".to_owned() + &"cc0-".repeat(60_000),
+        ];
+        for raw in &texts {
+            let text = normalize_text(raw);
+            let t = std::time::Instant::now();
+            let got = suggest(&text, false);
+            let ms = t.elapsed().as_millis();
+            // A debug build on a shared 2-core machine: generous, but the quadratic scan took
+            // minutes here.
+            assert!(ms < 3_000, "{} bytes took {ms} ms", text.len());
+            if raw.starts_with('x') {
+                assert_eq!(got.map(|o| o.map(|(id, _)| id)), Ok(Some("CC0-1.0")));
+            } else {
+                assert_eq!(got.map(|o| o.map(|(id, _)| id)), Ok(None), "{}", &raw[..20]);
+            }
+        }
+        // The cached token and the sentence starts agree with a fresh scan at every match.
+        let text = normalize_text("Not this. a.io/cc0 x cc0 https://creativecommons.org/publicdomain/zero/ b.io/cc0 no cc0; cc0");
+        let scan = Cc0Scan::new(&text);
+        let got: Vec<(bool, bool)> = word_positions(&text, "cc0")
+            .map(|at| (scan.in_foreign_url(at), scan.negated(at)))
+            .collect();
+        let fresh: Vec<(bool, bool)> = word_positions(&text, "cc0")
+            .map(|at| {
+                let s = Cc0Scan::new(&text);
+                (s.in_foreign_url(at), s.negated(at))
+            })
+            .collect();
+        assert_eq!(got, fresh);
+        assert_eq!(
+            got,
+            vec![
+                (true, false),
+                (false, false),
+                (true, false),
+                (false, true),
+                (false, false)
+            ]
+        );
     }
 
     #[test]

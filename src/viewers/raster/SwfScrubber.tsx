@@ -2,8 +2,9 @@
 // timeline's sampled frames, play/pause, ←/→ to step, space to play or pause, and the label
 // `frame k / N`. Every frame is a PNG from the `thumb` protocol (`backend.frameUrl`, `?f=&v=`, 512 or
 // 1024 px); SWF bytes never reach the web view. While playing, up to 4 frames ahead are fetched
-// with at most 2 requests in flight; pausing or switching asset stops them. A frame that fails
-// keeps the previous image and marks its tick.
+// with at most 2 requests in flight; pausing or switching asset stops them. A frame that fails for a
+// passing reason (503, or an image error) is asked again up to 3 times (0.5, 1, 2 s; FE-8 L7); a
+// frame that fails for good keeps the previous image and marks its tick.
 import { Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import type { Timeline } from "../../api/types";

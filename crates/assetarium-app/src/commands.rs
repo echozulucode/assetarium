@@ -186,6 +186,8 @@ pub struct Hooks {
     /// Wall time of one step of an `analyze` / `thumbs` job, also in the chain after a pack add
     /// or update (default [`JOB_CHUNK`], 2 s; contract v5 §19.24.1).
     pub job_chunk: Option<Duration>,
+    /// Rows per batch of the background card-version pass (default [`VERSION_WARM_CHUNK`]).
+    pub version_warm_chunk: Option<usize>,
 }
 
 /// The open catalog.
@@ -216,6 +218,8 @@ pub(crate) struct Session {
     versions_warming: AtomicBool,
     /// (epoch, generation) of the last snapshot the background pass finished.
     versions_warmed: Mutex<Option<(String, i64)>>,
+    /// Rows per batch of the background pass ([`Hooks::version_warm_chunk`]).
+    warm_chunk: usize,
 }
 
 /// `thumbVersion`s of one snapshot, by row (contract v5 §19.26.9). `Known` and `Pending` are
@@ -586,6 +590,11 @@ impl Inner {
             lookups_paused: AtomicU32::new(0),
             versions_warming: AtomicBool::new(false),
             versions_warmed: Mutex::new(None),
+            warm_chunk: self
+                .hooks
+                .version_warm_chunk
+                .unwrap_or(VERSION_WARM_CHUNK)
+                .max(1),
         }))
     }
 
@@ -768,8 +777,12 @@ impl Session {
     }
 
     /// Fill the version memo for every row of the current snapshot on a background thread, in
-    /// batches, stopping when the snapshot moves on (FE-7 M4); then a card costs one lookup. At most one pass per snapshot; each batch is followed by a
-    /// pause as long as the batch took, so the pass uses at most half a core.
+    /// batches, stopping when the snapshot moves on (FE-7 M4); then a card costs one lookup. At
+    /// most one pass per snapshot; each batch is followed by a pause as long as the batch took,
+    /// so the pass uses at most half a core. The pass closes its index session after each batch
+    /// (FE-8 L4): it holds the index's read lock only while a batch runs, so a rebuild (another
+    /// process's `scan --rebuild`, or a sync that rebuilds) waits for at most one batch, never for
+    /// the whole pass. Reopening costs one connection per batch.
     fn warm_versions(self: &Arc<Self>) {
         let snap = self.reader.snapshot();
         let done = self
@@ -795,7 +808,7 @@ impl Session {
                         break;
                     }
                     let t = Instant::now();
-                    let end = (start + VERSION_WARM_CHUNK as u32).min(n);
+                    let end = (start + s.warm_chunk as u32).min(n);
                     let pairs: Vec<(u32, &str)> = {
                         let memo = s.versions.lock();
                         let m = memo.as_ref().filter(|m| m.fits(&snap));
@@ -806,6 +819,7 @@ impl Session {
                     };
                     if !pairs.is_empty() {
                         s.card_versions(&snap, &pairs, &s.bg);
+                        s.bg.lock().release();
                     }
                     start = end;
                     std::thread::sleep(t.elapsed().max(Duration::from_millis(1)));
@@ -2338,11 +2352,13 @@ pub(crate) fn analysis_job(
             analyze_step(&s.cfg, &mut job, Some(chunk), progress).map_err(cat_err)
         });
         if let Err(e) = step {
-            let _ = guarded("analysis", || Ok(analyze_finish(&s.cfg, job)));
+            // The finish syncs the index: the card lookups let go of it meanwhile (FE-8 L4).
+            let _ =
+                s.with_lookups_released(|| guarded("analysis", || Ok(analyze_finish(&s.cfg, job))));
             return Err(e);
         }
     }
-    guarded("analysis", || Ok(analyze_finish(&s.cfg, job)))
+    s.with_lookups_released(|| guarded("analysis", || Ok(analyze_finish(&s.cfg, job))))
 }
 
 /// A thumbnail job over `packs` (all when empty): one plan, then steps of `chunk` until it is
