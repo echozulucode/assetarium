@@ -154,7 +154,7 @@ pub fn dep_key(ext: &str, source_hash: &str, deps: &[(String, String)]) -> Strin
 
 /// An OBJ's render key extended by the files its MTL maps resolve to outside its grouping
 /// companions (FE-7 D2: a DOS 8.3 name such as `WOODTE~1.PNG`): `rk:` + BLAKE3(`key\n+deps\n`
-/// + the `(uri, blob)` lines of [`dep_key`]). Unchanged when there are none.
+/// + the `(joined key, blob)` lines of [`dep_key`]). Unchanged when there are none.
 pub fn extend_key(key: &str, extra: &[(String, String)]) -> String {
     if extra.is_empty() {
         return key.to_owned();
@@ -164,15 +164,6 @@ pub fn extend_key(key: &str, extra: &[(String, String)]) -> String {
         "rk:{}",
         blake3::hash(format!("{key}\n+deps\n{inner}").as_bytes()).to_hex()
     )
-}
-
-/// The analyzer whose row lists a source's fetched dependencies: a dependency format's own
-/// (§19.25.3), or `obj` for an OBJ model (FE-7 D2).
-pub fn row_ext(source: &PreviewSource) -> Option<&str> {
-    match source {
-        PreviewSource::Model { format, .. } if format == "obj" => Some("obj"),
-        other => dep_ext(other),
-    }
 }
 
 /// Choose from an asset's representations (tombstoned assets: placeholder).

@@ -257,9 +257,31 @@ fn obj_pack(map: &str, file: &'static str) -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
+/// Analyze one pack (optionally re-writing rows that are current).
+fn analyze_pack(e: &Env, pack: &str, force: bool) {
+    let r = analyze(
+        &e.cfg,
+        &AnalyzeRequest {
+            packs: vec![pack.to_owned()],
+            budget: None,
+            threads: 1,
+            force,
+            limits: Default::default(),
+        },
+        &|_| {},
+    )
+    .unwrap();
+    assert!(r.complete);
+}
+
 /// FE-7 D2: an MTL map named by a DOS 8.3 alias (`WOODTE~1.PNG` beside `wood texture.png`) is
-/// not a grouping companion. After analysis the OBJ's key covers it and the thumbnail is
-/// textured: the same picture as the same OBJ with a directly named texture.
+/// not a grouping companion. The OBJ's key covers the file it resolves to, from the pack's own
+/// reference rows, so it is known before any analysis and the first thumbnail is textured: the
+/// same picture as the same OBJ with a directly named texture.
+///
+/// Both packs hold the same OBJ bytes, so they share one content-addressed analysis row. The
+/// key must not depend on which pack's analysis wrote that row last (the flake of 6c1a41c, where
+/// the row carried one pack's fetches): here each order is forced in turn.
 #[test]
 fn d2_obj_short_name_map_is_rendered_and_keyed() {
     let e = Env::new();
@@ -272,41 +294,43 @@ fn d2_obj_short_name_map_is_rendered_and_keyed() {
     let svc = PreviewService::new(&e.cfg).unwrap();
     let short = e.id_of(&r, "short", "crate");
     let direct = e.id_of(&r, "direct", "crate");
-    let v0 = thumb_version(&r, &short).unwrap().unwrap();
-    let untextured = svc.thumb(&r, &short, 128).unwrap();
-    assert!(untextured.problem.is_none(), "{:?}", untextured.problem);
+    let (vs, vd) = (
+        thumb_version(&r, &short).unwrap().unwrap(),
+        thumb_version(&r, &direct).unwrap().unwrap(),
+    );
+    assert_eq!(
+        thumb_versions(&r, &[short.as_str(), direct.as_str()]),
+        vec![Some(vs.clone()), Some(vd.clone())]
+    );
     let textured = svc.thumb(&r, &direct, 128).unwrap();
-    assert_ne!(
-        untextured.bytes, textured.bytes,
-        "the map changes the picture"
-    );
+    assert!(textured.problem.is_none(), "{:?}", textured.problem);
+    let first = svc.thumb(&r, &short, 128).unwrap();
+    assert!(first.problem.is_none(), "{:?}", first.problem);
+    assert_eq!(asset_catalog::preview::key_version(&first.key), vs);
+    assert_eq!(first.bytes, textured.bytes, "textured like the direct name");
+    assert_ne!(first.key, textured.key);
 
-    analyze_all(&e);
-    let facts = asset_analysis(&r, &short).unwrap();
+    // Whichever pack's analysis writes the shared OBJ row last, nothing changes.
+    for (a, b) in [("short", "direct"), ("direct", "short")] {
+        analyze_pack(&e, a, true);
+        analyze_pack(&e, b, true);
+        let r = e.reader();
+        assert_eq!(thumb_version(&r, &short).unwrap().unwrap(), vs, "{b} last");
+        assert_eq!(thumb_version(&r, &direct).unwrap().unwrap(), vd, "{b} last");
+        assert_eq!(
+            thumb_versions(&r, &[short.as_str()])[0].as_deref(),
+            Some(vs.as_str())
+        );
+        let t = svc.thumb(&r, &short, 256).unwrap();
+        assert!(t.problem.is_none(), "{:?}", t.problem);
+        assert_eq!(asset_catalog::preview::key_version(&t.key), vs);
+    }
+    let facts = asset_analysis(&e.reader(), &short).unwrap();
     let obj = facts.reps.iter().find(|x| x.format == "obj").unwrap();
-    assert_eq!(
-        obj.facts["facts"]["textures"][0]["found"],
-        serde_json::json!(true),
-        "analysis finds the 8.3 name: {}",
+    assert!(
+        obj.facts["facts"]["textures"][0]["found"].is_boolean(),
+        "{}",
         obj.facts
-    );
-    let v1 = thumb_version(&r, &short).unwrap().unwrap();
-    assert_ne!(v0, v1, "the key now covers the resolved map");
-    assert_eq!(
-        thumb_versions(&r, &[short.as_str()])[0].as_deref(),
-        Some(v1.as_str())
-    );
-    let after = svc.thumb(&r, &short, 128).unwrap();
-    assert!(after.problem.is_none(), "{:?}", after.problem);
-    assert_eq!(asset_catalog::preview::key_version(&after.key), v1);
-    assert_eq!(after.bytes, textured.bytes, "textured like the direct name");
-    // An OBJ whose maps are all companions keeps its key after analysis.
-    let r2 = e.reader();
-    let vd = thumb_version(&r2, &direct).unwrap().unwrap();
-    assert_eq!(
-        asset_catalog::preview::key_version(&textured.key),
-        vd,
-        "no extra dependency, no new key"
     );
 }
 

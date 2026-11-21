@@ -380,6 +380,40 @@ pub fn get_assets_files(
     Ok(out)
 }
 
+/// Unresolved MTL map references of OBJ assets (FE-7 D2): per asset ID, `(MTL path, name as
+/// written)` for every `mtl-map` row of the asset's `obj` companions that has no target and is
+/// not embedded, ordered by MTL path and position. Pack-specific: the rows come from the pack's
+/// own files, never from content-addressed analysis rows.
+pub fn unresolved_obj_maps(
+    conn: &Connection,
+    ids: &[&str],
+) -> Result<std::collections::HashMap<String, Vec<(String, String)>>, CoreError> {
+    let mut out: std::collections::HashMap<String, Vec<(String, String)>> =
+        std::collections::HashMap::new();
+    for chunk in ids.chunks(MANY_CHUNK) {
+        let marks = vec!["?"; chunk.len()].join(",");
+        let mut st = conn.prepare(&format!(
+            "SELECT c.asset_id, f.rel_path, fr.raw FROM companions c \
+             JOIN files f ON f.id = c.file_id JOIN file_refs fr ON fr.file_id = c.file_id \
+             WHERE c.asset_id IN ({marks}) AND c.format = 'obj' AND fr.rel = 'mtl-map' \
+               AND fr.target_file_id IS NULL AND fr.embedded = 0 \
+             ORDER BY c.asset_id, f.rel_path, fr.ord"
+        ))?;
+        let rows = st.query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, mtl, raw) = row?;
+            out.entry(id).or_default().push((mtl, raw));
+        }
+    }
+    Ok(out)
+}
+
 /// `(representations, companions)` of a tombstoned asset.
 pub type TombstoneFiles = (Vec<FileRecord>, Vec<FileRecord>);
 

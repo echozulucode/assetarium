@@ -707,6 +707,14 @@ impl CatalogReader {
     /// [`Self::asset_rows`] for many asset IDs over one index session (FE-7 M4): one read lock,
     /// one connection, batched statements. Tags and facets are not read. `None` for an unknown
     /// ID; handles are not resolved.
+    /// [`core_read::unresolved_obj_maps`] over one index session (FE-7 D2).
+    pub(crate) fn unresolved_obj_maps(
+        &self,
+        ids: &[&str],
+    ) -> Result<HashMap<String, Vec<(String, String)>>, CatalogError> {
+        db_unresolved_obj_maps(&self.cfg.index, ids).map_err(map_core)
+    }
+
     pub(crate) fn asset_rows_many(
         &self,
         ids: &[&str],
@@ -796,6 +804,13 @@ fn db_packs(index: &Path, roots: &Roots) -> Result<Vec<PackRecord>, CoreError> {
 
 fn db_asset(index: &Path, key: &str) -> Result<Option<AssetRecord>, CoreError> {
     with_index!(index, |conn| core_read::get_asset(&conn, key))
+}
+
+fn db_unresolved_obj_maps(
+    index: &Path,
+    ids: &[&str],
+) -> Result<HashMap<String, Vec<(String, String)>>, CoreError> {
+    with_index!(index, |conn| core_read::unresolved_obj_maps(&conn, ids))
 }
 
 fn db_assets_files(index: &Path, ids: &[&str]) -> Result<Vec<Option<AssetRecord>>, CoreError> {

@@ -523,7 +523,7 @@ pub fn snapshot_thumb_version(
             .iter()
             .find(|r| r.rel == *path)
             .is_some_and(|r| r.format != "fnt"),
-        source::PreviewSource::Format { .. } => source::row_ext(&src).is_none(),
+        source::PreviewSource::Format { .. } => source::dep_ext(&src).is_none(),
     };
     if !single {
         return SnapshotVersion::NeedsIndex;
@@ -551,10 +551,14 @@ pub fn thumb_versions(reader: &CatalogReader, ids: &[&str]) -> Vec<Option<String
     // The analysis rows of the dependency sources, fetched together.
     let mut wanted: Vec<(String, String)> = Vec::new();
     let mut versions: Vec<u32> = Vec::new();
+    let mut objs: Vec<&str> = Vec::new();
     for rec in recs.iter().flatten() {
         let detail = detail_of(rec);
         let src = source::choose(&detail);
-        let Some(ext) = source::row_ext(&src) else {
+        if matches!(&src, source::PreviewSource::Model { format, .. } if format == "obj") {
+            objs.push(rec.id.as_str());
+        }
+        let Some(ext) = source::dep_ext(&src) else {
             continue;
         };
         let Some(path) = source::source_path(&src) else {
@@ -582,6 +586,12 @@ pub fn thumb_versions(reader: &CatalogReader, ids: &[&str]) -> Vec<Option<String
             .filter_map(|((k, row), v)| dep_row_of(row, v).map(|d| (k, d)))
             .collect()
     };
+    let maps = if objs.is_empty() {
+        HashMap::new()
+    } else {
+        reader.unresolved_obj_maps(&objs).unwrap_or_default()
+    };
+    let obj_maps = |id: &str| maps.get(id).cloned().unwrap_or_default();
     let lookup = |blob: &str, ext: &str| -> Option<DepRow> {
         let (analyzer, _) = dep_analyzer(ext)?;
         rows.get(&(blob.to_owned(), analyzer.to_owned())).cloned()
@@ -589,7 +599,7 @@ pub fn thumb_versions(reader: &CatalogReader, ids: &[&str]) -> Vec<Option<String
     recs.into_iter()
         .map(|rec| {
             let rec = rec?;
-            match prepare_rec(reader, rec, false, &limits, &lookup) {
+            match prepare_rec(reader, rec, false, &limits, &lookup, &obj_maps) {
                 Ok(p) => p.map(|p| key_version(&p.key)),
                 Err(e) => {
                     tracing::debug!("thumbnail version: {e}");
@@ -629,6 +639,9 @@ struct Prepared {
     deps: Option<DepPlan>,
     /// Shown by the `raster` viewer (view sizes are served for it, §19.25.3).
     raster: bool,
+    /// Extra keys of an OBJ's render view: the key an MTL map's 8.3 name joins to, and the file
+    /// it resolves to (FE-7 D2). The render key covers them.
+    aliases: Vec<(String, FileEntry)>,
 }
 
 /// How a thumbnail was obtained (counts of `thumbs`).
@@ -758,9 +771,20 @@ fn prepare_mode(
 ) -> Result<Option<Prepared>, CatalogError> {
     let rec = reader.asset_rows(asset)?;
     let cache_db = reader.config().cache.clone();
-    prepare_rec(reader, rec, may_read, limits, &|blob: &str, ext: &str| {
-        analysis_deps(&cache_db, blob, ext)
-    })
+    prepare_rec(
+        reader,
+        rec,
+        may_read,
+        limits,
+        &|blob: &str, ext: &str| analysis_deps(&cache_db, blob, ext),
+        &|id: &str| {
+            reader
+                .unresolved_obj_maps(&[id])
+                .ok()
+                .and_then(|mut m| m.remove(id))
+                .unwrap_or_default()
+        },
+    )
 }
 
 /// [`prepare_mode`] for index rows already read; `dep_row(blob, ext)` is the current analysis
@@ -771,6 +795,7 @@ fn prepare_rec(
     may_read: bool,
     limits: &Limits,
     dep_row: &dyn Fn(&str, &str) -> Option<DepRow>,
+    obj_maps: &dyn Fn(&str) -> Vec<(String, String)>,
 ) -> Result<Option<Prepared>, CatalogError> {
     let detail = detail_of(&rec);
     let src = source::choose(&detail);
@@ -914,7 +939,9 @@ fn prepare_rec(
             let transient = std::cell::Cell::new(false);
             let mut out = Vec::with_capacity(uris.len());
             for u in uris.iter().take(crate::analysis::MAX_FETCH_CALLS as usize) {
-                let pre = (!guid_ready && u.starts_with(UNITY_GUID))
+                // Only without reading: a render scans the `.meta` files (as its fetcher does),
+                // so its key always names what it draws.
+                let pre = (!may_read && !guid_ready && u.starts_with(UNITY_GUID))
                     .then(|| recorded(u))
                     .flatten();
                 out.push(
@@ -949,49 +976,47 @@ fn prepare_rec(
             deps = Some(DepPlan { files, deps: out });
         }
     }
-    // FE-7 D2: an OBJ whose MTL maps resolve outside its grouping companions (a DOS 8.3 name)
-    // renders over the whole manifest, and its key covers those files. They are known from the
-    // OBJ's analysis row (the URIs it fetched); without a row the OBJ keeps its companions.
+    // FE-7 D2: an OBJ whose MTL maps name a file by a DOS 8.3 alias (`WOODTE~1.PNG`): the
+    // grouping left them unresolved, so they are not companions. They come from this pack's own
+    // reference rows in the index (never from a content-addressed analysis row, which another
+    // pack with the same OBJ bytes may have written), are resolved by the 8.3 rule over the
+    // whole manifest, and the render sees exactly those files under the keys the MTL names.
+    let mut aliases: Vec<(String, FileEntry)> = Vec::new();
     if let (source::PreviewSource::Model { format, .. }, Some(m), None) = (&src, &main, &deps) {
-        if format == "obj" {
-            if let (Some(row), Some(pack)) = (
-                dep_row(&m.hash.to_string(), "obj").filter(|r| !r.uris.is_empty()),
-                rec.pack.parse::<PackId>().ok(),
-            ) {
-                if let Some(files) = manifest_files(reader.catalog_dir(), &rec.pack, &rec.release) {
-                    let roots = reader.roots();
-                    let view = PackView::shared(&roots, &pack, &files.by_key, files.guids.clone());
-                    let transient = std::cell::Cell::new(false);
-                    let own: std::collections::HashSet<String> = companions
-                        .iter()
-                        .map(|c| c.rel.key())
-                        .chain(std::iter::once(m.rel.key()))
-                        .collect();
-                    let mut out = Vec::new();
-                    let mut extra = Vec::new();
-                    for u in row
-                        .uris
-                        .iter()
-                        .take(crate::analysis::MAX_FETCH_CALLS as usize)
-                    {
-                        let Ok(e) = view.resolve_dep(&m.rel, u, UriMode::AsIs, &transient) else {
-                            continue;
-                        };
-                        if !own.contains(&e.rel.key()) {
-                            extra.push((u.clone(), e.hash.to_string()));
-                        }
-                        out.push(DepFile {
-                            uri: u.clone(),
-                            rel: Some(e.rel.as_str().to_owned()),
-                            size: e.size,
-                            hash: e.hash.to_string(),
-                        });
+        let maps = if format == "obj" {
+            obj_maps(&rec.id)
+        } else {
+            Vec::new()
+        };
+        if let (false, Some(pack)) = (maps.is_empty(), rec.pack.parse::<PackId>().ok()) {
+            if let Some(files) = manifest_files(reader.catalog_dir(), &rec.pack, &rec.release) {
+                let roots = reader.roots();
+                let view = PackView::shared(&roots, &pack, &files.by_key, files.guids.clone());
+                let transient = std::cell::Cell::new(false);
+                let own: std::collections::HashSet<String> = companions
+                    .iter()
+                    .map(|c| c.rel.key())
+                    .chain(std::iter::once(m.rel.key()))
+                    .collect();
+                let mut extra: Vec<(String, String)> = Vec::new();
+                for (mtl, raw) in maps.iter().take(crate::analysis::MAX_FETCH_CALLS as usize) {
+                    let Ok(mtl) = mtl.parse::<asset_core::RelPath>() else {
+                        continue;
+                    };
+                    let Some(joined) = view.joined_key(&mtl, raw, UriMode::AsIs) else {
+                        continue;
+                    };
+                    let Ok(e) = view.resolve_dep(&mtl, raw, UriMode::AsIs, &transient) else {
+                        continue;
+                    };
+                    if own.contains(&e.rel.key()) || aliases.iter().any(|(k, _)| *k == joined) {
+                        continue;
                     }
-                    drop(view);
-                    if !extra.is_empty() {
-                        key = source::extend_key(&key, &extra);
-                        deps = Some(DepPlan { files, deps: out });
-                    }
+                    extra.push((joined.clone(), e.hash.to_string()));
+                    aliases.push((joined, e));
+                }
+                if !extra.is_empty() {
+                    key = source::extend_key(&key, &extra);
                 }
             }
         }
@@ -1017,6 +1042,7 @@ fn prepare_rec(
         companions,
         deps,
         raster,
+        aliases,
     }))
 }
 
@@ -1469,7 +1495,12 @@ impl PreviewService {
         // source only from its own companions.
         let view = match &p.deps {
             Some(d) => PackView::shared(roots, pack, &d.files.by_key, d.files.guids.clone()),
-            None => PackView::new(roots, pack, p.companions.iter().cloned()),
+            None => PackView::with_aliases(
+                roots,
+                pack,
+                p.companions.iter().cloned(),
+                p.aliases.iter().cloned(),
+            ),
         };
         let outcome = on_big_stack(|| render_source(&view, p, main, size, &self.limits));
         let (result, transient) = match outcome {

@@ -409,6 +409,30 @@ impl<'a> PackView<'a> {
         }
     }
 
+    /// [`Self::new`] plus `aliases`: extra keys that name one of the files (FE-7 D2: the key an
+    /// MTL's DOS 8.3 map name joins to, naming the file the 8.3 rule resolved it to in the whole
+    /// manifest). A request for an alias key finds that file and nothing else.
+    pub(crate) fn with_aliases(
+        roots: &'a Roots,
+        pack: &'a PackId,
+        entries: impl IntoIterator<Item = FileEntry>,
+        aliases: impl IntoIterator<Item = (String, FileEntry)>,
+    ) -> Self {
+        let mut map = by_key(entries);
+        for (k, e) in aliases {
+            // The alias, and the file under its own key (resolution ends with that lookup).
+            map.entry(e.rel.key()).or_insert_with(|| e.clone());
+            map.entry(k).or_insert(e);
+        }
+        PackView {
+            roots,
+            pack,
+            by_key: Cow::Owned(map),
+            guids: Arc::default(),
+            folders: OnceLock::new(),
+        }
+    }
+
     /// A view over entries a job keeps for all its steps (built once per job, not per step).
     fn borrowed(roots: &'a Roots, pack: &'a PackId, map: &'a HashMap<String, FileEntry>) -> Self {
         PackView {
@@ -474,6 +498,20 @@ impl<'a> PackView<'a> {
             .get(&rel.key())
             .cloned()
             .ok_or_else(|| "not in the manifest".to_owned())
+    }
+
+    /// The pack key a reference joins to (`refs::resolve_target`'s lookup), whether or not a
+    /// file has it; `None` when the reference is refused before a lookup (absolute, a scheme,
+    /// out of the pack).
+    pub(crate) fn joined_key(&self, source: &RelPath, uri: &str, mode: UriMode) -> Option<String> {
+        let text = normalize_uri(uri, mode).ok()?;
+        let joined: RefCell<Option<String>> = RefCell::new(None);
+        let find = |k: &str| {
+            *joined.borrow_mut() = Some(k.to_owned());
+            None
+        };
+        let _ = refs::resolve_target(source, &text, &find);
+        joined.into_inner()
     }
 
     /// A DOS 8.3 short name (`BARREL~1.PNG`) that did not resolve by `key()` (contract v5
@@ -863,19 +901,7 @@ fn process(view: &PackView<'_>, item: &Item, limits: &Limits) -> ItemResult {
                     UriMode::AsIs
                 };
                 let fetcher = view.fetcher(&e.rel, mode, limits.max_fetch_bytes);
-                // FE-7 D2: the URIs an OBJ fetched (its MTL files and their maps), recorded in
-                // the row so the thumbnail's render key can cover the files they resolve to.
-                let fetched: RefCell<Vec<String>> = RefCell::new(Vec::new());
-                let fetch = |u: &str| {
-                    let r = fetcher.call(u);
-                    if r.is_ok() && ext == "obj" {
-                        let mut f = fetched.borrow_mut();
-                        if f.len() < MAX_RECORDED_FETCHES && !f.iter().any(|x| x == u) {
-                            f.push(u.to_owned());
-                        }
-                    }
-                    r
-                };
+                let fetch = |u: &str| fetcher.call(u);
                 let out = asset_analyze::analyze(&ext, e.rel.stem(), &bytes, &fetch, limits);
                 // A companion that could not be read for a passing reason (offline, locked,
                 // changed) must not leave a row behind: the row is keyed by this blob alone and
@@ -887,9 +913,6 @@ fn process(view: &PackView<'_>, item: &Item, limits: &Limits) -> ItemResult {
                     Some(mut env) => {
                         if ext == "mat" {
                             record_guid_targets(view, &e.rel, &mut env);
-                        }
-                        if ext == "obj" {
-                            record_fetches(&mut env, fetched.take());
                         }
                         row_of(&env)
                     }
@@ -911,24 +934,6 @@ fn process(view: &PackView<'_>, item: &Item, limits: &Limits) -> ItemResult {
         ItemResult::Changed
     } else {
         ItemResult::Missing
-    }
-}
-
-/// URIs of an OBJ's fetches kept in its row (FE-7 D2).
-const MAX_RECORDED_FETCHES: usize = 256;
-
-/// FE-7 D2: `facts.deps` of an OBJ row: the URIs its analysis fetched with success, as the OBJ
-/// asked for them (MTL files, then their maps joined to the MTL's folder), the same requests
-/// the OBJ renderer makes. Never overwrites a `deps` the analyzer wrote.
-fn record_fetches(env: &mut AnalysisEnvelope, uris: Vec<String>) {
-    if let Some(o) = env.facts.as_object_mut() {
-        if !o.contains_key("deps") {
-            let deps = uris
-                .into_iter()
-                .map(|u| serde_json::json!({ "uri": u, "found": true }))
-                .collect();
-            o.insert("deps".into(), serde_json::Value::Array(deps));
-        }
     }
 }
 
