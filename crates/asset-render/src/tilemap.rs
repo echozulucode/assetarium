@@ -26,8 +26,18 @@ use tiled_parse::{Projection, FLIP_D, FLIP_H, FLIP_V, GID_MASK};
 const MAX_OUTPUT_SIDE: u32 = 16_384;
 /// Largest tileset image (pixels).
 const MAX_IMAGE_PIXELS: u64 = 64 * 1024 * 1024;
-/// Most output pixels written over all tiles (overlapping layers count each time).
-const MAX_SAMPLES: u64 = 256 * 1024 * 1024;
+/// Draw budget (QA-10 D-3): output pixels written over all tiles (overlapping layers count each
+/// time) plus one per tile drawn. Measured on the 2-core reference VM under load: ~26 ns per
+/// pixel and ~30 ns per tile of 1 px, so 48M is about 1.2 s of drawing (it was 256M samples: a
+/// map of tall tiles spent ~7 s before the limit). About 11 layers that each cover a 2048 x
+/// 2048 view fit.
+const DRAW_BUDGET: u64 = 48 * 1024 * 1024;
+/// The estimate checked before anything is drawn may reach this many times [`DRAW_BUDGET`]:
+/// [`draw_estimate`] ignores clipping and rounding (a tile smaller than a pixel often covers no
+/// pixel centre), so it refuses only maps clearly past the budget, at once; the budget itself is
+/// enforced as the tiles are drawn. (The tall-tile map: estimate 84M at 512 px against ~70M
+/// drawn before the limit.)
+const ESTIMATE_SLACK: f64 = 1.5;
 /// Largest map in pixels on either side (before scaling).
 const MAX_MAP_SIDE: u64 = 1 << 24;
 
@@ -221,6 +231,10 @@ pub fn render_tmx(bytes: &[u8], fetch: Fetch<'_>, max_side: u32) -> Result<Raste
         let s = m / pw.max(ph) as f64;
         let ow = ((pw as f64 * s).round() as u32).clamp(1, m as u32);
         let oh = ((ph as f64 * s).round() as u32).clamp(1, m as u32);
+        // QA-10 D-3: the estimated draw cost at the output scale, before anything is drawn.
+        if draw_estimate(&map, &sheets, s) > DRAW_BUDGET as f64 * ESTIMATE_SLACK {
+            return Err(RenderError::Limit("TMX draw budget (estimate)".into()));
+        }
         let mut out = Raster::new(ow, oh);
         let mut samples = 0u64;
         let mut drawn = 0u64;
@@ -255,8 +269,8 @@ pub fn render_tmx(bytes: &[u8], fetch: Fetch<'_>, max_side: u32) -> Result<Raste
                 if ox1 <= ox0 || oy1 <= oy0 {
                     return Ok(());
                 }
-                samples += ((ox1 - ox0) * (oy1 - oy0)) as u64;
-                if samples > MAX_SAMPLES {
+                samples += ((ox1 - ox0) * (oy1 - oy0)) as u64 + 1;
+                if samples > DRAW_BUDGET {
                     return Err(RenderError::Limit("TMX draw budget".into()));
                 }
                 drawn += 1;
@@ -299,6 +313,42 @@ pub fn render_tmx(bytes: &[u8], fetch: Fetch<'_>, max_side: u32) -> Result<Raste
         }
         Ok(out)
     })
+}
+
+/// The draw cost of `map` at scale `s` as [`DRAW_BUDGET`] counts it, estimated before drawing
+/// (QA-10 D-3): for every non-empty cell of a drawn layer, its tileset's tile area at the output
+/// scale plus one for the tile (at most one when the tile is smaller than a pixel). Clipping is
+/// ignored, so the estimate is high for tiles that leave the map rectangle. One pass over the
+/// cells, counting per tileset.
+fn draw_estimate(map: &tiled_parse::Map, sheets: &[Sheet], s: f64) -> f64 {
+    if sheets.is_empty() {
+        return 0.0;
+    }
+    let mut count = vec![0u64; sheets.len()];
+    for l in &map.layers {
+        if l.kind != "tile" || !l.effective_visible || l.opacity <= 0.0 {
+            continue;
+        }
+        for c in &l.chunks {
+            for &raw in &c.gids {
+                let gid = raw & GID_MASK;
+                if gid == 0 {
+                    continue;
+                }
+                if let Some(k) = sheets.iter().rposition(|sh| sh.firstgid <= gid) {
+                    count[k] += 1;
+                }
+            }
+        }
+    }
+    sheets
+        .iter()
+        .zip(&count)
+        .map(|(sh, n)| {
+            let area = f64::from(sh.tw) * s * f64::from(sh.th) * s;
+            *n as f64 * (area + area.min(1.0))
+        })
+        .sum()
 }
 
 /// The sort key of a cell within its layer (§19.26.6): orthogonal by `renderorder`, isometric by

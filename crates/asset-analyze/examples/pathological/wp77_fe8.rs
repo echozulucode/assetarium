@@ -40,7 +40,8 @@ impl Rng {
 /// of millions of elements costs the generator (and the processes that hold the whole set)
 /// a few hundred KB.
 fn zlib_array(kind: u8, len: usize, put: impl Fn(usize, &mut Vec<u8>)) -> P {
-    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    // level 1: the large recipes compress tens of MB, and the dataset is generated per test
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
     let mut buf = Vec::with_capacity(1 << 16);
     for i in 0..len {
         put(i, &mut buf);
@@ -60,13 +61,20 @@ fn zlib_array(kind: u8, len: usize, put: impl Fn(usize, &mut Vec<u8>)) -> P {
     }
 }
 
-/// Replace the first property of `Objects/Geometry/<name>` (every geometry) with `p`.
+/// Replace the first property of every node `name` under `Objects/Geometry` (at any depth, so
+/// layer elements too) with `p`.
 fn set_array(nodes: &mut [N], name: &str, p: &P) {
+    fn walk(n: &mut N, name: &str, p: &P) {
+        for k in n.kids.iter_mut() {
+            if k.name == name {
+                k.props[0] = p.clone();
+            }
+            walk(k, name, p);
+        }
+    }
     for o in nodes.iter_mut().filter(|o| o.name == "Objects") {
         for g in o.kids.iter_mut().filter(|g| g.name == "Geometry") {
-            for a in g.kids.iter_mut().filter(|a| a.name == name) {
-                a.props[0] = p.clone();
-            }
+            walk(g, name, p);
         }
     }
 }
@@ -492,6 +500,224 @@ pub fn zws_literal(payload: u64, stream_cap: Option<u64>) -> Vec<u8> {
     out
 }
 
+// ---------------------------------------------------------------- QA-10 (D-1, D-2, D-3)
+
+/// QA-10 D-1 (`q-fbx-overdraw`): a quad's two halves, each over the whole view, repeated: `t`
+/// triangles (200,000 is 6.6 KB; 3,900,000 is 114 KB).
+pub fn fbx_overdraw(t: usize) -> Vec<u8> {
+    let g = geo(
+        2000,
+        vec![
+            -1.0, -1.0, 0.0, 1.0, -1.0, 0.0, 1.0, 1.0, 0.0, -1.0, 1.0, 0.0,
+        ],
+        vec![0, 1, -3],
+    );
+    let mut nodes = super::wp76_fbx_blend::scene::single(g).nodes();
+    let poly = zlib_array(b'i', 3 * t, |i, out| {
+        let tri = if (i / 3) % 2 == 0 {
+            [0i32, 1, -3]
+        } else {
+            [0, 2, -4]
+        };
+        out.extend(tri[i % 3].to_le_bytes())
+    });
+    set_array(&mut nodes, "PolygonVertexIndex", &poly);
+    fbxw::binary(7500, true, &nodes)
+}
+
+/// QA-10 D-1 control: the same two triangles `t` times as a binary STL (200,000 is 10 MB).
+pub fn stl_overdraw(t: usize) -> Vec<u8> {
+    let mut v = b"wp77 overdraw".to_vec();
+    v.resize(80, b' ');
+    v.extend((t as u32).to_le_bytes());
+    let tri = |p: [f32; 9]| {
+        let mut b = Vec::with_capacity(50);
+        for x in [0.0f32, 0.0, 1.0].iter().chain(p.iter()) {
+            b.extend(x.to_le_bytes());
+        }
+        b.extend([0, 0]);
+        b
+    };
+    let t1 = tri([-1.0, -1.0, 0.0, 1.0, -1.0, 0.0, 1.0, 1.0, 0.0]);
+    let t2 = tri([-1.0, -1.0, 0.0, 1.0, 1.0, 0.0, -1.0, 1.0, 0.0]);
+    for i in 0..t {
+        v.extend(if i % 2 == 0 { &t1 } else { &t2 });
+    }
+    v
+}
+
+/// A `side` x `side` vertex grid (`d`), triangles over its quads (wrapping), as `PolygonVertexIndex`
+/// of `tris` triangles; with `corner_normals`, `ByPolygonVertex` / `Direct` normals (3 per
+/// corner), else `ByVertice` normals (3 per vertex). Streamed.
+fn fbx_grid(side: usize, tris: usize, corner_normals: bool) -> Vec<u8> {
+    let mut g = geo(2000, vec![0.0; 9], vec![0, 1, -3]);
+    g.normals = Some(Layer {
+        mapping: if corner_normals {
+            "ByPolygonVertex"
+        } else {
+            "ByVertice"
+        },
+        reference: "Direct",
+        data: vec![0.0, 0.0, 1.0],
+        index: None,
+    });
+    let mut nodes = super::wp76_fbx_blend::scene::single(g).nodes();
+    let n = side;
+    let verts = zlib_array(b'd', 3 * n * n, |i, out| {
+        let (v, k) = (i / 3, i % 3);
+        let (y, x) = (v / n, v % n);
+        let c = [x as f64, y as f64, ((x * y) % 5) as f64 * 0.1][k];
+        out.extend(c.to_le_bytes())
+    });
+    let poly = zlib_array(b'i', 3 * tris, |i, out| {
+        let (t, k) = (i / 3, i % 3);
+        let q = (t / 2) % ((n - 1) * (n - 1));
+        let (y, x) = (q / (n - 1), q % (n - 1));
+        let a = (y * n + x) as i32;
+        let n = n as i32;
+        let c = if t % 2 == 0 {
+            [a, a + 1, -(a + n) - 1]
+        } else {
+            [a + 1, a + n + 1, -(a + n) - 1]
+        };
+        out.extend(c[k].to_le_bytes())
+    });
+    let normals = zlib_array(
+        b'd',
+        if corner_normals { 9 * tris } else { 3 * n * n },
+        |i, out| out.extend([0.0f64, 0.0, 1.0][i % 3].to_le_bytes()),
+    );
+    set_array(&mut nodes, "Vertices", &verts);
+    set_array(&mut nodes, "PolygonVertexIndex", &poly);
+    set_array(&mut nodes, "Normals", &normals);
+    fbxw::binary(7500, true, &nodes)
+}
+
+/// QA-10 D-2 (`q-fbx-worst`): 1000 x 1000 vertices, 3,990,000 triangles, `ByVertice` normals:
+/// 17.97M elements, under the WP-76 caps (4M triangles, 20M elements).
+pub fn fbx_worst_qa10() -> Vec<u8> {
+    fbx_grid(1000, 3_990_000, false)
+}
+
+/// D-2 at the WP-77A caps: 999,999 triangles (the FBX cap is 1,000,000) and just under the 20M
+/// element budget with the 3M-element index array: `corner` = per-corner normals (9M elements)
+/// over a 1580 x 1580 grid (7.49M), else `ByVertice` normals over a 1680 x 1680 grid
+/// (8.47M + 8.47M).
+pub fn fbx_worst_at_caps(corner: bool) -> Vec<u8> {
+    if corner {
+        fbx_grid(1580, 999_999, true)
+    } else {
+        fbx_grid(1680, 999_999, false)
+    }
+}
+
+fn b64(b: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let v = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            if k <= c.len() {
+                s.push(T[((v >> (18 - 6 * k)) & 63) as usize] as char);
+            } else {
+                s.push('=');
+            }
+        }
+    }
+    s
+}
+
+/// An isometric `n` x `n` map, 4 layers of gid 1 everywhere, 64 x 32 cells; the tileset is
+/// `image` (`iw` x `ih`) of tiles `tw` x `th`.
+fn tmx_iso(n: usize, image: &str, iw: u32, ih: u32, tw: u32, th: u32) -> Vec<u8> {
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    for _ in 0..n * n {
+        z.write_all(&1u32.to_le_bytes()).unwrap();
+    }
+    let data = b64(&z.finish().unwrap());
+    let mut s = format!(
+        r#"<?xml version="1.0"?><map version="1.10" orientation="isometric" width="{n}" height="{n}" tilewidth="64" tileheight="32"><tileset firstgid="1" name="t" tilewidth="{tw}" tileheight="{th}" tilecount="2" columns="2"><image source="{image}" width="{iw}" height="{ih}"/></tileset>"#
+    );
+    for k in 0..4 {
+        s.push_str(&format!(
+            r#"<layer name="l{k}" width="{n}" height="{n}"><data encoding="base64" compression="zlib">{data}</data></layer>"#
+        ));
+    }
+    s.push_str("</map>");
+    s.into_bytes()
+}
+
+/// QA-10 D-3 (`q-tmx-tall-tiles`): isometric 2048 x 2048 cells x 4 layers drawing 64 x 4096
+/// tiles from [`TALL_TILES`] (128 x 4096).
+pub fn tmx_tall_tiles() -> Vec<u8> {
+    tmx_iso(2048, TALL_TILES, 128, 4096, 64, 4096)
+}
+
+/// The control: the same map with 64 x 32 tiles from [`ISO_TILES`] (128 x 32); a normal
+/// (large) map that must still render.
+pub fn tmx_iso_2048() -> Vec<u8> {
+    tmx_iso(2048, ISO_TILES, 128, 32, 64, 32)
+}
+
+/// The stage/rate/count block of an SWF (8000 x 8000 twips, 12 fps, `frames`).
+fn swf_head(frames: u16) -> Vec<u8> {
+    let (mut head, _) = zws_parts(0);
+    head.truncate(head.len() - 6); // drop the tag-77 header `zws_parts` appends
+    let n = head.len();
+    head[n - 2..].copy_from_slice(&frames.to_le_bytes());
+    head
+}
+
+/// QA-10 D-5: an FWS of 65,535 frames, each 3 empty `Metadata` tags (77) and a `ShowFrame`
+/// (262,140 tags: past `MAX_TAGS` = 200,000 at frame 50,000), then `End`.
+pub fn swf_65535_frames() -> Vec<u8> {
+    let mut body = swf_head(65_535);
+    let other = (77u16 << 6).to_le_bytes();
+    let show = (1u16 << 6).to_le_bytes();
+    for _ in 0..65_535 {
+        for _ in 0..3 {
+            body.extend(other);
+        }
+        body.extend(show);
+    }
+    body.extend(0u16.to_le_bytes());
+    let mut out = b"FWS\x0a".to_vec();
+    out.extend((8 + body.len() as u32).to_le_bytes());
+    out.extend(body);
+    out
+}
+
+/// D-5's cost bound: a CWS declaring 128 MiB (the cap) of empty 2-byte tags and no
+/// `ShowFrame`, so the frame count scans ~67M tag headers (~130 KB of zlib).
+pub fn swf_scan_128m() -> Vec<u8> {
+    let declared = 128u32 * 1024 * 1024;
+    let head = swf_head(1);
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    z.write_all(&head).unwrap();
+    let left = declared as usize - 8 - head.len();
+    let chunk = (77u16 << 6).to_le_bytes().repeat(1 << 15);
+    let mut k = 0;
+    while k + chunk.len() <= left {
+        z.write_all(&chunk).unwrap();
+        k += chunk.len();
+    }
+    z.write_all(&(77u16 << 6).to_le_bytes().repeat((left - k) / 2))
+        .unwrap();
+    if (left - k) % 2 == 1 {
+        z.write_all(&[0]).unwrap();
+    }
+    let mut out = b"CWS\x0a".to_vec();
+    out.extend(declared.to_le_bytes());
+    out.extend(z.finish().unwrap());
+    out
+}
+
+/// Tileset images of the TMX recipes, beside them.
+pub const TALL_TILES: &str = "wp77_tall_tiles.png";
+pub const ISO_TILES: &str = "wp77_iso_tiles.png";
+
 // ---------------------------------------------------------------- the set
 
 /// A recipe: `(file name, generator, the analyzer must end failed/partial)`. The tests generate one file at a
@@ -543,6 +769,47 @@ pub fn recipes() -> Vec<Recipe> {
         ("wp77_stl_fill_100k.stl", || stl_fill(100_000), false),
         // L6
         ("wp77_zlib_reserve.fbx", fbx_zlib_reserve, false),
+        // QA-10 D-1 (FE-8 H2 by another route) and its STL control
+        (
+            "wp77_qa10_overdraw_200k.fbx",
+            || fbx_overdraw(200_000),
+            false,
+        ),
+        (
+            "wp77_qa10_overdraw_3m9.fbx",
+            || fbx_overdraw(3_900_000),
+            false,
+        ),
+        (
+            "wp77_qa10_overdraw_200k.stl",
+            || stl_overdraw(200_000),
+            false,
+        ),
+        // QA-10 D-2: QA's file (past the WP-77A triangle cap) and two at the WP-77A caps
+        ("wp77_qa10_worst.fbx", fbx_worst_qa10, false),
+        (
+            "wp77_worst_at_caps_vertices.fbx",
+            || fbx_worst_at_caps(false),
+            false,
+        ),
+        (
+            "wp77_worst_at_caps_corners.fbx",
+            || fbx_worst_at_caps(true),
+            false,
+        ),
+        // QA-10 D-3 and its control, with their tileset images
+        ("wp77_qa10_tmx_tall_tiles.tmx", tmx_tall_tiles, false),
+        ("wp77_tmx_iso_2048.tmx", tmx_iso_2048, false),
+        (
+            TALL_TILES,
+            || solid_png(128, 4096, [200, 120, 60, 255]),
+            false,
+        ),
+        (ISO_TILES, || solid_png(128, 32, [60, 160, 200, 255]), false),
+        // QA-10 D-5 ([`swf_scan_128m`], the cost bound of the fix, is not in the set: its
+        // decode peaks at about twice 128 MiB, which the shared dataset's process cannot add to
+        // its own peak; the WP-77A tests run it on its own)
+        ("wp77_qa10_swf_65535_frames.swf", swf_65535_frames, false),
         // M1 (the body FE-8 measured; refused from the header)
         (
             "wp77_zws_literal_110m.swf",

@@ -185,9 +185,12 @@ fn unlzma_blocks(bytes: &[u8], h: &Head) -> Result<Blocks, String> {
 }
 
 /// The number of top-level `ShowFrame` tags before `End` (at most [`MAX_FRAMES`]; 1 when there
-/// is none), §19.26.5. Stops at a tag past the data or after [`MAX_TAGS`] tags.
+/// is none), §19.26.5. Stops at a tag past the data. QA-10 D-5: not bounded by [`MAX_TAGS`] (a
+/// 65,535-frame file with 3 other tags per frame counted 49,998 frames); this is a scan of tag
+/// headers only, at least 2 bytes each, so its cost is bounded by the inflated length
+/// (<= [`MAX_UNCOMPRESSED`]: ~67M headers, measured in `tests/wp77_fe8.rs`).
 pub fn frame_count(data: &[u8]) -> u32 {
-    let (mut pos, mut tags, mut frames) = (0usize, 0u64, 0u32);
+    let (mut pos, mut frames) = (0usize, 0u32);
     while pos < data.len() && frames < MAX_FRAMES {
         let Some((code, hl, bl)) = tag_header(&data[pos..]) else {
             break;
@@ -195,8 +198,7 @@ pub fn frame_count(data: &[u8]) -> u32 {
         if hl + bl > data.len() - pos {
             break;
         }
-        tags += 1;
-        if tags > MAX_TAGS || code == TAG_END {
+        if code == TAG_END {
             break;
         }
         if code == TAG_SHOW_FRAME {

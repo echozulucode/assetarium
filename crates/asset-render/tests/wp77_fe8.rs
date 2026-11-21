@@ -321,16 +321,16 @@ fn within_2s(wall: Duration, cpu: Duration) -> bool {
     wall < Duration::from_secs(2) || cpu < Duration::from_secs(2)
 }
 
-/// Render one recipe file as the catalog would (FBX lookups resolve to `target`, the
-/// `wp77_t.png` beside it): the outcome as `ok: ...`, `limit: ...`, `malformed: ...` or
-/// `other: ...`.
-fn render_recipe(name: &str, bytes: &[u8], size: u32, target: Vec<u8>) -> String {
+/// Render one recipe file as the catalog would: a reference resolves to the file of its final
+/// component in `dir` (the §19.26.2 final-component rule; the set is one folder). The outcome
+/// as `ok: ...`, `limit: ...`, `malformed: ...` or `other: ...`.
+fn render_recipe(name: &str, bytes: &[u8], size: u32, dir: std::path::PathBuf) -> String {
     let fetch = move |u: &str| {
-        if u.ends_with(wp77_fe8::LOOKUP_TARGET) {
-            Ok(target.clone())
-        } else {
-            Err("not found".to_string())
+        let last = u.rsplit(['/', '\\']).next().unwrap_or("");
+        if last.is_empty() || last == "." || last == ".." {
+            return Err("not found".to_string());
         }
+        std::fs::read(dir.join(last)).map_err(|e| e.to_string())
     };
     let o = opts(size);
     let wh = |r: Raster| format!("{}x{}", r.width, r.height);
@@ -348,6 +348,7 @@ fn render_recipe(name: &str, bytes: &[u8], size: u32, target: Vec<u8>) -> String
         }),
         "obj" => model::render_obj(bytes, &fetch, &o).map(wh),
         "stl" => mesh::render_stl(bytes, &o).map(wh),
+        "tmx" => asset_render::tilemap::render_tmx(bytes, &fetch, size).map(wh),
         "png" => asset_render::image2d::thumb_image(bytes, "png", size, 64 * 1024 * 1024).map(wh),
         // decoded once, as WP-77C's frame cache will (one decode is the bar)
         "swf" => DecodedSwf::decode(bytes)
@@ -363,9 +364,19 @@ fn render_recipe(name: &str, bytes: &[u8], size: u32, target: Vec<u8>) -> String
     }
 }
 
-/// What a recipe must end as (a prefix of [`render_recipe`]'s outcome).
-fn want(name: &str) -> &'static str {
+/// What a recipe must end as at `size` (a prefix of [`render_recipe`]'s outcome).
+fn want(name: &str, size: u32) -> &'static str {
     match name {
+        // QA-10 D-1
+        "wp77_qa10_overdraw_200k.fbx" | "wp77_qa10_overdraw_200k.stl" => "limit: fill budget",
+        "wp77_qa10_overdraw_3m9.fbx" | "wp77_qa10_worst.fbx" => {
+            "limit: FBX exceeds the triangle limit"
+        }
+        // QA-10 D-3: drawn at 256 (~19M of the 48M draw budget), refused from the estimate above
+        "wp77_qa10_tmx_tall_tiles.tmx" if size > 256 => "limit: TMX draw budget (estimate)",
+        // QA-10 D-5: 65,535 frames are counted; the last frame needs 262,140 top-level tags,
+        // past the 200,000 a frame request may walk
+        "wp77_qa10_swf_65535_frames.swf" | "wp77_swf_scan_128m.swf" => "limit: SWF tag count",
         // 1,000 copies of one large triangle on top of each other: the fill budget
         "wp77_shared_geometry_1000x6m.fbx" => "limit: fill budget",
         "wp77_fill_100k.fbx" | "wp77_fill_near_100k.fbx" => "limit: fill budget",
@@ -391,11 +402,11 @@ fn fe8_child() {
         return;
     };
     let size: u32 = size.parse().unwrap();
-    let bytes = std::fs::read(path).unwrap();
-    let target = std::fs::read(std::env::var("FE8_TARGET").unwrap()).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let dir = std::path::Path::new(&path).parent().unwrap().to_path_buf();
     reset_hwm();
     let (t, c) = (Instant::now(), cpu_time());
-    let out = on_big_stack(move || render_recipe(&name, &bytes, size, target));
+    let out = on_big_stack(move || render_recipe(&name, &bytes, size, dir));
     let (us, cpu) = (t.elapsed().as_micros(), (cpu_time() - c).as_micros());
     println!("\nFE8CHILD {us} {cpu} {} {out}", vm_hwm_kb().unwrap_or(0));
 }
@@ -407,8 +418,6 @@ fn fe8_child() {
 fn fe8_recipes_meet_the_bar() {
     let _s = serial();
     let dir = tempfile::tempdir().unwrap();
-    let target = dir.path().join(wp77_fe8::LOOKUP_TARGET);
-    std::fs::write(&target, wp77_fe8::solid_png(4000, 4000, [40, 200, 40, 255])).unwrap();
     let mut files = Vec::new();
     for (name, gen, _) in wp77_fe8::recipes() {
         let p = dir.path().join(name);
@@ -426,7 +435,6 @@ fn fe8_recipes_meet_the_bar() {
                 .env("FE8_FILE", path)
                 .env("FE8_NAME", name)
                 .env("FE8_SIZE", size.to_string())
-                .env("FE8_TARGET", &target)
                 .output()
                 .unwrap();
             let text = String::from_utf8_lossy(&out.stdout);
@@ -453,8 +461,9 @@ fn fe8_recipes_meet_the_bar() {
             if kb == 0 || kb >= 512 * 1024 {
                 bad.push(format!("{name}@{size}: peak RSS {kb} kB"));
             }
-            if !outcome.starts_with(want(name)) || outcome.contains("panicked") {
-                bad.push(format!("{name}@{size}: want {}, got {outcome}", want(name)));
+            let w = want(name, size);
+            if !outcome.starts_with(w) || outcome.contains("panicked") {
+                bad.push(format!("{name}@{size}: want {w}, got {outcome}"));
             }
         }
     }
@@ -632,4 +641,32 @@ fn zws_cap_and_decoded_swf() {
     }
     fn shared<T: Send + Sync>() {}
     shared::<DecodedSwf>();
+}
+
+/// QA-10 D-5: the frame count is a scan of tag headers, not bounded by the 200,000-tag walk of a
+/// frame request; frames past that walk end in a limit.
+#[test]
+fn swf_frame_count_is_not_bounded_by_the_tag_walk() {
+    let _s = serial();
+    let b = wp77_fe8::swf_65535_frames();
+    let d = DecodedSwf::decode(&b).unwrap();
+    assert_eq!(d.timeline().frames, 65_535);
+    assert_eq!(d.timeline().sample.last(), Some(&65_535));
+    // frame 50,000 is the last whose walk stays within 200,000 tags
+    assert!(!matches!(
+        d.render_frame(50_000, 64),
+        Err(RenderError::Limit(_))
+    ));
+    assert_eq!(
+        d.render_frame(50_001, 64),
+        Err(RenderError::Limit("SWF tag count".into()))
+    );
+    // the scan's cost bound: 128 MiB of 2-byte tags
+    let b = wp77_fe8::swf_scan_128m();
+    let (t, c) = (Instant::now(), cpu_time());
+    let tl = swf::timeline(&b).unwrap();
+    let (took, cpu) = (t.elapsed(), cpu_time() - c);
+    println!("timeline of 128 MiB of 2-byte tags: {took:?} (cpu {cpu:?})");
+    assert_eq!(tl.frames, 1);
+    assert!(within_2s(took, cpu), "{took:?} (cpu {cpu:?})");
 }

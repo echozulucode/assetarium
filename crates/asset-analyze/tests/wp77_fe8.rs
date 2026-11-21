@@ -98,3 +98,28 @@ fn zws_cap() {
     assert_eq!(e.status, AnalysisStatus::Ok, "{:?}", e.reason);
     assert_eq!(e.facts["signature"], "ZWS");
 }
+
+/// QA-10 D-5: `shownFrames` counts every top-level ShowFrame (up to 65,535), not only those
+/// within the 200,000-tag walk.
+#[test]
+fn shown_frames_past_the_tag_walk() {
+    let _s = serial();
+    let e = analyze(
+        "swf",
+        "x",
+        &wp77_fe8::swf_65535_frames(),
+        &none,
+        &Limits::default(),
+    )
+    .unwrap();
+    assert_eq!(e.facts["shownFrames"], 65_535);
+    assert_eq!(swfraw::frame_count(&[]), 1);
+    // the scan's cost bound: a CWS of 128 MiB of 2-byte tags (~67M headers)
+    let b = wp77_fe8::swf_scan_128m();
+    let t = Instant::now();
+    let e = analyze("swf", "x", &b, &none, &Limits::default()).unwrap();
+    let took = t.elapsed();
+    println!("128 MiB of 2-byte tags: analyze {took:?}");
+    assert_eq!(e.facts["shownFrames"], 1);
+    assert!(took < Duration::from_secs(2), "{took:?}");
+}
