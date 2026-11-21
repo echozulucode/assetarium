@@ -352,9 +352,9 @@ fn swf_all(out: &mut Vec<Hostile>) {
         zws(13, 128 * 1024 * 1024 + 1, &lzma_runs(&[4096], 1 << 16)),
         true,
     ));
-    // 32 MiB of zeros: decoded within the cap. (The 128 MiB throughput gate, [`zws_zeros`] at the
-    // cap, runs in the WP-76A2 tests in a process of its own: decoding peaks at about twice the
-    // declared size, §19.26.4, which the shared dataset's process cannot add to its own peak.)
+    // 32 MiB of zeros: decoded within the cap (the cap itself since WP-77A, FE-8 M1). (The
+    // throughput gate, [`zws_zeros`] at the cap, runs in the WP-76A2 tests in a process of its
+    // own: decoding peaks at about twice the declared size, §19.26.4.)
     out.push(("zws_zeros_32mib.swf", zws_zeros(32 * 1024 * 1024), false));
     // A dictionary of 4 GiB with a 1 KiB output: nothing large is allocated.
     out.push((

@@ -34,6 +34,9 @@ pub struct NodeLimits {
     pub max_lines: u64,
 }
 
+/// Elements a zlib array reserves before any has inflated (FE-8 L6); it grows from there.
+const ZLIB_FIRST_RESERVE: usize = 1 << 16;
+
 /// `asset_analyze::Limits` defaults (2M nodes, depth 64, 4M lines).
 pub const DEFAULT_NODE_LIMITS: NodeLimits = NodeLimits {
     max_nodes: 2_000_000,
@@ -711,7 +714,11 @@ fn decode<T: Elem>(a: &ArrayRef<'_>, budget: &mut ElementBudget) -> Result<Vec<T
             }
             budget.take(a.len)?;
             let mut z = flate2::read::ZlibDecoder::new(data).take(n + 1);
-            let mut out: Vec<T> = Vec::with_capacity(a.len as usize);
+            // FE-8 L6: nothing is reserved on the header's word. The vector starts small and
+            // grows (at most doubling, never past `len`) as elements actually inflate, so a
+            // garbage stream claiming the whole element budget costs one small block.
+            let len = a.len as usize;
+            let mut out: Vec<T> = Vec::with_capacity(len.min(ZLIB_FIRST_RESERVE));
             let mut buf = vec![0u8; 64 * 1024];
             let mut carry: Vec<u8> = Vec::with_capacity(elem);
             let mut got = 0u64;
@@ -736,6 +743,11 @@ fn decode<T: Elem>(a: &ArrayRef<'_>, budget: &mut ElementBudget) -> Result<Vec<T
                     }
                 }
                 let whole = chunk.len() / elem * elem;
+                let more = whole / elem;
+                if out.capacity() - out.len() < more {
+                    let want = (out.len() + more).max(out.capacity() * 2).min(len);
+                    out.reserve_exact(want.saturating_sub(out.len()));
+                }
                 for c in chunk[..whole].chunks_exact(elem) {
                     out.push(T::from_kind(a.kind, c).ok_or_else(bad)?);
                 }

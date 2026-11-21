@@ -911,7 +911,8 @@ fn render_any(name: &str, b: &[u8], size: u32) -> Vec<Result<(), RenderError>> {
     }
 }
 
-/// Every WP-76A2 hostile file (plus the 128 MiB ZWS at the cap) through its renderer at a frame
+/// Every WP-76A2 hostile file (plus 128 MiB of ZWS zeros, over the cap since WP-77A) through
+/// its renderer at a frame
 /// size and the largest view size (SWF: frame 1 and the last sampled frame): no escaped panic,
 /// < 2 s each render, peak RSS < 512 MB.
 #[test]

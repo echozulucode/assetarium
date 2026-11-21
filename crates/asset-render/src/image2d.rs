@@ -129,7 +129,9 @@ fn decode_guarded(
     let img = reader(bytes, fmt, max_pixels)
         .decode()
         .map_err(|e| RenderError::Malformed(e.to_string()))?
-        .to_rgba8();
+        // `into_rgba8` moves an RGBA8 decode instead of copying it (FE-8 H3: the copy doubled
+        // the transient peak of a 16 Mpx texture); other layouts convert exactly as before.
+        .into_rgba8();
     Ok((
         Raster {
             width: img.width(),
@@ -138,6 +140,16 @@ fn decode_guarded(
         },
         permit,
     ))
+}
+
+/// Width and height from the header only (nothing is decoded), with the same format rule and
+/// decoder limits as [`decode_rgba`].
+pub(crate) fn dimensions(bytes: &[u8], max_pixels: u64) -> Result<(u32, u32), RenderError> {
+    let fmt =
+        format_for(bytes, "").ok_or_else(|| RenderError::Unsupported("image format".into()))?;
+    reader(bytes, fmt, max_pixels)
+        .into_dimensions()
+        .map_err(|e| RenderError::Malformed(e.to_string()))
 }
 
 /// Scale an existing raster to fit `size` with the same filter rule.

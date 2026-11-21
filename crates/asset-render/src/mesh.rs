@@ -7,7 +7,7 @@
 //! file's facts and its thumbnail come from the same reading.
 
 use crate::model::ModelOptions;
-use crate::raster::{render_best, Img, Mat, Prim, Scene, TexRef, V3};
+use crate::raster::{render_best, Img, Mat, Prim, Scene, TexBudget, TexRef, V3};
 use crate::{Fetch, Raster, RenderError};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -183,6 +183,8 @@ fn build_3ds(t: &tds_parse::Tds, fetch: Fetch<'_>, opts: &ModelOptions) -> Scene
     let mut img_of: HashMap<String, Option<usize>> = HashMap::new();
     let mut fetch_bytes = 0u64;
     let mut fetches = 0usize;
+    // FE-8 H3: decoded pixels of this render, one decode per distinct content.
+    let mut tex_budget = TexBudget::new(opts.size, mesh_ss(opts), opts.max_texture_pixels);
     let mut scene_mat = |name: &str, sc: &mut Scene| -> usize {
         if let Some(i) = mat_of.get(name) {
             return *i;
@@ -209,14 +211,19 @@ fn build_3ds(t: &tds_parse::Tds, fetch: Fetch<'_>, opts: &ModelOptions) -> Scene
                         if let Ok(b) = fetch(&tex) {
                             fetch_bytes += b.len() as u64;
                             if fetch_bytes <= opts.max_fetch_bytes {
-                                if let Ok(r) =
-                                    crate::image2d::decode_rgba(&b, "", opts.max_texture_pixels)
-                                {
-                                    sc.imgs.push(Some(Arc::new(Img {
+                                if let Ok(img) = tex_budget.decode(&b, |b| {
+                                    let r = crate::image2d::decode_rgba(
+                                        b,
+                                        "",
+                                        opts.max_texture_pixels,
+                                    )?;
+                                    Ok(Arc::new(Img {
                                         w: r.width as usize,
                                         h: r.height as usize,
                                         rgba: r.rgba,
-                                    })));
+                                    }))
+                                }) {
+                                    sc.imgs.push(Some(img));
                                     loaded = Some(sc.imgs.len() - 1);
                                 }
                             }
