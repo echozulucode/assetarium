@@ -1,0 +1,18 @@
+## zl analyzed=False asset=ast_2prd3xw1 bridge_up_hwm=11MB
+concurrent view+f1: wall 1.69s bridge_cpu 1.68s
+  f1@512: 200 1.69s png
+  512?f=2: 200 0.01s cpu 0.00s png
+  1024?f=2: 200 0.01s cpu 0.00s png
+  256: 200 0.02s cpu 0.02s webp
+  1024: 200 0.01s cpu 0.01s png
+  2048: 200 0.02s cpu 0.03s png
+  VmHWM 140 MB
+## zl analyzed=True asset=ast_384exabc bridge_up_hwm=11MB
+concurrent view+f1: wall 1.84s bridge_cpu 1.84s
+  f1@512: 200 1.84s png
+  512?f=2: 200 0.01s cpu 0.01s png
+  1024?f=2: 200 0.01s cpu 0.01s png
+  256: 200 0.02s cpu 0.01s webp
+  1024: 200 0.01s cpu 0.01s png
+  2048: 200 0.02s cpu 0.02s png
+  VmHWM 124 MB

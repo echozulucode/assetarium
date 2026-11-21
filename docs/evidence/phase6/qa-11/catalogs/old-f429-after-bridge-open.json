@@ -1,0 +1,30 @@
+{
+ "packs": {
+  "kk": "89ebd65a277f13225eb67b0693ebc8c7dc5ce3db068a9db423efa4c7765b76fa+fmt2+r1.5+a5.5499353417875",
+  "plain": "4e06cfd2ae65728360d0a90ac9138444cd0e941394301c17d5cb8905704af049+fmt2+r1.10+a33.47280795273363",
+  "syn": "e583fb34443cc5ce9d18195c0689f82ad243349b47e04b578d2d3bb2a319394b+fmt2+r1.3+a43.67072004573331"
+ },
+ "meta": [
+  "a190d57a",
+  5
+ ],
+ "index_user_version": 1,
+ "cache_user_version": 2,
+ "cache_tables": [
+  "analysis",
+  "analysis_claims",
+  "cache_flags",
+  "llm_cache",
+  "thumb_failures",
+  "thumbs"
+ ],
+ "claims": 81,
+ "claims_by_pack": {
+  "kk": 5,
+  "plain": 33,
+  "syn": 43
+ },
+ "flags": {
+  "claims": "v1"
+ }
+}

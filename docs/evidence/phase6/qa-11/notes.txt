@@ -1,0 +1,34 @@
+QA-11 evidence notes: WP-76 + WP-77A/77C candidate 687db67 (main; HEAD checked at start = 687db6730058).
+Machine: 2 vCPU, 7 GB, no other job running during the timed steps (builds and CI ran first; load < 1 when timing).
+Binaries: release 687db67 assetarium-cli 6fbbffa0e762d581, assetarium-bridge b88041ea05548d1a, gen_pathological
+6acf95ec07fe5312 (sha256 prefixes; copied to /tmp/qa11/bin). Older builds in temporary worktrees with their own
+target dirs (deleted afterwards): f429b17 cli 0db3b0b53703d2f7 / bridge cb47bc9316e6a52b and 51c3128 cli
+26b003cfd3bb9e5e / bridge 209867d3ceb7bfcb; both equal QA-10's hashes (reproducible builds).
+
+Files
+- ci-summary.txt, replay-s1*.log: check 1.
+- limits-table.txt (summary), cli-hostile.tsv, bridge-hostile.tsv: check 2. Hostile packs, one per folder:
+  f-wp77-* = every WP-77A/FE-8 recipe from `gen_pathological` (tileset PNGs and the lookup target beside their file);
+  q-fbx-overdraw(-3m9), q-fbx-worst, q-stl-overdraw, q-tmx-tall-tiles = QA-10 gen_extra10.py;
+  q-swf-65535-frames-3mods/-zws, q-fbx-shared-geo-100k, q-swf-zws-128mib, q-swf-morph-50k, q-swf-nested-sprites-10 = QA-10
+  gen_hostile10.py; q-zws-literal-at-cap (lzma-rs literal-only stream, declared = 32 MiB exactly), q-zws-literal-cap-plus1,
+  q-swf-scan-128m = the repo's wp77_fe8.rs recipes written by scripts/zwsgen (#[path] on the repo file, not in the
+  dataset); q-zws-py4bit-at-cap (FE-8 M1 recipe at the cap, Python lzma), q-zws-heavy-120 (120-frame SWF behind
+  ~32 MiB of 4-bit noise, ZWS), q-swf-heavy-120 = scripts/gen11.py.
+  CLI: analyze and thumbs (--threads 1, sizes 128+256) under /usr/bin/time -v, RSS in MB. Bridge (scripts/req11.py):
+  fresh catalog (add + analyze) per pack, fresh bridge per request, one cold GET; wall s, bridge CPU s, VmHWM MB.
+  Models have no 1024/2048 view sizes (404 "only raster-viewer assets have view sizes", by design).
+- m1-zh.txt, m1-zl.txt, m2-zh.txt, m2-sh.txt, frame-params.txt: check 3 (scripts/m12.py).
+- lic11.txt: check 4 (scripts/lic11.py: QA-10 gen_lic10.py set + FE-8 M3/L8/M4 texts + QA-11 variants;
+  preflight_pack through the bridge with --allow-writes; time = the whole preflight call).
+- claims11.txt (A O-2, B blend marker, C L2, D L3), oldcat-f429.txt, oldcat-51c.txt, catalogs/: check 5.
+- cards-dcat.jsonl, cards-ab.jsonl (HEAD vs f429b17 bridge, unanalysed deps catalog), cards-250k.jsonl,
+  cards-250k-bench.jsonl: check 6 (QA-9 n2_timeline.py with a PACK env override; QA-8 cards_bench.py).
+  dcat = QA-10 gen_deps10.py 20000 (pack deps) + genbig 40000 (png40k); -noan nothing analysed, -an analysed.
+  big250 = genbig 250000 (pack big) + gen_deps 834 (deps2k); -an = analysed copy.
+- px-cmp.txt: check 7 (scripts/px11.py: one HEAD-made, HEAD-analysed catalog copied twice; f429b17 bridge on one
+  copy, HEAD bridge on the other; every asset at 128/256/1024/2048 and SWF frames; decoded RGBA compared).
+  Packs: gen_pack10 (WP-76 formats), gen_pack8 (WP-72 formats), KayKit-like rigs (repo fixture rigs.rs via
+  zwsgen), 36 dependency-format items of gen_deps10 (OBJ+MTL 8.3, 3DS, TMX+TSX, MAT+meta, glTF, FBX), wp13 fixtures.
+
+Not committed: generated asset files, catalogs, raw CI logs (in /tmp/qa11, deleted at the end).

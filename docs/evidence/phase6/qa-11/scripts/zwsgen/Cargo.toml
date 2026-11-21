@@ -1,0 +1,8 @@
+[package]
+name = "zwsgen"
+version = "0.0.0"
+edition = "2021"
+[dependencies]
+flate2 = "=1.1.11"
+lzma-rs = "=0.3.0"
+[workspace]

@@ -1,0 +1,96 @@
+## A start
+{"sig": {"pa": "443c0ba38da98323ccd36cb07c40eba1802b4adad09c4b293f5f3617dfc41ac5+fmt2", "pb": "e112705174c30128df48dfe6d3092f9d9174c62ed67971a9a8caba5b2999bf9e+fmt2"}, "gen": 2, "claims": {}, "flags": {"claims": "v1"}}
+pb: 2 files, 2 blobs: analyzed 2 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: image 2
+complete in 18 ms
+analyze: pb 2/2
+## A after analyze pb
+{"sig": {"pa": "443c0ba38da98323ccd36cb07c40eba1802b4adad09c4b293f5f3617dfc41ac5+fmt2", "pb": "e112705174c30128df48dfe6d3092f9d9174c62ed67971a9a8caba5b2999bf9e+fmt2+a2.2200818533019"}, "gen": 3, "claims": {"pb": 2}, "flags": {"claims": "v1"}}
+pb: 2 files, 2 blobs: analyzed 2 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: image 2
+complete in 8 ms
+analyze: pb 2/2
+## A after analyze pb --force
+{"sig": {"pa": "443c0ba38da98323ccd36cb07c40eba1802b4adad09c4b293f5f3617dfc41ac5+fmt2", "pb": "e112705174c30128df48dfe6d3092f9d9174c62ed67971a9a8caba5b2999bf9e+fmt2+a2.2200818533019"}, "gen": 3, "claims": {"pb": 2}, "flags": {"claims": "v1"}}
+index generation 3
+pa: 3000 files, 0 missing, 0 changed, 0 extra (stat check)
+pb: 2 files, 0 missing, 0 changed, 0 extra (stat check)
+## A after scan
+{"sig": {"pa": "443c0ba38da98323ccd36cb07c40eba1802b4adad09c4b293f5f3617dfc41ac5+fmt2", "pb": "e112705174c30128df48dfe6d3092f9d9174c62ed67971a9a8caba5b2999bf9e+fmt2+a2.2200818533019"}, "gen": 3, "claims": {"pb": 2}, "flags": {"claims": "v1"}}
+pa: 3000 files, 3000 blobs: analyzed 2999 (failed 0), cached 1, changed on disk 0, missing 0
+  by analyzer: image 3000
+complete in 152 ms
+analyze: pa 2999/2999
+## A after analyze pa
+{"sig": {"pb": "e112705174c30128df48dfe6d3092f9d9174c62ed67971a9a8caba5b2999bf9e+fmt2+a2.2200818533019", "pa": "443c0ba38da98323ccd36cb07c40eba1802b4adad09c4b293f5f3617dfc41ac5+fmt2+a3000.3298536678605467"}, "gen": 4, "claims": {"pa": 3000, "pb": 2}, "flags": {"claims": "v1"}}
+## B start
+{"sig": {"bl": "c24bbd6378528223e5b5c249db03c18a9ddd947ad26cadd46cc794a122167ef3+fmt2"}, "gen": 1, "claims": {}, "flags": {"claims": "v1"}}
+bl: 11 files, 11 blobs: analyzed 11 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: blend 10, image 1
+complete in 13 ms
+analyze: bl 11/11
+## B after analyze bl
+{"sig": {"bl": "c24bbd6378528223e5b5c249db03c18a9ddd947ad26cadd46cc794a122167ef3+fmt2+a11.12096423183003"}, "gen": 2, "claims": {"bl": 11}, "flags": {"claims": "v1"}}
+index generation 2
+bl: 11 files, 0 missing, 0 changed, 0 extra (stat check)
+## B after scan
+{"sig": {"bl": "c24bbd6378528223e5b5c249db03c18a9ddd947ad26cadd46cc794a122167ef3+fmt2+a11.12096423183003"}, "gen": 2, "claims": {"bl": 11}, "flags": {"claims": "v1"}}
+blend rows 10, blend claims 10
+B marker part: 11.12096423183003
+## B2 blend-only start
+{"sig": {"blo": "d6996c19abfde15bf4ee025475337fe368d8cf498d7ed69ab0bb159e4f08a38e+fmt2"}, "gen": 1, "claims": {}, "flags": {"claims": "v1"}}
+blo: 10 files, 10 blobs: analyzed 10 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: blend 10
+complete in 12 ms
+analyze: blo 10/10
+## B2 blend-only after analyze
+{"sig": {"blo": "d6996c19abfde15bf4ee025475337fe368d8cf498d7ed69ab0bb159e4f08a38e+fmt2+a10.10996911555228"}, "gen": 2, "claims": {"blo": 10}, "flags": {"claims": "v1"}}
+C claim before ('pb', 'b3:29795469deffb608b83a878b37948f3d6f0518de4fee62240b2f6184bb3d21b0', 'image', 1, 1795277467) row (1, 1795277467)
+## C backfill mode (flag removed; one pb claim made newer, one older than its row)
+{"sig": {"pb": "e112705174c30128df48dfe6d3092f9d9174c62ed67971a9a8caba5b2999bf9e+fmt2+a2.2200818533019", "pa": "443c0ba38da98323ccd36cb07c40eba1802b4adad09c4b293f5f3617dfc41ac5+fmt2+a3000.3298536678605467"}, "gen": 4, "claims": {"pa": 3000, "pb": 2}, "flags": {}}
+index generation 4
+pa: 3000 files, 0 missing, 0 changed, 0 extra (stat check)
+pb: 2 files, 0 missing, 0 changed, 0 extra (stat check)
+## C after scan (backfill)
+{"sig": {"pb": "e112705174c30128df48dfe6d3092f9d9174c62ed67971a9a8caba5b2999bf9e+fmt2+a2.2200818533019", "pa": "443c0ba38da98323ccd36cb07c40eba1802b4adad09c4b293f5f3617dfc41ac5+fmt2+a3000.3298536678605467"}, "gen": 4, "claims": {"pa": 3000, "pb": 2}, "flags": {"claims": "v1"}}
+C newer claim kept 1796277467 (row 1795277467), older claim now 1795277467 (row 1795277467)
+pp: 2 files, 2 blobs: analyzed 2 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: image 2
+complete in 57 ms
+analyze: pp 2/2
+## D after analyze pp
+{"sig": {"pq": "23c4dedb78a32aa808a28caa4620c5b41e087c3042d37fee85278f8f40942bbf+fmt2", "pp": "b7aadf48accbf04a4db1ee29368661faa1b3d0aeea5efaaf4cff92eae28a9766+fmt2+a2.2200818533020"}, "gen": 3, "claims": {"pp": 2}, "flags": {"claims": "v1"}}
+D: deleted every analysis row (cache clear)
+index generation 4
+pp: 2 files, 0 missing, 0 changed, 0 extra (stat check)
+pq: 2 files, 0 missing, 0 changed, 0 extra (stat check)
+## D after scan (rows gone)
+{"sig": {"pq": "23c4dedb78a32aa808a28caa4620c5b41e087c3042d37fee85278f8f40942bbf+fmt2", "pp": "b7aadf48accbf04a4db1ee29368661faa1b3d0aeea5efaaf4cff92eae28a9766+fmt2"}, "gen": 4, "claims": {}, "flags": {"claims": "v1"}}
+pq: 2 files, 2 blobs: analyzed 2 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: image 2
+complete in 3 ms
+analyze: pq 2/2
+## D after analyze pq
+{"sig": {"pp": "b7aadf48accbf04a4db1ee29368661faa1b3d0aeea5efaaf4cff92eae28a9766+fmt2", "pq": "23c4dedb78a32aa808a28caa4620c5b41e087c3042d37fee85278f8f40942bbf+fmt2+a2.2200818533020"}, "gen": 5, "claims": {"pq": 2}, "flags": {"claims": "v1"}}
+index generation 5
+pp: 2 files, 0 missing, 0 changed, 0 extra (stat check)
+pq: 2 files, 0 missing, 0 changed, 0 extra (stat check)
+## D after scan
+{"sig": {"pp": "b7aadf48accbf04a4db1ee29368661faa1b3d0aeea5efaaf4cff92eae28a9766+fmt2", "pq": "23c4dedb78a32aa808a28caa4620c5b41e087c3042d37fee85278f8f40942bbf+fmt2+a2.2200818533020"}, "gen": 5, "claims": {"pq": 2}, "flags": {"claims": "v1"}}
+## results
+PASS	A pa byte-identical after analyze pb
+PASS	A pb changed after analyze pb
+PASS	A --force on pb moves neither pa nor (same rows) pb
+PASS	A analyze pa moves pa
+PASS	A analyze pa leaves pb
+PASS	B marker moved by analyze (blend + 1 png)
+PASS	B scan after analyze keeps sig
+PASS	B2 blend-only pack moves on analyze (blend in the marker)
+PASS	C backfill keeps the newer claim
+PASS	C backfill refreshes an older claim to the row
+PASS	C flag back to v1
+PASS	C sigs unchanged by backfill
+PASS	D claims of gone rows pruned by sync
+PASS	D pp signature unchanged by analyze pq (no re-join)
+PASS	D pq moved
+[('pa', '443c0ba38da98323ccd36cb07c40eba1802b4adad09c4b293f5f3617dfc41ac5+fmt2+a3000.3298536678605467'), ('pb', 'e112705174c30128df48dfe6d3092f9d9174c62ed67971a9a8caba5b2999bf9e+fmt2+a2.2200819533019')] (5,)

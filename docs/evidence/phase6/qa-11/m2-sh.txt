@@ -1,0 +1,6 @@
+## baseline (no drag), grid 0-29: grid 30 statuses {200: 30} latency p50 0.32s max 0.56s, all grid done at 0.60s; total 0.60s, bridge cpu 0.59s, VmHWM 258 MB
+## drag sh, grid 30-59: grid 30 statuses {200: 30} latency p50 0.31s max 0.54s, all grid done at 0.78s; total 1.07s, bridge cpu 1.08s, VmHWM 259 MB
+  frames (200, 'png'): n=36 [(1, 0.01), (2, 0.02), (3, 0.02), (4, 0.02), (5, 0.03), (7, 0.03), (9, 0.02), (10, 0.02)] ... last=(100, 0.02)
+  frames (503, 'dropped: superseded by a newer frame of this asset'): n=64 [(6, 0.02), (8, 0.02), (13, 0.01), (16, 0.01), (19, 0.01), (20, 0.03), (21, 0.02), (22, 0.01)] ... last=(98, 0.01)
+  frame rows cached: 0
+  re-request last frame 100: 200 0.00s png

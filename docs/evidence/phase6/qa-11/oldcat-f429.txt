@@ -1,0 +1,184 @@
+added syn release 1.0.0: 46 files, 42 assets (0 ignored, 0 unindexable)
+added plain release 1.0.0: 41 files, 37 assets (0 ignored, 0 unindexable)
+added kk release 1.0.0: 5 files, 5 assets (0 ignored, 0 unindexable)
+analyze: syn 81/81
+kk: 5 files, 5 blobs: analyzed 5 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: gltf 5
+plain: 36 files, 33 blobs: analyzed 33 (failed 1), cached 0, changed on disk 0, missing 0
+  by analyzer: 3ds 4, atlas 1, dxf 1, gltf 4, image 7, mtl 3, obj 1, stl 2, svg 4, swf 2, tiled 3, unitymat 1
+syn: 43 files, 43 blobs: analyzed 43 (failed 0), cached 0, changed on disk 0, missing 0
+  by analyzer: blend 10, dxf 3, fbx 9, gltf 1, image 8, mtl 1, obj 1, swf 5, tiled 5
+thumbs: plain 24/84
+thumbs: 84 assets: rendered 60, cached 3, placeholders 9, failed 12; render p50 4.1 ms, p95 37.6 ms; 109 KB written in 697 ms
+## old build state
+{
+ "packs": {
+  "kk": "89ebd65a277f13225eb67b0693ebc8c7dc5ce3db068a9db423efa4c7765b76fa+fmt2+r1.5+a5.5499353417875",
+  "plain": "4e06cfd2ae65728360d0a90ac9138444cd0e941394301c17d5cb8905704af049+fmt2+r1.10+a33.47280795273363",
+  "syn": "e583fb34443cc5ce9d18195c0689f82ad243349b47e04b578d2d3bb2a319394b+fmt2+r1.3+a33.56076888295571"
+ },
+ "meta": [
+  "a190d57a",
+  4
+ ],
+ "index_user_version": 1,
+ "cache_user_version": 2,
+ "cache_tables": [
+  "analysis",
+  "analysis_claims",
+  "cache_flags",
+  "llm_cache",
+  "thumb_failures",
+  "thumbs"
+ ],
+ "claims": 81,
+ "claims_by_pack": {
+  "kk": 5,
+  "plain": 33,
+  "syn": 43
+ },
+ "flags": {
+  "claims": "v1"
+ }
+}
+## HEAD scan 1
+index generation 5
+kk: 5 files, 0 missing, 0 changed, 0 extra (stat check)
+plain: 41 files, 0 missing, 0 changed, 0 extra (stat check)
+syn: 46 files, 0 missing, 0 changed, 0 extra (stat check)
+{
+ "packs": {
+  "kk": "89ebd65a277f13225eb67b0693ebc8c7dc5ce3db068a9db423efa4c7765b76fa+fmt2+r1.5+a5.5499353417875",
+  "plain": "4e06cfd2ae65728360d0a90ac9138444cd0e941394301c17d5cb8905704af049+fmt2+r1.10+a33.47280795273363",
+  "syn": "e583fb34443cc5ce9d18195c0689f82ad243349b47e04b578d2d3bb2a319394b+fmt2+r1.3+a43.67072004573331"
+ },
+ "meta": [
+  "a190d57a",
+  5
+ ],
+ "index_user_version": 1,
+ "cache_user_version": 2,
+ "cache_tables": [
+  "analysis",
+  "analysis_claims",
+  "cache_flags",
+  "llm_cache",
+  "thumb_failures",
+  "thumbs"
+ ],
+ "claims": 81,
+ "claims_by_pack": {
+  "kk": 5,
+  "plain": 33,
+  "syn": 43
+ },
+ "flags": {
+  "claims": "v1"
+ }
+}
+## HEAD scan 2
+syn: 46 files, 0 missing, 0 changed, 0 extra (stat check)
+{
+ "packs": {
+  "kk": "89ebd65a277f13225eb67b0693ebc8c7dc5ce3db068a9db423efa4c7765b76fa+fmt2+r1.5+a5.5499353417875",
+  "plain": "4e06cfd2ae65728360d0a90ac9138444cd0e941394301c17d5cb8905704af049+fmt2+r1.10+a33.47280795273363",
+  "syn": "e583fb34443cc5ce9d18195c0689f82ad243349b47e04b578d2d3bb2a319394b+fmt2+r1.3+a43.67072004573331"
+ },
+ "meta": [
+  "a190d57a",
+  5
+ ],
+ "index_user_version": 1,
+ "cache_user_version": 2,
+ "cache_tables": [
+  "analysis",
+  "analysis_claims",
+  "cache_flags",
+  "llm_cache",
+  "thumb_failures",
+  "thumbs"
+ ],
+ "claims": 81,
+ "claims_by_pack": {
+  "kk": 5,
+  "plain": 33,
+  "syn": 43
+ },
+ "flags": {
+  "claims": "v1"
+ }
+}
+## HEAD thumbs
+thumbs: syn 84/84
+thumbs: 84 assets: rendered 0, cached 63, placeholders 9, failed 12; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 80 ms
+thumbs: syn 84/84
+thumbs: 84 assets: rendered 0, cached 63, placeholders 9, failed 12; render p50 0.0 ms, p95 0.0 ms; 0 KB written in 72 ms
+## HEAD analyze
+kk: 5 files, 5 blobs: analyzed 0 (failed 0), cached 5, changed on disk 0, missing 0
+  by analyzer: gltf 5
+plain: 36 files, 33 blobs: analyzed 0 (failed 0), cached 33, changed on disk 0, missing 0
+  by analyzer: 3ds 4, atlas 1, dxf 1, gltf 4, image 7, mtl 3, obj 1, stl 2, svg 4, swf 2, tiled 3, unitymat 1
+syn: 43 files, 43 blobs: analyzed 0 (failed 0), cached 43, changed on disk 0, missing 0
+  by analyzer: blend 10, dxf 3, fbx 9, gltf 1, image 8, mtl 1, obj 1, swf 5, tiled 5
+{
+ "packs": {
+  "kk": "89ebd65a277f13225eb67b0693ebc8c7dc5ce3db068a9db423efa4c7765b76fa+fmt2+r1.5+a5.5499353417875",
+  "plain": "4e06cfd2ae65728360d0a90ac9138444cd0e941394301c17d5cb8905704af049+fmt2+r1.10+a33.47280795273363",
+  "syn": "e583fb34443cc5ce9d18195c0689f82ad243349b47e04b578d2d3bb2a319394b+fmt2+r1.3+a43.67072004573331"
+ },
+ "meta": [
+  "a190d57a",
+  5
+ ],
+ "index_user_version": 1,
+ "cache_user_version": 2,
+ "cache_tables": [
+  "analysis",
+  "analysis_claims",
+  "cache_flags",
+  "llm_cache",
+  "thumb_failures",
+  "thumbs"
+ ],
+ "claims": 81,
+ "claims_by_pack": {
+  "kk": 5,
+  "plain": 33,
+  "syn": 43
+ },
+ "flags": {
+  "claims": "v1"
+ }
+}
+## HEAD bridge opens the old catalog copy
+/tmp/qa11/scripts/oldcat11.sh: line 21: xxd: command not found
+{
+ "packs": {
+  "kk": "89ebd65a277f13225eb67b0693ebc8c7dc5ce3db068a9db423efa4c7765b76fa+fmt2+r1.5+a5.5499353417875",
+  "plain": "4e06cfd2ae65728360d0a90ac9138444cd0e941394301c17d5cb8905704af049+fmt2+r1.10+a33.47280795273363",
+  "syn": "e583fb34443cc5ce9d18195c0689f82ad243349b47e04b578d2d3bb2a319394b+fmt2+r1.3+a43.67072004573331"
+ },
+ "meta": [
+  "a190d57a",
+  5
+ ],
+ "index_user_version": 1,
+ "cache_user_version": 2,
+ "cache_tables": [
+  "analysis",
+  "analysis_claims",
+  "cache_flags",
+  "llm_cache",
+  "thumb_failures",
+  "thumbs"
+ ],
+ "claims": 81,
+ "claims_by_pack": {
+  "kk": 5,
+  "plain": 33,
+  "syn": 43
+ },
+ "flags": {
+  "claims": "v1"
+ }
+}

@@ -1,0 +1,4 @@
+{"label": "big250-noan-bench1", "total": 251669, "get_cards_200": {"n": 22, "p50": 2.6, "p95": 3.7, "max": 10.1, "emptyThumbVersion": 0}, "get_cards_2000": {"n": 22, "p50": 16.3, "p95": 24.9, "max": 27.2, "emptyThumbVersion": 0}, "search": {"n": 24, "p50": 24.2, "p95": 37.5, "max": 39.7}, "facet_counts": {"n": 24, "p50": 39.5, "p95": 66.0, "max": 148.6}}
+VmHWM:	 651236 kB
+{"label": "big250-noan-bench2", "total": 251669, "get_cards_200": {"n": 22, "p50": 3.5, "p95": 5.9, "max": 7.5, "emptyThumbVersion": 0}, "get_cards_2000": {"n": 22, "p50": 14.6, "p95": 29.4, "max": 33.0, "emptyThumbVersion": 0}, "search": {"n": 24, "p50": 23.6, "p95": 39.3, "max": 44.6}, "facet_counts": {"n": 24, "p50": 31.3, "p95": 69.8, "max": 109.7}}
+VmHWM:	 640872 kB

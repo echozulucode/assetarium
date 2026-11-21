@@ -1,0 +1,28 @@
+## zh analyzed=False asset=ast_bm9ym35f bridge_up_hwm=11MB
+concurrent view+f1: wall 1.77s bridge_cpu 1.78s
+  view: 200 1.77s {"analysis": {"reps": [{"analyzer": "swf", "facts": null, "format": "swf", "path": "heavy.swf", "status": "missing"}], "truncated": false}, "available": true, "detail": {"companions": {}, "facets": {}, "firstSeen": "1.0.0", "handle": "zh/root/heavy", "id": "ast_bm9ym35f", "kind": "vector", "kits": [
+  f1@512: 200 1.77s png
+  512?f=2: 200 0.01s cpu 0.01s png
+  1024?f=2: 200 0.02s cpu 0.02s png
+  256: 200 0.03s cpu 0.02s webp
+  1024: 200 0.03s cpu 0.04s png
+  2048: 200 0.06s cpu 0.05s png
+  512?f=60: 200 0.01s cpu 0.01s png
+  1024?f=120: 200 0.02s cpu 0.01s png
+  512?f=119: 200 0.01s cpu 0.01s png
+  4 concurrent frames 3-6@512: wall 0.02s cpu 0.01s f3=503/0.01s/dropped: superseded by a newer frame of  f4=200/0.01s/png f5=503/0.00s/dropped: superseded by a newer frame of  f6=200/0.02s/png
+  VmHWM 221 MB
+## zh analyzed=True asset=ast_jjv2tcs8 bridge_up_hwm=11MB
+concurrent view+f1: wall 1.58s bridge_cpu 1.57s
+  view: 200 0.01s {"analysis": {"reps": [{"analyzer": "swf", "facts": {"facts": {"backgroundColor": "#ffffff", "bitmaps": 0, "declaredLength": 33554368, "frameRate": 12.0, "frames": 120, "hasActionScript": false, "height": 1024.0, "morphShapes": 0, "shapes": 22, "shownFrames": 120, "signature": "ZWS", "sprites": 0, "
+  f1@512: 200 1.58s png
+  512?f=2: 200 0.01s cpu 0.01s png
+  1024?f=2: 200 0.01s cpu 0.02s png
+  256: 200 0.03s cpu 0.02s webp
+  1024: 200 0.03s cpu 0.03s png
+  2048: 200 0.07s cpu 0.06s png
+  512?f=60: 200 0.01s cpu 0.01s png
+  1024?f=120: 200 0.02s cpu 0.02s png
+  512?f=119: 200 0.01s cpu 0.00s png
+  4 concurrent frames 3-6@512: wall 0.02s cpu 0.02s f3=503/0.01s/dropped: superseded by a newer frame of  f4=200/0.01s/png f5=200/0.02s/png f6=503/0.00s/dropped: superseded by a newer frame of 
+  VmHWM 221 MB

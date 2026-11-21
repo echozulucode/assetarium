@@ -1,0 +1,8 @@
+QA-11 check 1 (candidate 687db67, release/debug builds from the clean tree; RUSTUP_TOOLCHAIN=stable 1.97.0, CARGO_INCREMENTAL=0, default target dir; machine idle apart from this run)
+just ci-core:  exit 0 in 1014 s; cargo test --workspace --exclude assetarium: passed 921, failed 0, ignored 8
+               ignored (all #[ignore] by design): record_fbx_golden, measure_large_fbx, fe8_child (x2, run by fe8_recipes_meet_the_bar in a child),
+               measure_zws_at_the_cap, normal_render_hashes, thumbs_job_rate_does_not_decay, wp74_bench_setup, wp74_bench_get_cards
+               no warning/error lines from fmt or clippy -D warnings
+just ci-ui:    exit 0; tsc -b clean; vitest 27 files, 274 passed, 2 skipped (276)
+just replay-s1 /work/replay-data:      exit 0, 35/35 checks ok (replay-s1.log)
+just replay-s1-core /work/replay-data: exit 0, 55/55 checks pass (replay-s1-core.log)

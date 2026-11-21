@@ -1,0 +1,13 @@
+512?f=1	200	0.01s	png
+512?f=0001	400	0.00s	bad thumbnail request
+512?f=01	400	0.00s	bad thumbnail request
+512?f=0	404	0.00s	not_found: frames start at 1
+256?f=1	400	0.00s	bad thumbnail request
+2048?f=1	400	0.00s	bad thumbnail request
+512?f=121	404	0.00s	not_found: frame 121 is not a sampled frame of this SWF
+512?f=abc	400	0.00s	bad thumbnail request
+512?f=-1	400	0.00s	bad thumbnail request
+512?f=1&f=2	200	0.00s	png
+512?f=	400	0.00s	bad thumbnail request
+1024?f=0120	400	0.00s	bad thumbnail request
+1024?f=120	200	0.01s	png
