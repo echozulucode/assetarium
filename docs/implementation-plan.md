@@ -1968,3 +1968,19 @@ Found in the WP-72U bridge run on a synthetic pack:
 3. **Unity `.meta` files.** The default hidden formats become `["meta", "url", "xml"]`, applied only when `config.toml` has no `[search] hidden_formats` key. Grouping is unchanged: `.meta` files stay assets and in manifests, because the GUID resolver needs them.
 4. **`thumbVersion` on cards.** A card's `thumbVersion` must be non-empty whenever the card has a thumbnail key. Use the render key's 12-hex version, as `RasterViewDto.version` does, rather than only a cached-token lookup.
 5. **Viewer badge.** When `viewer.format` is null, the UI shows the format of the asset's main file.
+
+#### 19.25.9 Amendments after QA-8 (lead, 2026-11-20, WP-75)
+
+1. **§19.25.8 item 4, narrowed.** A card whose source is a dependency format (3DS, TMX, TSX, MAT) has an empty `thumbVersion` until its analysis row exists or its first thumbnail is served. Computing the version needs a pack read, and `get_cards` never reads pack files. All other cards carry the version from the start.
+2. **Index foreign-key child indexes.** The index database gets `CREATE INDEX IF NOT EXISTS` on these child columns at open and at build:
+   - `representations(file_id)`
+   - `file_refs(target_file_id)`
+   - `handles(asset_id)`
+   - `regions(parent_id)`
+
+   Without them, deleting or replacing a large pack is quadratic (QA-8 N1). The index stays derived and expendable; no catalog file changes.
+3. **The 8.3 folder map is computed once per manifest** (per pack release), next to the GUID map, not once per asset (QA-8 N2).
+4. **CC0 suggestion guard.** A bare `cc0` is not evidence when any of these hold:
+   - it is preceded within 3 words by a negation (`not`, `no`, `isn't`, `is not`, `non`);
+   - it occurs only inside a URL or link that is not `creativecommons.org/publicdomain/zero/`;
+   - the file is RTF or HTML and has neither the publicdomain/zero URL nor "creative commons zero" / "public domain".
