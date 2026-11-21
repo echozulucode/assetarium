@@ -435,8 +435,33 @@ issues:
       WP-75: after N2, the background card-versions pass finishes in 1-2 s on a 44k-asset dependency catalog.
       While it runs, 200-row get_cards calls that miss the memo open one index session and one cache
       connection per call and measure p95 8-20 ms (bar 10 ms). After the pass, p95 is 1.3-3 ms; at 250k
-      PNGs p95 is 1.6 ms. Accepted for the prototype (lead, 2026-11-20); the fix is connection reuse
-      for version lookups.
+      PNGs p95 is 1.6 ms. QA-9 D-1: a view of only unanalysed 3DS/TMX/TSX/MAT cards stays at p95
+      10.5-12 ms after the pass too (empty versions are not memoised); it clears after analyze. Accepted
+      for the prototype (lead, 2026-11-20); the fix is connection reuse for version lookups, or memoising
+      the empty version per generation.
     attempts: []
     resolution: null
+    lesson: null
+  - id: 33
+    date: 2026-11-20
+    title: "CC0 guard misses wider negations"
+    status: open
+    description: |
+      QA-9 O-1: still suggests CC0-1.0 for "not licensed under the CC0 licence" (negation 4 words away),
+      "doesn't use CC0", "were never CC0", "is not Creative Commons Zero", a scheme-less foreign URL
+      (example.invalid/cc0-free), and a negation sentence ending in a full stop plus newline. The GUI only
+      pre-fills with a "check" note and never records without the user.
+    attempts: []
+    resolution: null
+    lesson: null
+  - id: 34
+    date: 2026-11-20
+    title: "Analysing one pack reloads every pack that shares a blob with it"
+    status: open
+    description: |
+      QA-9 O-2 (before WP-75): analysis rows are per blob, and a pack's index signature includes its
+      analysis marker, so `analyze pb` moves `catalog_sig` of pack pa when they share any blob. Seen:
+      analysing a 929-blob pack reloaded a 250k-file pack (17 s) over 2 shared blobs.
+    attempts: []
+    resolution: "Scope the analysis marker to the pack's own blobs' rows changed in this job, or skip the reload when only shared rows changed"
     lesson: null
