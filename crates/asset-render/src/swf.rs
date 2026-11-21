@@ -1,8 +1,14 @@
-//! SWF frame 1 (contract v5 §19.25.3). Owner: WP-72A (analyzer-engineer).
+//! SWF frames (contract v5 §19.25.3, §19.26.5). Owner: WP-72A, WP-76A2 (analyzer-engineer).
 //!
 //! Shapes (edge lists rebuilt into closed paths; solid, linear and radial gradient fills; bitmap
-//! fills; strokes), sprites at their frame-1 state (nested <= 8), morph shapes at ratio 0. Text
-//! and ActionScript are skipped. Uses the `swf` crate (write `::swf::...`: this module shares its
+//! fills; strokes), sprites on their own looping timelines (nested <= 8), morph shapes at their
+//! placement's ratio. Text, buttons and ActionScript are skipped.
+//!
+//! Frame k is drawn through the display list: the top-level tags are replayed up to the k-th
+//! `ShowFrame` (PlaceObject 1-3 place, replace and modify; RemoveObject 1-2 remove), keeping the
+//! definitions met on the way. A sprite placed at its parent's local frame p shows its local frame
+//! `((q - p) mod n_s) + 1` when the parent is at q. Frame 1 is the WP-72 thumbnail, pixel for
+//! pixel. Per frame request: <= 200,000 top-level tags replayed and <= 2,000,000 sprite steps. Uses the `swf` crate (write `::swf::...`: this module shares its
 //! name) and tiny-skia.
 //!
 //! Fill reconstruction: every edge goes to its `fillStyle1` list as written and to its
@@ -13,14 +19,16 @@
 //! whole. Colour transforms apply to solid, gradient and line colours and to bitmap alpha.
 //! Limits: <= 20,000 shapes drawn, <= 2M edges, a paint budget of 64x the output pixels within
 //! 16M..96M (fill and stroke bounding boxes plus edge rows, WP-74A), bitmaps <= 16 Mpx each and
-//! 64 Mpx in all, stage <= 16,384 px a side; `ZWS` (LZMA) is refused (see `asset-analyze` `parse/swfraw.rs`).
+//! 64 Mpx in all, stage <= 16,384 px a side; `ZWS` (LZMA) is decoded with an output cap (see
+//! `asset-analyze` `parse/swfraw.rs`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
+use std::rc::Rc;
 
 use ::swf::{
-    CharacterId, ColorTransform, FillStyle, Gradient, GradientSpread, LineStyle, Matrix,
-    PlaceObjectAction, ShapeRecord, Tag,
+    CharacterId, ColorTransform, FillStyle, Fixed16, Fixed8, Gradient, GradientSpread, LineStyle,
+    Matrix, PlaceObjectAction, ShapeRecord, Tag, Twips,
 };
 use resvg::tiny_skia;
 use tiny_skia::{
@@ -40,6 +48,8 @@ const MAX_BITMAP_PIXELS: u64 = 16 * 1024 * 1024;
 const MAX_TOTAL_BITMAP_PIXELS: u64 = 64 * 1024 * 1024;
 const MAX_STAGE_PX: f64 = 16_384.0;
 const MAX_DISPLAY_DEPTH: usize = 8;
+/// Sprite operations and frames replayed (and sprite tags read) per frame request (§19.26.5).
+const MAX_SPRITE_STEPS: u64 = 2_000_000;
 /// Paint budget of one frame (WP-74A, FE-7 M1): [`paint_cost`] summed over every fill and stroke
 /// may reach this many times the output pixels, at least [`MIN_PAINT_BUDGET`] and at most
 /// [`MAX_PAINT_BUDGET`] (about a second of painting); past it the render stops with a limit.
@@ -109,6 +119,7 @@ fn xf(m: &Matrix) -> Transform {
     )
 }
 
+/// One instance on a display list (§19.26.5).
 #[derive(Clone)]
 struct Placement {
     id: CharacterId,
@@ -116,6 +127,32 @@ struct Placement {
     cx: Cx,
     clip: bool,
     visible: bool,
+    /// Morph ratio (0 = start shape, 65535 = end shape).
+    ratio: u16,
+    /// The frame of its timeline at which it was placed or replaced (a sprite starts there).
+    placed_at: u32,
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    Place(CharacterId),
+    Replace(CharacterId),
+    Modify,
+}
+
+/// A PlaceObject (1-3) or RemoveObject (1-2) tag, parsed once.
+#[derive(Clone)]
+enum Op {
+    Place {
+        depth: u16,
+        action: Action,
+        matrix: Option<Matrix>,
+        cx: Option<Cx>,
+        ratio: Option<u16>,
+        clip: bool,
+        visible: Option<bool>,
+    },
+    Remove(u16),
 }
 
 /// A shape ready to draw: style layers, each with its styles and records.
@@ -125,9 +162,23 @@ struct ShapeDef {
     records: Vec<ShapeRecord>,
 }
 
+/// A morph shape: its start and end shapes (fill and line styles pair one to one).
+struct MorphDef {
+    start: ShapeDef,
+    end: ShapeDef,
+}
+
+/// A sprite's timeline: its display-list operations and where each frame ends in them
+/// (`frame_ends.len()` = n_s >= 1).
+struct SpriteDef {
+    ops: Vec<Op>,
+    frame_ends: Vec<usize>,
+}
+
 enum Char {
     Shape(ShapeDef),
-    Sprite(BTreeMap<u16, Placement>),
+    Morph(Box<MorphDef>),
+    Sprite(SpriteDef),
 }
 
 /// A bitmap tag kept undecoded until a fill uses it.
@@ -137,9 +188,19 @@ enum BitmapSrc<'a> {
     Lossless(::swf::DefineBitsLossless<'a>),
 }
 
+type DisplayList = BTreeMap<u16, Placement>;
+
 struct Movie<'a> {
     version: u8,
-    chars: HashMap<CharacterId, Char>,
+    /// The frame being drawn (1-based), for messages.
+    frame: u32,
+    chars: HashMap<CharacterId, Rc<Char>>,
+    /// Sprite display lists by (sprite, local frame), built once per frame request.
+    lists: HashMap<(CharacterId, u32), Rc<DisplayList>>,
+    /// Sprite steps spent (operations and frames replayed), at most [`MAX_SPRITE_STEPS`].
+    steps: u64,
+    /// The characters being drawn (a sprite never draws itself again inside itself).
+    active: Vec<CharacterId>,
     bitmaps: HashMap<CharacterId, BitmapSrc<'a>>,
     decoded: HashMap<CharacterId, Option<Pixmap>>,
     bitmap_pixels: u64,
@@ -155,19 +216,56 @@ fn read_tag<'a>(full: &'a [u8], version: u8) -> Option<Tag<'a>> {
     ::swf::read::Reader::new(full, version).read_tag().ok()
 }
 
-/// Apply a PlaceObject/RemoveObject tag to a display list.
-fn apply_display(list: &mut BTreeMap<u16, Placement>, tag: &Tag<'_>) {
-    match tag {
+/// A display-list operation from a PlaceObject/RemoveObject tag (`None` for anything else).
+fn parse_op(full: &[u8], version: u8) -> Option<Op> {
+    match read_tag(full, version)? {
         Tag::PlaceObject(p) => {
-            let prev = list.get(&p.depth).cloned();
-            let (id, base) = match p.action {
-                PlaceObjectAction::Place(id) => (Some(id), None),
-                PlaceObjectAction::Replace(id) => (Some(id), prev),
-                PlaceObjectAction::Modify => (prev.as_ref().map(|x| x.id), prev),
-                PlaceObjectAction::None => (None, None),
+            let action = match p.action {
+                PlaceObjectAction::Place(id) => Action::Place(id),
+                PlaceObjectAction::Replace(id) => Action::Replace(id),
+                PlaceObjectAction::Modify => Action::Modify,
+                PlaceObjectAction::None => return None,
             };
-            let Some(id) = id else {
-                return;
+            Some(Op::Place {
+                depth: p.depth,
+                action,
+                matrix: p.matrix,
+                cx: p.color_transform.as_ref().map(Cx::from),
+                ratio: p.ratio,
+                clip: p.clip_depth.is_some(),
+                visible: p.is_visible,
+            })
+        }
+        Tag::RemoveObject(r) => Some(Op::Remove(r.depth)),
+        _ => None,
+    }
+}
+
+/// Apply an operation to a display list whose timeline is at frame `now` (§19.26.5): `Place`
+/// makes a new instance placed now; `Replace` changes the character, keeps what is not given
+/// and restarts a sprite; `Modify` updates the given fields; `Remove` empties the depth.
+fn apply_op(list: &mut DisplayList, op: &Op, now: u32) {
+    match op {
+        Op::Remove(depth) => {
+            list.remove(depth);
+        }
+        Op::Place {
+            depth,
+            action,
+            matrix,
+            cx,
+            ratio,
+            clip,
+            visible,
+        } => {
+            let prev = list.get(depth).cloned();
+            let (id, base, restart) = match *action {
+                Action::Place(id) => (id, None, true),
+                Action::Replace(id) => (id, prev, true),
+                Action::Modify => match prev {
+                    Some(p) => (p.id, Some(p), false),
+                    None => return,
+                },
             };
             let mut pl = base.unwrap_or(Placement {
                 id,
@@ -175,26 +273,30 @@ fn apply_display(list: &mut BTreeMap<u16, Placement>, tag: &Tag<'_>) {
                 cx: Cx::ID,
                 clip: false,
                 visible: true,
+                ratio: 0,
+                placed_at: now,
             });
             pl.id = id;
-            if let Some(m) = p.matrix {
-                pl.matrix = m;
+            if restart {
+                pl.placed_at = now;
             }
-            if let Some(c) = &p.color_transform {
-                pl.cx = Cx::from(c);
+            if let Some(m) = matrix {
+                pl.matrix = *m;
             }
-            if p.clip_depth.is_some() {
+            if let Some(c) = cx {
+                pl.cx = *c;
+            }
+            if let Some(r) = ratio {
+                pl.ratio = *r;
+            }
+            if *clip {
                 pl.clip = true;
             }
-            if let Some(v) = p.is_visible {
-                pl.visible = v;
+            if let Some(v) = visible {
+                pl.visible = *v;
             }
-            list.insert(p.depth, pl);
+            list.insert(*depth, pl);
         }
-        Tag::RemoveObject(r) => {
-            list.remove(&r.depth);
-        }
-        _ => {}
     }
 }
 
@@ -204,6 +306,16 @@ fn guarded(f: impl FnOnce() -> Result<Raster, RenderError>) -> Result<Raster, Re
         Err(_) => Err(RenderError::Malformed(
             "renderer panicked on this file".into(),
         )),
+    }
+}
+
+fn open_err(e: String) -> RenderError {
+    if e.starts_with("limit:") {
+        RenderError::Limit(format!("SWF {e}"))
+    } else if e.starts_with("unsupported:") {
+        RenderError::Unsupported(format!("SWF {e}"))
+    } else {
+        RenderError::Malformed(format!("SWF {e}"))
     }
 }
 
@@ -218,35 +330,100 @@ pub struct Timeline {
     pub sample: Vec<u32>,
 }
 
+/// The frames sampled for the scrubber out of `n` (§19.26.5): `1..=n` when n <= 120, else 120
+/// evenly spaced frames, first 1 and last n.
+pub fn sample_frames(n: u32) -> Vec<u32> {
+    swfraw::sample_frames(n)
+}
+
 /// The timeline of an SWF (§19.26.5).
-pub fn timeline(_bytes: &[u8]) -> Result<Timeline, RenderError> {
-    todo!("WP-76A2: §19.26.5 swf::timeline")
+pub fn timeline(bytes: &[u8]) -> Result<Timeline, RenderError> {
+    let r = std::panic::catch_unwind(|| {
+        let buf = swfraw::open(bytes).map_err(open_err)?;
+        let frames = swfraw::frame_count(&buf.data);
+        Ok(Timeline {
+            frames,
+            frame_rate: swfraw::frame_rate(buf.header.frame_rate().to_f32()),
+            sample: swfraw::sample_frames(frames),
+        })
+    });
+    r.unwrap_or_else(|_| {
+        Err(RenderError::Malformed(
+            "renderer panicked on this file".into(),
+        ))
+    })
 }
 
 /// Draw frame `frame` (1-based, 1 <= frame <= N) through the display list with the longest side
 /// `max_side` (§19.26.5). `render_swf(bytes, max_side)` becomes `render_swf_frame(bytes, 1,
 /// max_side)`, with pixels equal to the WP-72 renderer's.
-pub fn render_swf_frame(_bytes: &[u8], _frame: u32, _max_side: u32) -> Result<Raster, RenderError> {
-    todo!("WP-76A2: §19.26.5 swf::render_swf_frame")
+pub fn render_swf_frame(bytes: &[u8], frame: u32, max_side: u32) -> Result<Raster, RenderError> {
+    guarded(|| {
+        if frame == 0 {
+            return Err(RenderError::Malformed("SWF frames start at 1".into()));
+        }
+        let buf = swfraw::open(bytes).map_err(open_err)?;
+        if frame > 1 {
+            let n = swfraw::frame_count(&buf.data);
+            if frame > n {
+                return Err(RenderError::Malformed(format!(
+                    "SWF frame {frame} is past the last frame {n}"
+                )));
+            }
+        }
+        render_buf(&buf, frame, max_side)
+    })
 }
 
 /// Draw frame 1 (up to the first ShowFrame) with the longest side `max_side` (§19.25.3).
 pub fn render_swf(bytes: &[u8], max_side: u32) -> Result<Raster, RenderError> {
-    guarded(|| {
-        let buf = swfraw::open(bytes).map_err(|e| {
-            if e.starts_with("limit:") {
-                RenderError::Limit(format!("SWF {e}"))
-            } else if e.starts_with("unsupported:") {
-                RenderError::Unsupported(format!("SWF {e}"))
-            } else {
-                RenderError::Malformed(format!("SWF {e}"))
-            }
-        })?;
-        render_buf(&buf, max_side)
-    })
+    render_swf_frame(bytes, 1, max_side)
 }
 
-fn render_buf(buf: &::swf::SwfBuf, max_side: u32) -> Result<Raster, RenderError> {
+/// A DefineSprite body's timeline (control tags of every frame), or a limit.
+fn sprite_def(body: &[u8], version: u8, steps: &mut u64) -> Result<SpriteDef, RenderError> {
+    let mut def = SpriteDef {
+        ops: Vec::new(),
+        frame_ends: Vec::new(),
+    };
+    let mut p = 4usize;
+    while p < body.len() {
+        let Some((c, h2, b2)) = swfraw::tag_header(&body[p..]) else {
+            break;
+        };
+        if h2 + b2 > body.len() - p {
+            break;
+        }
+        *steps += 1;
+        if *steps > MAX_SPRITE_STEPS {
+            return Err(RenderError::Limit("SWF sprite steps".into()));
+        }
+        let f = &body[p..p + h2 + b2];
+        p += h2 + b2;
+        match c {
+            swfraw::TAG_END => break,
+            swfraw::TAG_SHOW_FRAME => {
+                def.frame_ends.push(def.ops.len());
+                if def.frame_ends.len() >= swfraw::MAX_FRAMES as usize {
+                    break;
+                }
+            }
+            4 | 5 | 26 | 28 | 70 => {
+                if let Some(op) = parse_op(f, version) {
+                    def.ops.push(op);
+                }
+            }
+            _ => {}
+        }
+    }
+    if def.frame_ends.is_empty() {
+        // No ShowFrame: every tag is frame 1.
+        def.frame_ends.push(def.ops.len());
+    }
+    Ok(def)
+}
+
+fn render_buf(buf: &::swf::SwfBuf, frame: u32, max_side: u32) -> Result<Raster, RenderError> {
     let version = buf.header.version();
     let st = *buf.header.stage_size();
     let (sx0, sy0) = (st.x_min.get() as f64, st.y_min.get() as f64);
@@ -260,7 +437,11 @@ fn render_buf(buf: &::swf::SwfBuf, max_side: u32) -> Result<Raster, RenderError>
     }
     let mut mv = Movie {
         version,
+        frame,
         chars: HashMap::new(),
+        lists: HashMap::new(),
+        steps: 0,
+        active: Vec::new(),
         bitmaps: HashMap::new(),
         decoded: HashMap::new(),
         bitmap_pixels: 0,
@@ -270,12 +451,14 @@ fn render_buf(buf: &::swf::SwfBuf, max_side: u32) -> Result<Raster, RenderError>
         cost: 0.0,
         budget: 0.0,
     };
-    let mut stage: BTreeMap<u16, Placement> = BTreeMap::new();
+    let mut stage = DisplayList::new();
     let mut problem: Option<RenderError> = None;
-    // Top-level tags of frame 1. Sprite bodies are handled when their DefineSprite is met.
+    // Top-level tags up to the `frame`-th ShowFrame. Definitions met on the way are kept; sprite
+    // timelines are read when their DefineSprite is met.
     let data: &[u8] = &buf.data;
     let mut pos = 0usize;
     let mut tags = 0u64;
+    let mut now = 1u32;
     while pos < data.len() {
         let Some((code, hl, bl)) = swfraw::tag_header(&data[pos..]) else {
             break;
@@ -291,7 +474,13 @@ fn render_buf(buf: &::swf::SwfBuf, max_side: u32) -> Result<Raster, RenderError>
         let body = &data[pos + hl..pos + hl + bl];
         pos += hl + bl;
         match code {
-            swfraw::TAG_END | swfraw::TAG_SHOW_FRAME => break,
+            swfraw::TAG_END => break,
+            swfraw::TAG_SHOW_FRAME => {
+                if now >= frame {
+                    break;
+                }
+                now += 1;
+            }
             swfraw::TAG_DEFINE_SPRITE => {
                 if body.len() < 4 {
                     continue;
@@ -302,39 +491,19 @@ fn render_buf(buf: &::swf::SwfBuf, max_side: u32) -> Result<Raster, RenderError>
                     continue;
                 }
                 let id = u16::from_le_bytes([body[0], body[1]]);
-                let mut list = BTreeMap::new();
-                let mut p = 4usize;
-                while p < body.len() {
-                    let Some((c, h2, b2)) = swfraw::tag_header(&body[p..]) else {
-                        break;
-                    };
-                    if h2 + b2 > body.len() - p {
-                        break;
-                    }
-                    let f = &body[p..p + h2 + b2];
-                    p += h2 + b2;
-                    match c {
-                        swfraw::TAG_END | swfraw::TAG_SHOW_FRAME => break,
-                        4 | 5 | 26 | 28 | 70 => {
-                            if let Some(t) = read_tag(f, version) {
-                                apply_display(&mut list, &t);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                mv.chars.insert(id, Char::Sprite(list));
+                let def = sprite_def(body, version, &mut mv.steps)?;
+                mv.chars.insert(id, Rc::new(Char::Sprite(def)));
             }
             2 | 22 | 32 | 83 => {
                 if let Some(Tag::DefineShape(s)) = read_tag(full, version) {
                     let s = *s;
                     mv.chars.insert(
                         s.id,
-                        Char::Shape(ShapeDef {
+                        Rc::new(Char::Shape(ShapeDef {
                             fills: s.styles.fill_styles,
                             lines: s.styles.line_styles,
                             records: s.shape,
-                        }),
+                        })),
                     );
                 }
             }
@@ -343,11 +512,18 @@ fn render_buf(buf: &::swf::SwfBuf, max_side: u32) -> Result<Raster, RenderError>
                     let m = *m;
                     mv.chars.insert(
                         m.id,
-                        Char::Shape(ShapeDef {
-                            fills: m.start.fill_styles,
-                            lines: m.start.line_styles,
-                            records: m.start.shape,
-                        }),
+                        Rc::new(Char::Morph(Box::new(MorphDef {
+                            start: ShapeDef {
+                                fills: m.start.fill_styles,
+                                lines: m.start.line_styles,
+                                records: m.start.shape,
+                            },
+                            end: ShapeDef {
+                                fills: m.end.fill_styles,
+                                lines: m.end.line_styles,
+                                records: m.end.shape,
+                            },
+                        }))),
                     );
                 }
             }
@@ -376,8 +552,8 @@ fn render_buf(buf: &::swf::SwfBuf, max_side: u32) -> Result<Raster, RenderError>
                 _ => {}
             },
             4 | 5 | 26 | 28 | 70 => {
-                if let Some(t) = read_tag(full, version) {
-                    apply_display(&mut stage, &t);
+                if let Some(op) = parse_op(full, version) {
+                    apply_op(&mut stage, &op, now);
                 }
             }
             _ => {}
@@ -396,7 +572,7 @@ fn render_buf(buf: &::swf::SwfBuf, max_side: u32) -> Result<Raster, RenderError>
             continue;
         }
         let t = base.pre_concat(xf(&p.matrix));
-        draw_char(&mut mv, &mut pix, p.id, t, p.cx, 0)?;
+        draw_char(&mut mv, &mut pix, p, now, t, p.cx, 0)?;
     }
     if mv.shapes_drawn == 0 {
         return Err(problem.unwrap_or(RenderError::Empty));
@@ -404,41 +580,348 @@ fn render_buf(buf: &::swf::SwfBuf, max_side: u32) -> Result<Raster, RenderError>
     Ok(crate::vector::from_pixmap(&pix))
 }
 
+/// The display list of sprite `id` at its local frame `f` (1..=n_s), replayed from frame 1 and
+/// kept for this frame request.
+fn sprite_list(
+    mv: &mut Movie<'_>,
+    id: CharacterId,
+    def: &SpriteDef,
+    f: u32,
+) -> Result<Rc<DisplayList>, RenderError> {
+    if let Some(l) = mv.lists.get(&(id, f)) {
+        return Ok(l.clone());
+    }
+    let mut list = DisplayList::new();
+    let mut from = 0usize;
+    for (i, &end) in def.frame_ends.iter().take(f as usize).enumerate() {
+        mv.steps += 1 + (end - from) as u64;
+        if mv.steps > MAX_SPRITE_STEPS {
+            return Err(RenderError::Limit("SWF sprite steps".into()));
+        }
+        for op in &def.ops[from..end] {
+            apply_op(&mut list, op, i as u32 + 1);
+        }
+        from = end;
+    }
+    let list = Rc::new(list);
+    mv.lists.insert((id, f), list.clone());
+    Ok(list)
+}
+
+/// Draw the instance `p` of a timeline that is at its local frame `q`.
 fn draw_char(
     mv: &mut Movie<'_>,
     pix: &mut Pixmap,
-    id: CharacterId,
+    p: &Placement,
+    q: u32,
     t: Transform,
     cx: Cx,
     depth: usize,
 ) -> Result<(), RenderError> {
-    if depth > MAX_DISPLAY_DEPTH {
+    let id = p.id;
+    // A character never draws itself inside itself (the depth bound covers the rest).
+    if depth > MAX_DISPLAY_DEPTH || mv.active.contains(&id) {
         return Ok(());
     }
-    // Take the character out while drawing it (a sprite may not contain itself: depth bound).
-    let Some(ch) = mv.chars.remove(&id) else {
+    let Some(ch) = mv.chars.get(&id).cloned() else {
         return Ok(());
     };
-    let r = match &ch {
+    mv.active.push(id);
+    let r = match &*ch {
         Char::Shape(s) => draw_shape(mv, pix, s, t, &cx),
-        Char::Sprite(list) => {
-            let mut r = Ok(());
-            for p in list.values() {
-                if p.clip || !p.visible {
-                    continue;
-                }
-                let ct = t.pre_concat(xf(&p.matrix));
-                let ccx = cx.after(&p.cx);
-                r = draw_char(mv, pix, p.id, ct, ccx, depth + 1);
-                if r.is_err() {
-                    break;
+        Char::Morph(m) => {
+            if p.ratio == 0 {
+                draw_shape(mv, pix, &m.start, t, &cx)
+            } else {
+                match morph_at(m, p.ratio) {
+                    Some(s) => draw_shape(mv, pix, &s, t, &cx),
+                    None => draw_shape(mv, pix, &m.start, t, &cx),
                 }
             }
-            r
+        }
+        Char::Sprite(def) => {
+            // Sprites loop: placed at p, at local frame ((q - p) mod n_s) + 1.
+            let n = def.frame_ends.len().max(1) as u32;
+            let f = q.saturating_sub(p.placed_at) % n + 1;
+            match sprite_list(mv, id, def, f) {
+                Ok(list) => {
+                    let mut r = Ok(());
+                    for c in list.values() {
+                        if c.clip || !c.visible {
+                            continue;
+                        }
+                        let ct = t.pre_concat(xf(&c.matrix));
+                        let ccx = cx.after(&c.cx);
+                        r = draw_char(mv, pix, c, f, ct, ccx, depth + 1);
+                        if r.is_err() {
+                            break;
+                        }
+                    }
+                    r
+                }
+                Err(e) => Err(e),
+            }
         }
     };
-    mv.chars.insert(id, ch);
+    mv.active.pop();
     r
+}
+
+// ------------------------------------------------------------------ morph shapes
+
+fn lerp_i(a: i32, b: i32, t: f64) -> i32 {
+    (f64::from(a) + (f64::from(b) - f64::from(a)) * t)
+        .round()
+        .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+}
+
+fn lerp_u8(a: u8, b: u8, t: f64) -> u8 {
+    lerp_i(i32::from(a), i32::from(b), t).clamp(0, 255) as u8
+}
+
+fn lerp_color(a: &::swf::Color, b: &::swf::Color, t: f64) -> ::swf::Color {
+    ::swf::Color {
+        r: lerp_u8(a.r, b.r, t),
+        g: lerp_u8(a.g, b.g, t),
+        b: lerp_u8(a.b, b.b, t),
+        a: lerp_u8(a.a, b.a, t),
+    }
+}
+
+fn lerp_matrix(a: &Matrix, b: &Matrix, t: f64) -> Matrix {
+    let f = |x: Fixed16, y: Fixed16| Fixed16::from_bits(lerp_i(x.get(), y.get(), t));
+    Matrix {
+        a: f(a.a, b.a),
+        b: f(a.b, b.b),
+        c: f(a.c, b.c),
+        d: f(a.d, b.d),
+        tx: Twips::new(lerp_i(a.tx.get(), b.tx.get(), t)),
+        ty: Twips::new(lerp_i(a.ty.get(), b.ty.get(), t)),
+    }
+}
+
+fn lerp_gradient(a: &Gradient, b: &Gradient, t: f64) -> Option<Gradient> {
+    if a.records.len() != b.records.len() {
+        return None;
+    }
+    Some(Gradient {
+        matrix: lerp_matrix(&a.matrix, &b.matrix, t),
+        spread: a.spread,
+        interpolation: a.interpolation,
+        records: a
+            .records
+            .iter()
+            .zip(&b.records)
+            .map(|(x, y)| ::swf::GradientRecord {
+                ratio: lerp_u8(x.ratio, y.ratio, t),
+                color: lerp_color(&x.color, &y.color, t),
+            })
+            .collect(),
+    })
+}
+
+fn lerp_fill(a: &FillStyle, b: &FillStyle, t: f64) -> Option<FillStyle> {
+    Some(match (a, b) {
+        (FillStyle::Color(x), FillStyle::Color(y)) => FillStyle::Color(lerp_color(x, y, t)),
+        (FillStyle::LinearGradient(x), FillStyle::LinearGradient(y)) => {
+            FillStyle::LinearGradient(lerp_gradient(x, y, t)?)
+        }
+        (FillStyle::RadialGradient(x), FillStyle::RadialGradient(y)) => {
+            FillStyle::RadialGradient(lerp_gradient(x, y, t)?)
+        }
+        (
+            FillStyle::FocalGradient {
+                gradient: x,
+                focal_point: fx,
+            },
+            FillStyle::FocalGradient {
+                gradient: y,
+                focal_point: fy,
+            },
+        ) => FillStyle::FocalGradient {
+            gradient: lerp_gradient(x, y, t)?,
+            focal_point: Fixed8::from_bits(
+                lerp_i(i32::from(fx.get()), i32::from(fy.get()), t)
+                    .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+            ),
+        },
+        (
+            FillStyle::Bitmap {
+                id,
+                matrix: mx,
+                is_smoothed,
+                is_repeating,
+            },
+            FillStyle::Bitmap { matrix: my, .. },
+        ) => FillStyle::Bitmap {
+            id: *id,
+            matrix: lerp_matrix(mx, my, t),
+            is_smoothed: *is_smoothed,
+            is_repeating: *is_repeating,
+        },
+        _ => return None,
+    })
+}
+
+/// The absolute control point (curves) and end point of an edge drawn from `(x, y)`.
+type AbsEdge = (Option<(i32, i32)>, (i32, i32));
+
+fn edge_abs(r: &ShapeRecord, x: i32, y: i32) -> Option<AbsEdge> {
+    match r {
+        ShapeRecord::StraightEdge { delta } => Some((
+            None,
+            (
+                x.wrapping_add(delta.dx.get()),
+                y.wrapping_add(delta.dy.get()),
+            ),
+        )),
+        ShapeRecord::CurvedEdge {
+            control_delta,
+            anchor_delta,
+        } => {
+            let c = (
+                x.wrapping_add(control_delta.dx.get()),
+                y.wrapping_add(control_delta.dy.get()),
+            );
+            let a = (
+                c.0.wrapping_add(anchor_delta.dx.get()),
+                c.1.wrapping_add(anchor_delta.dy.get()),
+            );
+            Some((Some(c), a))
+        }
+        ShapeRecord::StyleChange(_) => None,
+    }
+}
+
+fn move_only(x: i32, y: i32) -> ShapeRecord {
+    ShapeRecord::StyleChange(Box::new(::swf::StyleChangeData {
+        move_to: Some(::swf::Point::new(Twips::new(x), Twips::new(y))),
+        fill_style_0: None,
+        fill_style_1: None,
+        line_style: None,
+        new_styles: None,
+    }))
+}
+
+/// The start and end records interpolated (§19.26.5): edges are paired in order, anchors and
+/// controls interpolated, a straight edge paired with a curve becomes a curve with its control
+/// at its midpoint; the end shape's style changes give its move-to points. `None` when the edges
+/// do not pair (different counts).
+fn morph_records(s: &[ShapeRecord], e: &[ShapeRecord], t: f64) -> Option<Vec<ShapeRecord>> {
+    let mut out = Vec::with_capacity(s.len() + 4);
+    let (mut sp, mut ep, mut op) = ((0i32, 0i32), (0i32, 0i32), (0i32, 0i32));
+    let lerp2 = |a: (i32, i32), b: (i32, i32)| (lerp_i(a.0, b.0, t), lerp_i(a.1, b.1, t));
+    let mut j = 0usize;
+    for rec in s {
+        if let ShapeRecord::StyleChange(sc) = rec {
+            let mut nc = (**sc).clone();
+            let mut moved = false;
+            if let Some(ShapeRecord::StyleChange(ec)) = e.get(j) {
+                j += 1;
+                if let Some(m) = &ec.move_to {
+                    ep = (m.x.get(), m.y.get());
+                    moved = true;
+                }
+            }
+            if let Some(m) = &sc.move_to {
+                sp = (m.x.get(), m.y.get());
+                moved = true;
+            }
+            if moved {
+                op = lerp2(sp, ep);
+                nc.move_to = Some(::swf::Point::new(Twips::new(op.0), Twips::new(op.1)));
+            }
+            out.push(ShapeRecord::StyleChange(Box::new(nc)));
+            continue;
+        }
+        // End-shape style changes with no start counterpart only move the end pen.
+        while let Some(ShapeRecord::StyleChange(ec)) = e.get(j) {
+            if let Some(m) = &ec.move_to {
+                ep = (m.x.get(), m.y.get());
+            }
+            j += 1;
+        }
+        let (sc, sa) = edge_abs(rec, sp.0, sp.1)?;
+        let (ec, ea) = edge_abs(e.get(j)?, ep.0, ep.1)?;
+        j += 1;
+        let from = lerp2(sp, ep);
+        if from != op {
+            out.push(move_only(from.0, from.1));
+        }
+        let to = lerp2(sa, ea);
+        if sc.is_none() && ec.is_none() {
+            out.push(ShapeRecord::StraightEdge {
+                delta: ::swf::PointDelta::new(
+                    Twips::new(to.0.wrapping_sub(from.0)),
+                    Twips::new(to.1.wrapping_sub(from.1)),
+                ),
+            });
+        } else {
+            let mid = |a: (i32, i32), b: (i32, i32)| {
+                (
+                    ((i64::from(a.0) + i64::from(b.0)) / 2) as i32,
+                    ((i64::from(a.1) + i64::from(b.1)) / 2) as i32,
+                )
+            };
+            let c0 = sc.unwrap_or_else(|| mid(sp, sa));
+            let c1 = ec.unwrap_or_else(|| mid(ep, ea));
+            let c = lerp2(c0, c1);
+            out.push(ShapeRecord::CurvedEdge {
+                control_delta: ::swf::PointDelta::new(
+                    Twips::new(c.0.wrapping_sub(from.0)),
+                    Twips::new(c.1.wrapping_sub(from.1)),
+                ),
+                anchor_delta: ::swf::PointDelta::new(
+                    Twips::new(to.0.wrapping_sub(c.0)),
+                    Twips::new(to.1.wrapping_sub(c.1)),
+                ),
+            });
+        }
+        op = to;
+        sp = sa;
+        ep = ea;
+    }
+    if e[j.min(e.len())..]
+        .iter()
+        .any(|r| !matches!(r, ShapeRecord::StyleChange(_)))
+    {
+        return None;
+    }
+    Some(out)
+}
+
+/// A morph shape at `ratio` (§19.26.5): solid colours, gradient stops and matrices, bitmap
+/// matrices, line widths and colours interpolated. `None` (draw the start shape) when the
+/// records or styles do not pair.
+fn morph_at(m: &MorphDef, ratio: u16) -> Option<ShapeDef> {
+    let t = f64::from(ratio) / 65535.0;
+    if m.start.fills.len() != m.end.fills.len() || m.start.lines.len() != m.end.lines.len() {
+        return None;
+    }
+    let fills = m
+        .start
+        .fills
+        .iter()
+        .zip(&m.end.fills)
+        .map(|(a, b)| lerp_fill(a, b, t))
+        .collect::<Option<Vec<_>>>()?;
+    let lines = m
+        .start
+        .lines
+        .iter()
+        .zip(&m.end.lines)
+        .map(|(a, b)| {
+            let fill = lerp_fill(a.fill_style(), b.fill_style(), t)?;
+            let w = Twips::new(lerp_i(a.width().get(), b.width().get(), t));
+            Some(a.clone().with_width(w).with_fill_style(fill))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let records = morph_records(&m.start.records, &m.end.records, t)?;
+    Some(ShapeDef {
+        fills,
+        lines,
+        records,
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -601,9 +1084,10 @@ fn paint_cost(edges: &[Edge], t: Transform, half_w: f32, w: f64, h: f64) -> f64 
 fn spend(mv: &mut Movie<'_>, cost: f64) -> Result<(), RenderError> {
     mv.cost += cost;
     if mv.cost.is_nan() || mv.cost > mv.budget {
-        return Err(RenderError::Limit(
-            "SWF frame 1 paints over its pixel budget".into(),
-        ));
+        return Err(RenderError::Limit(format!(
+            "SWF frame {} paints over its pixel budget",
+            mv.frame
+        )));
     }
     Ok(())
 }

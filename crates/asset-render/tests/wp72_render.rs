@@ -209,16 +209,17 @@ fn swf_nested_sprite() {
     ));
 }
 
+/// WP-76A2 (§19.26.4): ZWS is decoded with an output cap; a bad LZMA stream is malformed.
 #[test]
-fn swf_lzma_refused() {
+fn swf_lzma_bad_stream_is_malformed() {
     let _serial = serial();
     let mut zws = b"ZWS\x0d".to_vec();
     zws.extend(1000u32.to_le_bytes());
     zws.extend([0u8; 32]);
-    assert!(matches!(
+    assert_eq!(
         swf::render_swf(&zws, 64),
-        Err(RenderError::Unsupported(_))
-    ));
+        Err(RenderError::Malformed("SWF malformed:lzma".into()))
+    );
 }
 
 // ------------------------------------------------------------------ meshes
@@ -322,13 +323,13 @@ fn dxf_line_circle_arc_insert() {
     assert_eq!(near(&r, 44, 138, 3)[3], 0, "no arc in the third quadrant");
     let insert = near(&r, 171, 1, 1);
     assert!(insert[3] > 100 && insert[0] < 80, "insert {insert:?}");
-    // binary DXF: placeholder
+    // binary DXF (WP-76A2, §19.26.7): drawn like ASCII; 32 zero bytes are empty code-0
+    // strings that end inside a pair
     let mut bin = b"AutoCAD Binary DXF\r\n\x1a\x00".to_vec();
     bin.extend([0u8; 32]);
-    let p = drawing::render_dxf(&bin, 128).unwrap();
     assert_eq!(
-        p,
-        asset_render::placeholder::placeholder("image", "DXF", 128)
+        drawing::render_dxf(&bin, 128),
+        Err(RenderError::Malformed("DXF malformed:truncated".into()))
     );
 }
 
@@ -382,12 +383,12 @@ fn tmx_encodings_flips_and_external_tsx() {
     let tmx = fx::tmx(fx::Enc::Csv, 5, 1, &gids, None, "tiles.png");
     assert_eq!(tilemap::render_tmx(&tmx, &f, 20).unwrap().width, 20);
     assert_eq!(tilemap::render_tmx(&tmx, &f, 1024).unwrap().width, 1024);
-    // isometric: placeholder
-    let iso = String::from_utf8(tmx)
+    // oblique: placeholder (isometric, staggered and hexagonal are drawn since WP-76A2)
+    let obl = String::from_utf8(tmx)
         .unwrap()
-        .replace("orthogonal", "isometric");
+        .replace("orthogonal", "oblique");
     assert_eq!(
-        tilemap::render_tmx(iso.as_bytes(), &f, 64).unwrap(),
+        tilemap::render_tmx(obl.as_bytes(), &f, 64).unwrap(),
         asset_render::placeholder::placeholder("other", "TMX", 64)
     );
 }

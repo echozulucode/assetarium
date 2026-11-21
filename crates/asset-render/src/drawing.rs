@@ -9,8 +9,8 @@
 //! `max(1, ceil(width / 2))` px; at most 32M pixel steps (times the band height) are drawn per
 //! drawing. ACI
 //! colours 1-9 are drawn as such (ACI 7, white-or-black, is the default ink); everything else is
-//! `#202020`. A binary DXF gives the `DXF` placeholder. The parser is shared with
-//! `asset-analyze` (`#[path]`).
+//! `#202020`. A binary DXF is drawn like an ASCII one (WP-76A2, contract v5 §19.26.7: its pairs
+//! are rendered as text first). The parser is shared with `asset-analyze` (`#[path]`).
 
 use crate::{Raster, RenderError};
 
@@ -38,20 +38,25 @@ fn aci(c: u8) -> [u8; 3] {
     }
 }
 
-/// Draw an ASCII DXF with the longest side `max_side` (§19.25.3).
+/// Draw an ASCII or binary DXF with the longest side `max_side` (§19.25.3, §19.26.7).
 pub fn render_dxf(bytes: &[u8], max_side: u32) -> Result<Raster, RenderError> {
-    if bytes.starts_with(dxf_parse::BINARY_SENTINEL) {
-        return Ok(crate::placeholder::placeholder("image", "DXF", max_side));
-    }
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let text = String::from_utf8_lossy(bytes);
-        let pairs = dxf_parse::pairs(&text).map_err(|e| {
+        let err = |e: String| {
             if e.starts_with("limit:") {
                 RenderError::Limit(format!("DXF {e}"))
             } else {
                 RenderError::Malformed(format!("DXF {e}"))
             }
-        })?;
+        };
+        let binary;
+        let text;
+        let pairs = if bytes.starts_with(dxf_parse::BINARY_SENTINEL) {
+            binary = dxf_parse::binary_pairs(bytes).map_err(err)?;
+            binary.pairs()
+        } else {
+            text = String::from_utf8_lossy(bytes);
+            dxf_parse::pairs(&text).map_err(err)?
+        };
         let d = dxf_parse::structure(&pairs);
         let g = dxf_parse::geometry(&d, true);
         draw(&g, max_side)

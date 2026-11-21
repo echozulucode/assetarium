@@ -182,7 +182,9 @@ fn golden_tiled() {
                "height":1,"infinite":false,
                "layers":[{"compression":"zlib","encoding":"base64","kind":"tile","name":"Ground",
                           "visible":true},{"kind":"object","name":"Things","visible":true}],
-               "objects":1,"orientation":"orthogonal","tileHeight":8,"tileWidth":8,
+               "objects":1,"orientation":"orthogonal","hexSideLength":0,
+               "renderOrder":"right-down","staggerAxis":"y","staggerIndex":"odd",
+               "tileHeight":8,"tileWidth":8,
                "tilesets":[{"firstgid":1,"found":true,"image":"ts/tiles.png",
                             "source":"ts/tiles.tsx"}],
                "truncated":false,"width":2})
@@ -225,7 +227,7 @@ fn tiled_encodings_and_problems() {
     let short = fx::tmx(fx::Enc::Zlib, 2, 2, &[1, 1], None, "tiles.png");
     let e = run("tmx", &short);
     assert_eq!(reason(&e), "malformed:data_length");
-    // isometric maps keep their facts (the renderer gives a placeholder)
+    // isometric maps keep their facts (drawn since WP-76A2)
     let iso = String::from_utf8(fx::tmx(fx::Enc::Csv, 1, 1, &[1], None, "tiles.png"))
         .unwrap()
         .replace("orthogonal", "isometric");
@@ -294,7 +296,7 @@ fn golden_swf() {
                "signature":"CWS","sprites":0,
                "tagCounts":{"DefineShape3":2,"PlaceObject2":2,"SetBackgroundColor":1,
                             "ShowFrame":2},
-               "tags":7,"texts":0,"version":10,"width":100.0})
+               "shownFrames":2,"tags":7,"texts":0,"version":10,"width":100.0})
     );
     let e = run("swf", &fx::swfgen::nested_sprite());
     assert_eq!(e.facts["sprites"], 2);
@@ -330,9 +332,10 @@ fn swf_container_limits() {
     zws.extend(1000u32.to_le_bytes());
     zws.extend([0u8; 32]);
     let e = run("swf", &zws);
+    // WP-76A2 (§19.26.4): ZWS is decoded; a bad stream keeps header facts
     assert_eq!(
         (e.status, reason(&e)),
-        (AnalysisStatus::Partial, "unsupported:lzma")
+        (AnalysisStatus::Partial, "malformed:lzma")
     );
     assert_eq!(e.facts["signature"], "ZWS");
     assert_eq!(e.facts["version"], 13);
@@ -362,16 +365,15 @@ fn dxf_expansion_limits() {
     let e = run("dxf", &fx::dxf_insert_bomb(3, 3));
     assert_eq!(e.status, AnalysisStatus::Ok);
     assert_eq!(e.facts["expandedEntities"], 1 + 3 + 9 + 27 + 27);
+    // binary DXF (WP-76A2, §19.26.7): full facts through the ASCII pipeline
     let mut bin = b"AutoCAD Binary DXF\r\n\x1a\x00".to_vec();
     bin.extend([0, 0, b'S', b'E', b'C', b'T', b'I', b'O', b'N', 0, 2, 0]);
-    bin.extend(b"$ACADVER\0\x01\0AC1018\0");
+    bin.extend(b"HEADER\0\x09\0$ACADVER\0\x01\0AC1018\0\0\0ENDSEC\0\0\0EOF\0");
     let e = run("dxf", &bin);
-    assert_eq!(
-        (e.status, reason(&e)),
-        (AnalysisStatus::Partial, "unsupported:binary_dxf")
-    );
+    assert_eq!(e.status, AnalysisStatus::Ok, "{:?}", e.reason);
     assert_eq!(e.facts["acadver"], "AC1018");
     assert_eq!(e.facts["encoding"], "binary");
+    assert_eq!(e.facts["binaryCodeWidth"], 2);
 }
 
 #[test]
