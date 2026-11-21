@@ -11,8 +11,9 @@
 //! filled even-odd. A style layer (`NewStyles`) is drawn fills first, then strokes. Clip layers
 //! (`clipDepth`) are not applied: the mask shape is skipped and the clipped content drawn
 //! whole. Colour transforms apply to solid, gradient and line colours and to bitmap alpha.
-//! Limits: <= 20,000 shapes drawn, <= 2M edges, bitmaps <= 16 Mpx each and 64 Mpx in all, stage
-//! <= 16,384 px a side; `ZWS` (LZMA) is refused (see `asset-analyze` `parse/swfraw.rs`).
+//! Limits: <= 20,000 shapes drawn, <= 2M edges, a paint budget of 64x the output pixels within
+//! 16M..96M (fill and stroke bounding boxes plus edge rows, WP-74A), bitmaps <= 16 Mpx each and
+//! 64 Mpx in all, stage <= 16,384 px a side; `ZWS` (LZMA) is refused (see `asset-analyze` `parse/swfraw.rs`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
@@ -39,6 +40,13 @@ const MAX_BITMAP_PIXELS: u64 = 16 * 1024 * 1024;
 const MAX_TOTAL_BITMAP_PIXELS: u64 = 64 * 1024 * 1024;
 const MAX_STAGE_PX: f64 = 16_384.0;
 const MAX_DISPLAY_DEPTH: usize = 8;
+/// Paint budget of one frame (WP-74A, FE-7 M1): [`paint_cost`] summed over every fill and stroke
+/// may reach this many times the output pixels, at least [`MIN_PAINT_BUDGET`] and at most
+/// [`MAX_PAINT_BUDGET`] (about a second of painting); past it the render stops with a limit.
+/// Thumbnails allow 64 full-stage layers of overdraw (256 px: 256), a 2048 px view about 23.
+const PAINT_COST_PER_PIXEL: f64 = 64.0;
+const MIN_PAINT_BUDGET: f64 = 16.0 * 1024.0 * 1024.0;
+const MAX_PAINT_BUDGET: f64 = 96.0 * 1024.0 * 1024.0;
 
 /// Colour transform: c' = c * mul + add (add in 0..255 units).
 #[derive(Clone, Copy, Debug)]
@@ -138,6 +146,9 @@ struct Movie<'a> {
     jpeg_tables: Option<&'a [u8]>,
     shapes_drawn: u64,
     edges: u64,
+    /// Paint cost spent so far and the budget for this output size ([`paint_cost`]).
+    cost: f64,
+    budget: f64,
 }
 
 fn read_tag<'a>(full: &'a [u8], version: u8) -> Option<Tag<'a>> {
@@ -233,6 +244,8 @@ fn render_buf(buf: &::swf::SwfBuf, max_side: u32) -> Result<Raster, RenderError>
         jpeg_tables: None,
         shapes_drawn: 0,
         edges: 0,
+        cost: 0.0,
+        budget: 0.0,
     };
     let mut stage: BTreeMap<u16, Placement> = BTreeMap::new();
     let mut problem: Option<RenderError> = None;
@@ -351,6 +364,8 @@ fn render_buf(buf: &::swf::SwfBuf, max_side: u32) -> Result<Raster, RenderError>
     let (ow, oh, s) = crate::vector::fit_size(w, h, max_side);
     let mut pix =
         Pixmap::new(ow, oh).ok_or_else(|| RenderError::Limit("SWF output size".into()))?;
+    mv.budget = (PAINT_COST_PER_PIXEL * f64::from(ow) * f64::from(oh))
+        .clamp(MIN_PAINT_BUDGET, MAX_PAINT_BUDGET);
     let k = (s / 20.0) as f32;
     let base = Transform::from_row(k, 0.0, 0.0, k, (-sx0 as f32) * k, (-sy0 as f32) * k);
     for p in stage.values() {
@@ -455,7 +470,7 @@ fn draw_shape(
         let edge = match rec {
             ShapeRecord::StyleChange(sc) => {
                 if let Some(ns) = &sc.new_styles {
-                    paint_layer(mv, pix, &layer, fills, lines, t, cx);
+                    paint_layer(mv, pix, &layer, fills, lines, t, cx)?;
                     fills = &ns.fill_styles;
                     lines = &ns.line_styles;
                     layer = Layer::new(fills.len(), lines.len());
@@ -521,7 +536,52 @@ fn draw_shape(
             layer.lines[ln - 1].push(edge);
         }
     }
-    paint_layer(mv, pix, &layer, fills, lines, t, cx);
+    paint_layer(mv, pix, &layer, fills, lines, t, cx)
+}
+
+/// What filling (`half_w` 0) or stroking `edges` under `t` costs on a `w` x `h` pixmap, in
+/// pixels: the device-space bounding box of the edges clipped to the pixmap (the spans the
+/// rasterizer may blend; for a stroke at most its length times its width), plus the clipped
+/// rows each edge spans (the edge stepping). Non-finite geometry costs infinity.
+fn paint_cost(edges: &[Edge], t: Transform, half_w: f32, w: f64, h: f64) -> f64 {
+    let map = |p: (i32, i32)| {
+        let (x, y) = pt(p);
+        (
+            f64::from(t.sx * x + t.kx * y + t.tx),
+            f64::from(t.ky * x + t.sy * y + t.ty),
+        )
+    };
+    let hw = f64::from(half_w);
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    let (mut rows, mut band) = (0.0f64, 0.0f64);
+    for e in edges {
+        let a = map(e.from);
+        let b = map(e.to);
+        let c = e.ctrl.map(map).unwrap_or(a);
+        let ex0 = a.0.min(b.0).min(c.0) - hw;
+        let ex1 = a.0.max(b.0).max(c.0) + hw;
+        let ey0 = a.1.min(b.1).min(c.1) - hw;
+        let ey1 = a.1.max(b.1).max(c.1) + hw;
+        if !(ex0.is_finite() && ex1.is_finite() && ey0.is_finite() && ey1.is_finite()) {
+            return f64::INFINITY;
+        }
+        (x0, y0, x1, y1) = (x0.min(ex0), y0.min(ey0), x1.max(ex1), y1.max(ey1));
+        rows += (ey1.min(h) - ey0.max(0.0)).max(0.0) + 1.0;
+        band += ((ex1 - ex0).hypot(ey1 - ey0) + 1.0) * (2.0 * hw + 1.0);
+    }
+    let area = (x1.min(w) - x0.max(0.0)).max(0.0) * (y1.min(h) - y0.max(0.0)).max(0.0);
+    let spans = if half_w > 0.0 { area.min(band) } else { area };
+    spans + rows
+}
+
+/// Spend the paint cost of one fill or stroke; a limit error when the frame's budget is gone.
+fn spend(mv: &mut Movie<'_>, cost: f64) -> Result<(), RenderError> {
+    mv.cost += cost;
+    if mv.cost.is_nan() || mv.cost > mv.budget {
+        return Err(RenderError::Limit(
+            "SWF frame 1 paints over its pixel budget".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -695,7 +755,22 @@ fn paint_layer(
     lines: &[LineStyle],
     t: Transform,
     cx: &Cx,
-) {
+) -> Result<(), RenderError> {
+    let (pw, ph) = (f64::from(pix.width()), f64::from(pix.height()));
+    // The whole layer's cost first: nothing is painted when it does not fit.
+    let scale = (t.sx * t.sy - t.kx * t.ky).abs().sqrt();
+    let mut cost = 0.0;
+    for edges in layer.fills.iter().filter(|e| !e.is_empty()) {
+        cost += paint_cost(edges, t, 0.0, pw, ph);
+    }
+    for (i, edges) in layer.lines.iter().enumerate() {
+        if !edges.is_empty() {
+            // half the stroke width in device pixels (a hairline is one pixel wide)
+            let hw = (lines[i].width().get() as f32 * scale / 2.0).max(0.5);
+            cost += paint_cost(edges, t, hw, pw, ph);
+        }
+    }
+    spend(mv, cost)?;
     // Decode the bitmaps this layer uses first (the shader borrows them).
     for f in fills.iter().chain(lines.iter().map(|l| l.fill_style())) {
         if let FillStyle::Bitmap { id, .. } = f {
@@ -717,7 +792,6 @@ fn paint_layer(
         };
         pix.fill_path(&path, &paint, FillRule::EvenOdd, t, None);
     }
-    let scale = (t.sx * t.sy - t.kx * t.ky).abs().sqrt();
     for (i, edges) in layer.lines.iter().enumerate() {
         let Some(path) = line_path(edges) else {
             continue;
@@ -742,6 +816,7 @@ fn paint_layer(
         };
         pix.stroke_path(&path, &paint, &stroke, t, None);
     }
+    Ok(())
 }
 
 /// JPEG data with Flash's erroneous `FF D9 FF D8` marker pair removed.

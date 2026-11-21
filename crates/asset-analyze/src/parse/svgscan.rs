@@ -57,6 +57,10 @@ pub struct Scan {
     pub has_foreign_object: bool,
     /// Attributes of the root `<svg>` element (values as written, cut).
     pub root: Vec<(String, String)>,
+    /// Byte ranges in the scanned bytes of every `href` value (quotes excluded) on an `<image>`
+    /// or `<feImage>` element that is a `data:` URI or holds a reference (`&`, which may spell
+    /// one), in file order (WP-74A: the renderer decodes each distinct one once).
+    pub data_hrefs: Vec<(usize, usize)>,
 }
 
 fn find(h: &[u8], n: &[u8]) -> Option<usize> {
@@ -82,6 +86,7 @@ pub fn scan(bytes: &[u8]) -> Result<Scan, ScanError> {
         return Err(ScanError::Dtd);
     }
     let b = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(bytes);
+    let bom = bytes.len() - b.len();
     let mut s = Scan::default();
     let mut depth = 0u32;
     let mut seen_root = false;
@@ -156,6 +161,7 @@ pub fn scan(bytes: &[u8]) -> Result<Scan, ScanError> {
             continue;
         }
         let mut attrs: Vec<(String, String)> = Vec::new();
+        let mut data_hrefs: Vec<(usize, usize)> = Vec::new();
         let mut self_closing = false;
         loop {
             while j < rest.len() && rest[j].is_ascii_whitespace() {
@@ -202,6 +208,14 @@ pub fn scan(bytes: &[u8]) -> Result<Scan, ScanError> {
                         .ok_or(ScanError::Malformed("attribute"))?;
                     // Only short values are kept (sizes, hrefs' first bytes).
                     val = String::from_utf8_lossy(&rest[vs..ve.min(vs + 256)]).into_owned();
+                    let head = val.trim_start();
+                    if local(&key) == "href"
+                        && ((head.len() >= 5
+                            && head.as_bytes()[..5].eq_ignore_ascii_case(b"data:"))
+                            || rest[vs..ve].contains(&b'&'))
+                    {
+                        data_hrefs.push((bom + i + vs, bom + i + ve));
+                    }
                     j = ve + 1;
                 } else {
                     return Err(ScanError::Malformed("attribute"));
@@ -251,7 +265,7 @@ pub fn scan(bytes: &[u8]) -> Result<Scan, ScanError> {
                     .find(|(k, _)| local(k) == "href")
                     .map(|(_, v)| v.trim_start());
                 match href {
-                    Some(h) if h.len() >= 5 && h[..5].eq_ignore_ascii_case("data:") => {
+                    Some(h) if h.len() >= 5 && h.as_bytes()[..5].eq_ignore_ascii_case(b"data:") => {
                         s.images_data += 1
                     }
                     Some(_) => s.images_external += 1,
@@ -260,9 +274,12 @@ pub fn scan(bytes: &[u8]) -> Result<Scan, ScanError> {
             }
             _ => {}
         }
+        if ln == "image" || ln == "feImage" {
+            s.data_hrefs.extend(data_hrefs);
+        }
         if attrs
             .iter()
-            .any(|(k, _)| k.len() > 2 && k[..2].eq_ignore_ascii_case("on"))
+            .any(|(k, _)| k.len() > 2 && k.as_bytes()[..2].eq_ignore_ascii_case(b"on"))
         {
             s.has_script = true;
         }

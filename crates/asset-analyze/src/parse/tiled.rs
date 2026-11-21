@@ -22,6 +22,8 @@ pub const MAX_CHUNKS: usize = 65_536;
 pub const MAX_INFLATED: u64 = 64 * 1024 * 1024;
 /// Most XML tags read.
 pub const MAX_TAGS: u64 = 5_000_000;
+/// Deepest element nesting of a `.tmx` (WP-74A, FE-7 L2: the open-element stack).
+pub const MAX_OPEN_DEPTH: usize = 256;
 /// Largest group nesting.
 const MAX_GROUP_DEPTH: usize = 64;
 
@@ -419,8 +421,8 @@ pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
     let mut map: Option<Map> = None;
     // Group stack: (visible, opacity) of enclosing groups.
     let mut groups: Vec<(bool, f32)> = Vec::new();
-    // Open elements (names), for context.
-    let mut open: Vec<String> = Vec::new();
+    // Open elements (name, and the tile layer it pushed), for context; at most MAX_OPEN_DEPTH.
+    let mut open: Vec<(String, Option<usize>)> = Vec::new();
     let mut data: Option<DataState> = None;
     let mut total_cells = 0u64;
     let mut tileset_open: Option<usize> = None;
@@ -446,11 +448,20 @@ pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
                         ..Map::default()
                     });
                     if !t.empty {
-                        open.push(t.name);
+                        open.push((t.name, None));
                     }
                     return Ok(());
                 };
-                let parent = open.last().map(String::as_str).unwrap_or("");
+                if !t.empty && open.len() >= MAX_OPEN_DEPTH {
+                    m.stopped = Some("limit:depth".into());
+                    return Err("stop".into());
+                }
+                let (parent, parent_layer) = open
+                    .last()
+                    .map(|(n, l)| (n.as_str(), *l))
+                    .unwrap_or(("", None));
+                // The tile layer this element pushes (a `<data>` inside it belongs to it).
+                let mut tile_layer: Option<usize> = None;
                 let (gv, go) = groups
                     .iter()
                     .fold((true, 1.0f32), |(v, o), g| (v && g.0, o * g.1));
@@ -486,6 +497,9 @@ pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
                         height: u32a(&t, "height"),
                         ..Layer::default()
                     });
+                    if kind == "tile" {
+                        tile_layer = Some(m.layers.len() - 1);
+                    }
                     if kind == "group" && !t.empty {
                         if groups.len() >= MAX_GROUP_DEPTH {
                             m.stopped = Some("limit:group_depth".into());
@@ -516,8 +530,9 @@ pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
                     }
                 } else if t.name == "object" {
                     m.objects += 1;
-                } else if t.name == "data" && parent == "layer" {
-                    let li = m.layers.len().saturating_sub(1);
+                } else if let (true, Some(li)) = (t.name == "data", parent_layer) {
+                    // Only inside a `<layer>` that was read as one (FE-7 L1: a `<layer>` that
+                    // is not under `<map>`/`<group>` pushed nothing, so its data is ignored).
                     let l = &mut m.layers[li];
                     l.encoding = t.attr("encoding").map(|s| s.chars().take(16).collect());
                     l.compression = t.attr("compression").map(|s| s.chars().take(16).collect());
@@ -595,7 +610,7 @@ pub fn parse_tmx(bytes: &[u8], opts: DecodeOpts) -> Result<Map, String> {
                     }
                 }
                 if !t.empty {
-                    open.push(t.name);
+                    open.push((t.name, tile_layer));
                 }
             }
             Ev::Text(x) => {

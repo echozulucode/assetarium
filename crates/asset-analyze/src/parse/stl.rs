@@ -67,10 +67,29 @@ pub fn is_binary(bytes: &[u8]) -> bool {
 
 /// Parse `bytes`. With `keep`, the triangles are returned in `tris`.
 pub fn parse(bytes: &[u8], keep: bool) -> Result<Stl, StlError> {
+    if !keep {
+        return parse_with(bytes, &mut |_| {});
+    }
+    let mut tris: Vec<[[f32; 3]; 3]> = Vec::new();
     if is_binary(bytes) {
-        parse_binary(bytes, keep)
+        let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as u64;
+        if n <= MAX_TRIANGLES {
+            tris.reserve_exact(n as usize);
+        }
+    }
+    let mut out = parse_with(bytes, &mut |t| tris.push(t))?;
+    out.tris = tris;
+    Ok(out)
+}
+
+/// Parse `bytes`, handing every triangle (as written, Z up) to `sink` instead of keeping them
+/// (WP-74A, FE-7 L3: the renderer builds its own arrays without a second copy). `tris` stays
+/// empty.
+pub fn parse_with(bytes: &[u8], sink: &mut dyn FnMut([[f32; 3]; 3])) -> Result<Stl, StlError> {
+    if is_binary(bytes) {
+        parse_binary(bytes, sink)
     } else {
-        parse_ascii(bytes, keep)
+        parse_ascii(bytes, sink)
     }
 }
 
@@ -91,7 +110,7 @@ fn header_name(h: &[u8]) -> String {
     t.chars().take(128).collect()
 }
 
-fn parse_binary(bytes: &[u8], keep: bool) -> Result<Stl, StlError> {
+fn parse_binary(bytes: &[u8], sink: &mut dyn FnMut([[f32; 3]; 3])) -> Result<Stl, StlError> {
     let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as u64;
     if n > MAX_TRIANGLES {
         return Err(StlError::Limit("triangles"));
@@ -104,9 +123,6 @@ fn parse_binary(bytes: &[u8], keep: bool) -> Result<Stl, StlError> {
         has_colour: header.windows(6).any(|w| w == b"COLOR="),
         ..Stl::default()
     };
-    if keep {
-        out.tris.reserve_exact(n as usize);
-    }
     for i in 0..n as usize {
         let o = 84 + 50 * i;
         let mut t = [[0.0f32; 3]; 3];
@@ -123,14 +139,12 @@ fn parse_binary(bytes: &[u8], keep: bool) -> Result<Stl, StlError> {
         if attr & 0x8000 != 0 {
             out.has_colour = true;
         }
-        if keep {
-            out.tris.push(t);
-        }
+        sink(t);
     }
     Ok(out)
 }
 
-fn parse_ascii(bytes: &[u8], keep: bool) -> Result<Stl, StlError> {
+fn parse_ascii(bytes: &[u8], sink: &mut dyn FnMut([[f32; 3]; 3])) -> Result<Stl, StlError> {
     let b = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(bytes);
     let start = b
         .iter()
@@ -199,9 +213,7 @@ fn parse_ascii(bytes: &[u8], keep: bool) -> Result<Stl, StlError> {
                     for v in t {
                         grow(&mut out.bounds, v);
                     }
-                    if keep {
-                        out.tris.push(t);
-                    }
+                    sink(t);
                 }
             }
             Some("endsolid") => break,

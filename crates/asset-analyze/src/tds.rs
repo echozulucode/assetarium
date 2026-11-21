@@ -18,6 +18,8 @@ pub struct TdsFacts {
     /// Main-chunk version (`0x0002`), when present.
     pub version: Option<u32>,
     pub objects: u32,
+    /// `0x4100` (TriMesh) chunks, empty ones included: what a viewer that builds one mesh per
+    /// chunk (three.js `TDSLoader`) builds.
     pub meshes: u32,
     pub vertices: u64,
     pub triangles: u64,
@@ -61,7 +63,7 @@ pub fn analyze_3ds(bytes: &[u8], fetch: Fetch<'_>, limits: &Limits) -> AnalysisE
         Ok(t) => t,
         Err(e) => return crate::failed("3ds", v, e),
     };
-    if t.meshes.is_empty() && t.materials.is_empty() {
+    if t.mesh_chunks == 0 && t.materials.is_empty() {
         if let Some(why) = &t.stopped {
             return crate::failed("3ds", v, why.clone());
         }
@@ -100,7 +102,7 @@ pub fn analyze_3ds(bytes: &[u8], fetch: Fetch<'_>, limits: &Limits) -> AnalysisE
     let facts = TdsFacts {
         version: t.version,
         objects: t.objects,
-        meshes: t.meshes.len() as u32,
+        meshes: t.mesh_chunks,
         vertices: t.vertices,
         triangles: t.triangles,
         dropped_faces: t.dropped_faces,
@@ -121,13 +123,39 @@ pub fn analyze_3ds(bytes: &[u8], fetch: Fetch<'_>, limits: &Limits) -> AnalysisE
     envelope("3ds", v, status, reason, index, &facts)
 }
 
-/// Texture URIs the renderer will request (§19.25.2), as written in the file.
+/// Texture URIs the renderer will request (§19.25.2), as written in the file. Never panics (a
+/// panic inside gives no dependencies).
 pub fn deps(bytes: &[u8], limits: &Limits) -> Vec<String> {
-    match parse::parse(bytes, false) {
+    crate::limits::no_panic(|| match parse::parse(bytes, false) {
         Ok(t) => parse::texture_uris(&t)
             .into_iter()
             .take(limits.max_names)
             .collect(),
         Err(_) => Vec::new(),
+    })
+}
+
+/// Most meshes (and `0x4100` chunks) a 3DS may have for the app's 3D viewer (WP-74A, FE-7 H2).
+pub const VIEWER_MAX_MESHES: u32 = 4_096;
+/// Most vertices a 3DS may have for the app's 3D viewer.
+pub const VIEWER_MAX_VERTICES: u64 = 4_000_000;
+/// Most triangles a 3DS may have for the app's 3D viewer.
+pub const VIEWER_MAX_TRIANGLES: u64 = 4_000_000;
+
+/// True when a 3DS analysis says the file may be handed to the app's 3D viewer (three.js
+/// `TDSLoader`, which builds one mesh per `0x4100` chunk): status `ok`, nothing truncated, and
+/// meshes (every `0x4100` chunk), vertices and triangles within the `VIEWER_*` caps. Otherwise
+/// show the thumbnail. A cheap check over the stored envelope; no file is read. The facts are
+/// the same as before WP-74A, so rows already stored are judged the same way.
+pub fn viewer_ok(env: &crate::AnalysisEnvelope) -> bool {
+    if env.analyzer != "3ds" || env.status != crate::AnalysisStatus::Ok {
+        return false;
     }
+    let Ok(f) = serde_json::from_value::<TdsFacts>(env.facts.clone()) else {
+        return false;
+    };
+    !f.truncated
+        && f.meshes <= VIEWER_MAX_MESHES
+        && f.vertices <= VIEWER_MAX_VERTICES
+        && f.triangles <= VIEWER_MAX_TRIANGLES
 }

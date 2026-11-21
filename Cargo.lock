@@ -224,6 +224,7 @@ dependencies = [
  "ab_glyph",
  "asset-core",
  "base64 0.22.1",
+ "data-url",
  "flate2",
  "gltf",
  "image",

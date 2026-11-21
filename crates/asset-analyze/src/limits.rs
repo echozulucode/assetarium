@@ -105,6 +105,12 @@ pub(crate) fn envelope<T: Serialize>(
     }
 }
 
+/// `f()`, or `T::default()` when it panics (WP-74A: the per-format `deps` functions, which
+/// `asset_analyze::deps` calls without the `catch_unwind` that `analyze` has).
+pub(crate) fn no_panic<T: Default>(f: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_default()
+}
+
 /// True when `[`/`{` nesting outside strings exceeds `max` (raw bytes, before parsing).
 pub(crate) fn json_depth_exceeds(b: &[u8], max: usize) -> bool {
     let (mut depth, mut in_str, mut esc) = (0usize, false, false);

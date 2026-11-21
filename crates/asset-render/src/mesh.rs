@@ -21,6 +21,20 @@ mod stl_parse;
 #[path = "../../asset-analyze/src/parse/tds.rs"]
 mod tds_parse;
 
+/// Most STL triangles drawn (WP-74A, FE-7 L3). A file with more is thinned while it is read:
+/// every second kept triangle is dropped each time the cap is reached, so an even sample (every
+/// 2^k-th triangle) is drawn and memory stays bounded. More cannot show at thumbnail sizes.
+pub const MAX_STL_DRAWN: usize = 1_000_000;
+
+/// Longest supersampled side of an STL or 3DS render (WP-74A): the 2048 px view draws with
+/// `ss` 1 (an 84 MB frame buffer instead of 335 MB); thumbnails up to 1024 keep `ss` 2.
+const MAX_SUPERSAMPLED_SIDE: u32 = 2048;
+
+fn mesh_ss(opts: &ModelOptions) -> u32 {
+    opts.ss
+        .min((MAX_SUPERSAMPLED_SIDE / opts.size.max(1)).max(1))
+}
+
 /// Most `fetch` calls one 3DS render makes.
 const MAX_FETCH_CALLS: usize = 256;
 /// Grey of untextured, uncoloured faces (linear).
@@ -62,23 +76,45 @@ pub fn render_stl(bytes: &[u8], opts: &ModelOptions) -> Result<Raster, RenderErr
                 return Err(RenderError::Limit("STL exceeds the element limit".into()));
             }
         }
-        let stl = stl_parse::parse(bytes, true).map_err(|e| match e {
+        // Straight into the scene's positions (no second copy of the triangles), thinned past
+        // MAX_STL_DRAWN.
+        let mut pos: Vec<V3> = Vec::new();
+        if stl_parse::is_binary(bytes) {
+            let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
+            pos.reserve_exact(n.min(MAX_STL_DRAWN) * 3);
+        }
+        let (mut seen, mut stride) = (0usize, 1usize);
+        let stl = stl_parse::parse_with(bytes, &mut |t| {
+            let i = seen;
+            seen += 1;
+            if i % stride != 0 {
+                return;
+            }
+            if pos.len() / 3 >= MAX_STL_DRAWN {
+                // keep every second kept triangle (index a multiple of the doubled stride)
+                let kept = pos.len() / 3;
+                for k in 0..kept.div_ceil(2) {
+                    pos.copy_within(6 * k..6 * k + 3, 3 * k);
+                }
+                pos.truncate(kept.div_ceil(2) * 3);
+                stride *= 2;
+                if i % stride != 0 {
+                    return;
+                }
+            }
+            pos.extend(t.map(z_up));
+        })
+        .map_err(|e| match e {
             stl_parse::StlError::Limit(l) => RenderError::Limit(format!("STL {l}")),
             stl_parse::StlError::Malformed(m) => RenderError::Malformed(format!("STL {m}")),
         })?;
-        if (stl.tris.len() as u64).saturating_mul(3) > opts.max_elements {
+        if stl.triangles.saturating_mul(3) > opts.max_elements {
             return Err(RenderError::Limit("STL exceeds the element limit".into()));
         }
         let mut sc = Scene::default();
         sc.mats.push(Mat::plain(GREY, true));
-        let mut pos = Vec::with_capacity(stl.tris.len() * 3);
-        for t in &stl.tris {
-            for v in t {
-                pos.push(z_up(*v));
-            }
-        }
         let idx: Vec<u32> = (0..pos.len() as u32).collect();
-        sc.tris = stl.tris.len();
+        sc.tris = pos.len() / 3;
         sc.prims.push(Prim {
             pos,
             nrm: None,
@@ -88,7 +124,7 @@ pub fn render_stl(bytes: &[u8], opts: &ModelOptions) -> Result<Raster, RenderErr
             mat: 0,
             flip: false,
         });
-        render_best(&sc, opts.size, opts.ss, opts.textures)
+        render_best(&sc, opts.size, mesh_ss(opts), opts.textures)
     })
 }
 
@@ -118,7 +154,7 @@ pub fn render_3ds(
             return Err(RenderError::Limit("3DS exceeds the element limit".into()));
         }
         let sc = build_3ds(&t, fetch, opts);
-        render_best(&sc, opts.size, opts.ss, opts.textures)
+        render_best(&sc, opts.size, mesh_ss(opts), opts.textures)
     })
 }
 

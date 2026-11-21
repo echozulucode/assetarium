@@ -242,5 +242,6 @@ fn analyze_tmx(bytes: &[u8], fetch: Fetch<'_>, _limits: &Limits) -> AnalysisEnve
 /// images of external tilesets are known only after the TSX is read, so they appear in the
 /// analysis row's `deps` (which the render key prefers), not here.
 pub fn deps(bytes: &[u8], ext: &str, _limits: &Limits) -> Vec<String> {
-    parse::first_level_uris(bytes, &ext.to_ascii_lowercase())
+    // WP-74A (FE-7 L1): never panics outward (a panic inside gives no dependencies).
+    crate::limits::no_panic(|| parse::first_level_uris(bytes, &ext.to_ascii_lowercase()))
 }

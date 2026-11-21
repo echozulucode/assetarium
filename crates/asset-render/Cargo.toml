@@ -12,6 +12,9 @@ asset-core = { path = "../asset-core" }
 serde.workspace = true
 thiserror.workspace = true
 base64 = "0.22"
+# WP-74A: `data:` image hrefs decoded once per SVG render, exactly as usvg decodes them (same
+# version as usvg 0.48.1's own dependency).
+data-url = "=0.3.2"
 # Spike S2 pins (render-cpu/Cargo.lock); `import` off (no file-system access, §19.3.1).
 gltf = { version = "=1.4.1", default-features = false, features = ["utils", "names", "extensions", "KHR_texture_transform", "KHR_materials_unlit"] }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tga"] }

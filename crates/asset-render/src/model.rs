@@ -217,7 +217,7 @@ fn decode_data_uri(uri: &str, budget: &mut Budget) -> Result<Vec<u8>, RenderErro
 
 /// A data: URI is decoded locally; anything else goes through `fetch`.
 fn load_uri(uri: &str, fetch: Fetch<'_>, budget: &mut Budget) -> Result<Vec<u8>, RenderError> {
-    if uri.len() > 5 && uri[..5].eq_ignore_ascii_case("data:") {
+    if uri.len() > 5 && uri.as_bytes()[..5].eq_ignore_ascii_case(b"data:") {
         return decode_data_uri(uri, budget);
     }
     let rel = reference(uri, budget).map_err(RenderError::Malformed)?;
