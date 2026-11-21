@@ -37,7 +37,7 @@ pub type Fetch<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;
 /// Analyzer versions. Bump one when its output changes; the cache misses on the new version.
 pub mod versions {
     pub const GLTF: u32 = 1;
-    pub const OBJ: u32 = 1;
+    pub const OBJ: u32 = 2; // WP-74C D2: rows record fetched deps (MTL maps, 8.3 names)
     pub const MTL: u32 = 1;
     pub const FBX: u32 = 1;
     pub const IMAGE: u32 = 1;
@@ -50,8 +50,8 @@ pub mod versions {
     pub const STL: u32 = 1;
     pub const TDS: u32 = 1;
     pub const DXF: u32 = 1;
-    pub const TILED: u32 = 1;
-    pub const UNITYMAT: u32 = 1;
+    pub const TILED: u32 = 2; // WP-74A L1: stray <data> no longer panics
+    pub const UNITYMAT: u32 = 2; // WP-74C D3: rows record GUID targets
 }
 
 /// Which analyzer handles a file, by lowercased extension (§19.2.1). `None`: no analysis.

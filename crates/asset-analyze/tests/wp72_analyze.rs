@@ -39,17 +39,22 @@ fn reason(e: &AnalysisEnvelope) -> &str {
 
 #[test]
 fn analyzers_are_registered() {
-    for (ext, name) in [
-        ("svg", "svg"),
-        ("swf", "swf"),
-        ("stl", "stl"),
-        ("3ds", "3ds"),
-        ("dxf", "dxf"),
-        ("tmx", "tiled"),
-        ("tsx", "tiled"),
-        ("mat", "unitymat"),
+    for (ext, name, version) in [
+        ("svg", "svg", 1),
+        ("swf", "swf", 1),
+        ("stl", "stl", 1),
+        ("3ds", "3ds", 1),
+        ("dxf", "dxf", 1),
+        // Version 2 since WP-74 (stray <data>; GUID targets recorded).
+        ("tmx", "tiled", 2),
+        ("tsx", "tiled", 2),
+        ("mat", "unitymat", 2),
     ] {
-        assert_eq!(asset_analyze::analyzer_for(ext), Some((name, 1)), "{ext}");
+        assert_eq!(
+            asset_analyze::analyzer_for(ext),
+            Some((name, version)),
+            "{ext}"
+        );
     }
 }
 
