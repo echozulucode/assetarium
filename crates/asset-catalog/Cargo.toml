@@ -26,15 +26,11 @@ rayon = "1"
 ureq = { version = "=3.5.2", features = ["json"] }
 base64 = "0.22"
 schemars = { version = "1", optional = true }
-# FE-8 M1 (WP-77C): `preview/swfbody.rs` includes `asset-analyze`'s `parse/swfraw.rs` (as
-# `asset-render` does) to inflate a `ZWS` file once per blob; same crates and features as there.
-swf = { version = "=0.4.0", default-features = false, features = ["flate2"] }
-lzma-rs = "=0.3.0"
-# A decoded `ZWS` body over 64 MiB is kept re-compressed as `CWS` (FE-8 M1).
-flate2 = "=1.1.11"
 
 [dev-dependencies]
 tempfile = "3"
+# WP-77C tests build `ZWS` fixtures (as `asset-analyze`'s WP-76A2 fixtures do).
+lzma-rs = "=0.3.0"
 
 [features]
 # JSON Schemas for DTOs (MCP output schemas, Phase 2)

@@ -1,9 +1,9 @@
-//! WP-77C (FE-8 M1, L1, L5), catalog side: a `ZWS` SWF is inflated once for its timeline,
-//! thumbnail, view and every frame; `.blend` analysis rows reach the pack's analysis marker; a
+//! WP-77C (FE-8 M1, L1, L5), catalog side: an SWF (here a `ZWS`) is decoded once for its
+//! timeline, thumbnail, view and every frame, and concurrent frame requests share that decode; `.blend` analysis rows reach the pack's analysis marker; a
 //! card-version call reads the index through one session. Every file is generated.
 //!
 //! `asset_catalog::preview::swf_decodes` and `version_index_sessions` are process-wide counters:
-//! only one test of this file inflates a `ZWS`, and only one uses a `VersionLookup`.
+//! only one test of this file decodes SWF files, and only one uses a `VersionLookup`.
 
 #[path = "fixtures/wp43/env.rs"]
 mod env;
@@ -65,12 +65,13 @@ fn zws_is_inflated_once_per_blob() {
     let walk = e.id_of(&r, "pk", "walk");
     let walkz = e.id_of(&r, "pk", "walkz");
     let d0 = swf_decodes();
-    // The FWS twin decodes nothing.
+    // The FWS twin: one decode for its four frames.
     let plain: Vec<Vec<u8>> = [1, 4, 7, 10]
         .iter()
         .map(|&f| svc.frame(&r, &walk, 512, f).unwrap().bytes)
         .collect();
-    assert_eq!(swf_decodes(), d0);
+    assert_eq!(swf_decodes() - d0, 1);
+    let d0 = swf_decodes();
     // No `swf` row yet: the timeline comes from the file, the frames from the same decode.
     let t = swf_view_timeline(&r, &walkz).unwrap().unwrap();
     assert_eq!((t.frames, t.sample.len()), (10, 10));

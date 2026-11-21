@@ -1457,7 +1457,9 @@ fn render_source(
                 &asset_render::vector::SvgFonts::system(),
             ),
             // FE-8 M1: a `ZWS` file is inflated once per blob (shared with its frames).
-            "swf" => render_swf_bytes(&main.hash.to_string(), &bytes, 1, size),
+            "swf" => {
+                swfbody::load(&main.hash.to_string(), &bytes).and_then(|d| d.render_frame(1, size))
+            }
             "dxf" => asset_render::drawing::render_dxf(&bytes, size),
             "blend" => asset_render::blend::render_blend(&bytes, size),
             "tmx" => asset_render::tilemap::render_tmx(&bytes, &fetch, size),
@@ -1706,98 +1708,28 @@ fn swf_timeline(
     let roots = reader.roots();
     let pack = p.pack_id.as_ref()?;
     let view = PackView::new(&roots, pack, std::iter::once(main.clone()));
-    swf_input(&view, main, limits, true, false).ok()?.timeline()
+    swf_decoded(&view, main, limits)
+        .ok()?
+        .ok()
+        .map(|d| d.timeline())
 }
 
-/// What the timeline and the frames of an SWF blob are computed from (FE-8 M1).
-struct SwfInput {
-    /// The blob's [`swfbody::Entry`] (timeline; the decoded `FWS` file of a `ZWS`), when it was
-    /// cached or had to be computed.
-    entry: Option<std::sync::Arc<swfbody::Entry>>,
-    /// The file's bytes, kept only when they are needed to draw and the entry has no body.
-    file: Option<Vec<u8>>,
-}
-
-impl SwfInput {
-    /// The bytes to draw from: the decoded body, else the file.
-    fn bytes(&self) -> Option<&[u8]> {
-        match (self.entry.as_ref().and_then(|e| e.fws.as_ref()), &self.file) {
-            (Some(b), _) => Some(b.as_slice()),
-            (None, Some(f)) => Some(f.as_slice()),
-            (None, None) => None,
-        }
-    }
-
-    fn timeline(&self) -> Option<asset_render::swf::Timeline> {
-        self.entry.as_ref()?.timeline.clone().ok()
-    }
-}
-
-/// The [`SwfInput`] of `main` for its `timeline` and/or to `draw` a frame: the cached entry when
-/// it serves (to draw, it must hold a body), else the file read once and, for a `ZWS` or when the
-/// timeline is wanted, its entry computed and kept (a `ZWS` is inflated once per blob). An
-/// `FWS`/`CWS` read only to draw computes nothing more (the renderer inflates `CWS` itself).
-fn swf_input(
+/// The decoded SWF of `main` (FE-8 M1): the cached decode of its blob, else the file read and
+/// decoded once, then kept ([`swfbody`]). `Ok(Err(_))` when the file does not decode.
+fn swf_decoded(
     view: &PackView<'_>,
     main: &FileEntry,
     limits: &Limits,
-    timeline: bool,
-    draw: bool,
-) -> Result<SwfInput, ReadFail> {
+) -> Result<swfbody::Decoded, ReadFail> {
     let blob = main.hash.to_string();
-    let cached = swfbody::cached(&blob);
-    if let Some(entry) = &cached {
-        if !draw || entry.fws.is_some() {
-            return Ok(SwfInput {
-                entry: cached,
-                file: None,
-            });
-        }
+    if let Some(d) = swfbody::cached(&blob) {
+        return Ok(d);
     }
     let file = view.read(main, limits.max_file_bytes)?;
-    let entry = if cached.is_some() {
-        cached
-    } else if timeline || swfbody::is_zws(&file) {
-        Some(
-            on_big_stack(|| swfbody::load(&blob, &file)).unwrap_or_else(|_| {
-                std::sync::Arc::new(swfbody::Entry {
-                    fws: None,
-                    timeline: Err(asset_render::RenderError::Malformed(
-                        "renderer panicked on this file".into(),
-                    )),
-                })
-            }),
-        )
-    } else {
-        None
-    };
-    let body = entry.as_ref().is_some_and(|e| e.fws.is_some());
-    let file = (draw && !body).then_some(file);
-    Ok(SwfInput { entry, file })
+    Ok(swfbody::load(&blob, &file))
 }
 
-/// Frame `frame` of the SWF blob `blob` whose file is `bytes` (FE-8 M1): a `ZWS` file is drawn
-/// from its decoded body, inflated once per blob; other files as they are.
-fn render_swf_bytes(
-    blob: &str,
-    bytes: &[u8],
-    frame: u32,
-    size: u32,
-) -> Result<Raster, asset_render::RenderError> {
-    if swfbody::is_zws(bytes) {
-        let entry = swfbody::load(blob, bytes);
-        if let Some(fws) = &entry.fws {
-            return asset_render::swf::render_swf_frame(fws, frame, size);
-        }
-        // A stream that did not decode fails the same way in the renderer: not again.
-        if let Err(e) = &entry.timeline {
-            return Err(e.clone());
-        }
-    }
-    asset_render::swf::render_swf_frame(bytes, frame, size)
-}
-
-/// `ZWS` bodies the catalog has inflated in this process (FE-8 M1; tests and probes).
+/// SWF files the catalog has decoded in this process (FE-8 M1; tests and probes).
 #[doc(hidden)]
 pub fn swf_decodes() -> u64 {
     swfbody::decodes()
@@ -2189,22 +2121,22 @@ impl PreviewService {
     ) -> Result<Thumb, CatalogError> {
         let p = self.frame_source(reader, asset, size, true)?;
         let not_found = || CatalogError::NotFound("the SWF's frames cannot be read".into());
-        // FE-8 M1: without a current `swf` row the timeline comes from the blob's entry, and the
-        // frame below is drawn from the same read and the same decode.
+        // FE-8 M1: without a current `swf` row the timeline comes from the blob's decode, and
+        // the frame below is drawn from the same decode (kept per blob, shared by concurrent
+        // requests).
         let roots = reader.roots();
         let target = p.pack_id.as_ref().zip(p.main.as_ref());
         let view =
             target.map(|(pack, main)| PackView::new(&roots, pack, std::iter::once(main.clone())));
-        let mut input: Option<Result<SwfInput, ReadFail>> = None;
+        let mut input: Option<Result<swfbody::Decoded, ReadFail>> = None;
         let t = match swf_timeline(reader, &p, false, &self.limits) {
             Some(t) => t,
             None => {
                 let (Some(view), Some((_, main))) = (view.as_ref(), target) else {
                     return Err(not_found());
                 };
-                let got =
-                    swf_input(view, main, &self.limits, true, true).map_err(|_| not_found())?;
-                let t = got.timeline().ok_or_else(not_found)?;
+                let got = swf_decoded(view, main, &self.limits).map_err(|_| not_found())?;
+                let t = got.as_ref().map_err(|_| not_found())?.timeline();
                 input = Some(Ok(got));
                 t
             }
@@ -2217,13 +2149,13 @@ impl PreviewService {
         let (Some(view), Some((_, main))) = (view.as_ref(), target) else {
             return Ok(self.frame_err(&p, size, "no_hash".to_owned()));
         };
-        let input = input.unwrap_or_else(|| swf_input(view, main, &self.limits, false, true));
+        let input = input.unwrap_or_else(|| swf_decoded(view, main, &self.limits));
         let (reason, remember) = match input {
-            Ok(input) => {
-                let drawn = on_big_stack(|| match input.bytes() {
-                    Some(bytes) => asset_render::swf::render_swf_frame(bytes, frame, size)
-                        .map_err(|e| e.to_string()),
-                    None => Err("malformed: no SWF bytes".to_owned()),
+            Ok(decoded) => {
+                let drawn = on_big_stack(|| {
+                    decoded
+                        .and_then(|d| d.render_frame(frame, size))
+                        .map_err(|e| e.to_string())
                 })
                 .and_then(|r| r);
                 match drawn {
