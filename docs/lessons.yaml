@@ -223,3 +223,15 @@ lessons:
       volume twice in one afternoon. Point worktree builds at one shared CARGO_TARGET_DIR (cargo serializes on its
       lock) and remove finished worktrees' targets as soon as their branch is merged.
     applied: true
+
+  - id: 25
+    date: 2026-11-20
+    source: "session"
+    category: tooling
+    lesson: |
+      Supersedes the shared-target advice in lesson 24. Cargo hashes workspace crates by their path relative
+      to the workspace root, so worktrees of one repository that share a CARGO_TARGET_DIR write the same
+      artifact names and overwrite each other's workspace crates mid-build (WP-74A saw a test linked
+      against another tree's rlib). Give each parallel worktree its own target dir, build with
+      CARGO_INCREMENTAL=0 to halve the size, and delete the target at merge; run QA with nothing else building.
+    applied: true
