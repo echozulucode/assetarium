@@ -1,0 +1,57 @@
+## pack protocol
+415 text/plain; charset=utf-8 16 /qa/Vector/red%20square.svg
+415 text/plain; charset=utf-8 16 /qa/Vector/external.svg
+415 text/plain; charset=utf-8 16 /qa/Flash/sprites.swf
+415 text/plain; charset=utf-8 16 /qa/Materials/Red.mat
+415 text/plain; charset=utf-8 16 /qa/Maps/level.tmx
+415 text/plain; charset=utf-8 16 /qa/Maps/tiles.tsx
+415 text/plain; charset=utf-8 16 /qa/Drawings/plan.dxf
+200 model/stl 684 /qa/Mesh/cube_bin.stl
+200 model/stl 1151 /qa/Mesh/cube%20ascii.stl
+200 application/octet-stream 412 /qa/Models3ds/crate1.3ds
+200 image/png 75 /qa/Models3ds/barrel_diffuse.png
+404 text/plain; charset=utf-8 9 /qa/Models3ds/BARREL~1.PNG
+200 text/plain; charset=utf-8 50 /qa/Data/atlas.xml
+415 text/plain; charset=utf-8 16 /qa/Docs/site.url
+415 text/plain; charset=utf-8 16 /qa/Data/loose.meta
+415 text/plain; charset=utf-8 16 /qa/Textures/white.png.meta
+403 text/plain; charset=utf-8 13 /qa/Maps/..%2f..%2f..%2foutside%2fevil.png
+403 text/plain; charset=utf-8 16 /qa/../outside/evil.png
+415 text/plain; charset=utf-8 16 /qa/License.txt
+200 text/plain; charset=utf-8 41 /qa/ModelsObj/box.mtl
+200 image/png 75 /qa/ModelsObj/wood%20texture.png
+404 text/plain; charset=utf-8 9 /qa/ModelsObj/WOODTE~1.PNG
+## cards 32 hiddenFormats default; empty thumbVersion: []
+## views and thumbs
+qa/animations/rig_medium_general  animation  gltf  v=c866c3d6acca  viewer=model  fmt=gltf  256:200:no-cache:54a72323  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/art/wall  image  png  v=338293770d73  viewer=image  fmt=png  256:200:max-age=3:1307074c  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/art/tile-name  image  png  v=99efbcb66207  viewer=image  fmt=png  256:200:max-age=3:e63577db  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/characters/mannequin_large  model  gltf  v=d221819140ab  viewer=model  fmt=gltf  256:200:no-cache:54a72323  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/characters/mannequin_medium  model  gltf  v=1860118224a5  viewer=model  fmt=gltf  256:200:no-cache:54a72323  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/characters/root_only  model  gltf  v=4137d7de5b0e  viewer=model  fmt=gltf  256:200:no-cache:54a72323  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/drawings/plan  drawing  dxf  v=90a53717aa71  viewer=raster  fmt=None  256:200:max-age=3:7d813ac1  1024:200:max-age=3:c8e0e74d  2048:200:max-age=3:5d542e82  viewVersion=90a53717aa71
+qa/flash/sprites  vector  swf  v=7db0ffc926bd  viewer=raster  fmt=None  256:200:max-age=3:23c9cf68  1024:200:max-age=3:d48e90e8  2048:200:max-age=3:697c1839  viewVersion=7db0ffc926bd
+qa/flash/sprites_cws  vector  swf  v=db8630eee21e  viewer=raster  fmt=None  256:200:max-age=3:23c9cf68  1024:200:max-age=3:d48e90e8  2048:200:max-age=3:697c1839  viewVersion=db8630eee21e
+qa/root/license  document  txt  v=fc880414b02a  viewer=none  fmt=None  256:200:max-age=3:eddf83a1  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/maps/escape  tilemap  tmx  v=8278be9ccf49  viewer=raster  fmt=None  256:200:no-cache:9501684a  1024:200:no-cache:208467aa  2048:200:no-cache:5a43f424  viewVersion=8278be9ccf49
+qa/maps/level  tilemap  tmx  v=90f623edec37  viewer=raster  fmt=None  256:200:max-age=3:ba8be060  1024:200:max-age=3:5ecb57b9  2048:200:max-age=3:cff4c872  viewVersion=90f623edec37
+qa/maps/tiles  tileset  tsx  v=f1ae4197ef85  viewer=sheet  fmt=None  256:200:max-age=3:d52c108e  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/maps/tilesheet  image  png  v=286d0e323590  viewer=image  fmt=png  256:200:max-age=3:d9dc913d  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/materials/red  material  mat  v=650d4dc75565  viewer=raster  fmt=None  256:200:max-age=3:8483cdc1  1024:200:max-age=3:d542f022  2048:200:max-age=3:5b4a066e  viewVersion=650d4dc75565
+qa/mesh/cube-ascii  model  stl  v=5f2c80e23191  viewer=model  fmt=stl  256:200:max-age=3:46cce7a8  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/mesh/cube_bin  model  stl  v=991f02b68ab1  viewer=model  fmt=stl  256:200:max-age=3:46cce7a8  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/models3ds/barrel_diffuse  image  png  v=ea75761360d5  viewer=image  fmt=png  256:200:max-age=3:6bc53f7f  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/models3ds/barrel_normal  image  png  v=cc9da502c1d0  viewer=image  fmt=png  256:200:max-age=3:f47bf87e  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/models3ds/crate1  model  3ds  v=d71781ee4a03  viewer=model  fmt=3ds  256:200:max-age=3:fbc36464  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/models3ds/crate2  model  3ds  v=8892fecfa046  viewer=model  fmt=3ds  256:200:max-age=3:543dcaa1  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/models3ds/crate9  model  3ds  v=c265dfa7150b  viewer=model  fmt=3ds  256:200:max-age=3:c8ba15e0  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/models3ds/escape  model  3ds  v=9f0dc6e8d61c  viewer=model  fmt=3ds  256:200:max-age=3:c8ba15e0  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/modelsobj/box  model  obj  v=7b025ae7d8de  viewer=model  fmt=obj  256:200:max-age=3:593ca6c0  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/modelsobj/wood-texture  image  png  v=ffc5f0040bc1  viewer=image  fmt=png  256:200:max-age=3:c06215bf  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/modelsobjdirect/box  model  obj  v=7015aebf0e1a  viewer=model  fmt=obj  256:200:max-age=3:593ca6c0  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/modelsobjnone/box  model  obj  v=299f1744e7b7  viewer=model  fmt=obj  256:200:max-age=3:7495ae56  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/textures/white  image  png  v=bac5748ba519  viewer=image  fmt=png  256:200:max-age=3:c4ecf202  1024:404:no-store:bc07c29a  2048:404:no-store:bc07c29a
+qa/vector/entity  vector  svg  v=e5a943e94875  viewer=raster  fmt=None  256:200:no-cache:05eafd40  1024:200:no-cache:f383ad12  2048:200:no-cache:66a5feec  viewVersion=e5a943e94875
+qa/vector/external  vector  svg  v=b23733b95916  viewer=raster  fmt=None  256:200:max-age=3:712b156d  1024:200:max-age=3:e7d52ebb  2048:200:max-age=3:fd23e716  viewVersion=b23733b95916
+qa/vector/red-square  vector  svg  v=774e5cd6b54c  viewer=raster  fmt=None  256:200:max-age=3:6bafa074  1024:200:max-age=3:4e2baa4f  2048:200:max-age=3:0c1de130  viewVersion=774e5cd6b54c
+qa/vector/script  vector  svg  v=5576e9232155  viewer=raster  fmt=None  256:200:max-age=3:cf6fcd4c  1024:200:max-age=3:38bd5e51  2048:200:max-age=3:74c77e41  viewVersion=5576e9232155

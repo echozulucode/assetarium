@@ -1,0 +1,35 @@
+QA-9 N1 (candidate 51c3128; release assetarium-cli built from this tree, sha256 prefix in notes.txt)
+Catalog /tmp/qa9/big: pack big = genbig.py 250000 (250k PNG), pack deps2k = gen_deps.py 834 (2003 files).
+Index after build (ixinfo.py):
+user_version 1
+files 252003
+assets 251836
+representations 251836
+file_refs 500
+handles 251836
+regions 0
+fk-index file_refs(target_file_id) ['idx_file_refs_target']
+fk-index handles(asset_id) ['idx_handles_asset']
+fk-index regions(parent_id) ['idx_regions_parent']
+fk-index representations(file_id) ['idx_representations_file']
+packs [('big', 250000), ('deps2k', 2003)]
+
+Timings (/usr/bin/time, wall; each scan includes the stat drift check of all 252003 files):
+  scan, nothing changed:                                        2.27 s
+  touch packs/deps2k/pack.yaml; scan (deps2k replaced, gen+1):  2.79 s, 2.52 s (--json), 2.54 s, 2.80 s, 2.74 s  (RSS 535 MB)
+  QA-8 reference: DELETE of the 2000 deps rows alone 18.3 s / 13.4 s; scan after analyze killed at 10 min
+  touch packs/big/pack.yaml; scan (250k-file pack replaced):    17.32 s (RSS 936 MB)
+  older index: the four indexes dropped by hand (sqlite_master shows MISSING), then forced deps2k scan:
+                                                                2.52 s; all four indexes back afterwards, user_version 1
+  analyze deps2k (929 blobs) incl. its closing index sync:      17.2 s / 16.9 s (--force) / 17.6 s (--threads 1)
+     gdb samples (6 over 9 s): analysis done within 1 s; the rest in analyze_finish -> sync_index ->
+     load_pack_with (Ledger::parse) / delete_pack / insert_pack, i.e. a large pack is reloaded.
+     2 blobs (hash) are shared between big and deps2k (synthetic PNG colour collisions); the analysis
+     marker of pack big moves with them, so the sync replaces the 250k-file pack (see observation O-2).
+  dcat (48k-file deps pack, analyzed): touch pack.yaml + scan while a bridge is open: 2.85 s
+user_version stays 1 throughout.
+
+O-2 minimal repro (catalog /tmp/qa9/o2): pack pa = genbig.py 3000 (never analysed), pack pb = 2 PNGs, one a
+byte copy of a pa file. `analyze pb` -> packs.catalog_sig of BOTH pa and pb gain an analysis marker
+(pa ...91+fmt2 -> ...91+fmt2+a1.1101306858233) and the generation moves 2 -> 3: the sync reloads pa because
+of pb's analysis. Same mechanism as the 17 s `analyze deps2k` above (big shares 2 blobs with deps2k).

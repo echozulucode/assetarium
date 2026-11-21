@@ -1,0 +1,11 @@
+ci-core: passed 829 failed 0 ignored 3; warnings/errors lines: 0
+     Running tests/wp75_catalog.rs (target/debug/deps/wp75_catalog-db9ab2573874dc95)
+     Running tests/wp75_index.rs (target/debug/deps/wp75_index-c43b68a8bff84a99)
+
+real	1m47.198s
+user	1m13.520s
+sys	0m15.780s
+     Running tests/wp75_catalog.rs (target/debug/deps/wp75_catalog-db9ab2573874dc95)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+     Running tests/wp75_index.rs (target/debug/deps/wp75_index-c43b68a8bff84a99)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s

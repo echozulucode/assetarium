@@ -1,0 +1,492 @@
+cargo run -q --release -p asset-core --example replay_s1 -- "/work/replay-data" 
+{
+  "checks": [
+    {
+      "expected": 27801,
+      "got": 27801,
+      "name": "v5: files",
+      "pass": true
+    },
+    {
+      "expected": 0,
+      "got": 0,
+      "name": "v5: ignored",
+      "pass": true
+    },
+    {
+      "expected": [
+        "sha256"
+      ],
+      "got": [
+        "sha256"
+      ],
+      "name": "v5: hashes",
+      "pass": true
+    },
+    {
+      "expected": 13611,
+      "got": 13611,
+      "name": "v5: reference-bearing files",
+      "pass": true
+    },
+    {
+      "expected": 13611,
+      "got": 13611,
+      "name": "v5: references found",
+      "pass": true
+    },
+    {
+      "expected": 0,
+      "got": 0,
+      "name": "v5: refs_missing",
+      "pass": true
+    },
+    {
+      "expected": 5512,
+      "got": 5512,
+      "name": "v5: assets",
+      "pass": true
+    },
+    {
+      "expected": 4715,
+      "got": 4715,
+      "name": "v5: model assets",
+      "pass": true
+    },
+    {
+      "expected": 5512,
+      "got": 5512,
+      "name": "v5: ledger lines",
+      "pass": true
+    },
+    {
+      "expected": 28210,
+      "got": 28210,
+      "name": "v6.1: files",
+      "pass": true
+    },
+    {
+      "expected": 10,
+      "got": 10,
+      "name": "v6.1: ignored (.url)",
+      "pass": true
+    },
+    {
+      "expected": 13751,
+      "got": 13751,
+      "name": "v6.1: reference-bearing files",
+      "pass": true
+    },
+    {
+      "expected": 13751,
+      "got": 13751,
+      "name": "v6.1: references found",
+      "pass": true
+    },
+    {
+      "expected": 5666,
+      "got": 5666,
+      "name": "v6.1: assets",
+      "pass": true
+    },
+    {
+      "expected": 4778,
+      "got": 4778,
+      "name": "v6.1: model assets",
+      "pass": true
+    },
+    {
+      "expected": "sha256",
+      "got": "sha256",
+      "name": "compared hash",
+      "pass": true
+    },
+    {
+      "expected": [
+        22,
+        true
+      ],
+      "got": [
+        22,
+        true
+      ],
+      "name": "sub-packs: folders (plus _root)",
+      "pass": true
+    },
+    {
+      "expected": true,
+      "got": true,
+      "name": "sub-packs: folder, slug, inherited, jaccard equal subpacks.yaml v6_1",
+      "pass": true
+    },
+    {
+      "expected": 21,
+      "got": 21,
+      "name": "sub-packs: inherited by content",
+      "pass": true
+    },
+    {
+      "expected": 20,
+      "got": 20,
+      "name": "sub-packs: blob:1.000",
+      "pass": true
+    },
+    {
+      "expected": [
+        "kaykit-dungeon-remastered-1-1",
+        "blob:0.975"
+      ],
+      "got": [
+        "kaykit-dungeon-remastered-1-1",
+        "blob:0.975"
+      ],
+      "name": "sub-packs: Dungeon Pack 1.1",
+      "pass": true
+    },
+    {
+      "expected": [
+        "kaykit-mystery-monthly-series-6-1-1",
+        "new",
+        "0.022"
+      ],
+      "got": [
+        "kaykit-mystery-monthly-series-6-1-1",
+        "new",
+        "0.022"
+      ],
+      "name": "sub-packs: Mystery Monthly Series 6 (1.1)",
+      "pass": true
+    },
+    {
+      "expected": 0,
+      "got": 0,
+      "name": "sub-packs: structure signal used",
+      "pass": true
+    },
+    {
+      "expected": 25102,
+      "got": 25102,
+      "name": "files: unchanged",
+      "pass": true
+    },
+    {
+      "expected": 2678,
+      "got": 2678,
+      "name": "files: moved_same_key",
+      "pass": true
+    },
+    {
+      "expected": 1,
+      "got": 1,
+      "name": "files: moved_blob_only",
+      "pass": true
+    },
+    {
+      "expected": 6,
+      "got": 6,
+      "name": "files: changed",
+      "pass": true
+    },
+    {
+      "expected": 423,
+      "got": 423,
+      "name": "files: new",
+      "pass": true
+    },
+    {
+      "expected": 14,
+      "got": 14,
+      "name": "files: removed",
+      "pass": true
+    },
+    {
+      "expected": 28210,
+      "got": 28210,
+      "name": "files: sum",
+      "pass": true
+    },
+    {
+      "expected": 27801,
+      "got": 27801,
+      "name": "files: claimed + removed",
+      "pass": true
+    },
+    {
+      "expected": true,
+      "got": true,
+      "name": "files: no old file on two new paths",
+      "pass": true
+    },
+    {
+      "expected": {
+        "changed": 6,
+        "moved_blob_only": 1,
+        "moved_same_key": 2678,
+        "new": 423,
+        "removed": 14,
+        "unchanged": 25102
+      },
+      "got": {
+        "changed": 6,
+        "moved_blob_only": 1,
+        "moved_same_key": 2678,
+        "new": 423,
+        "removed": 14,
+        "unchanged": 25102
+      },
+      "name": "files: match_files alone gives the same counts",
+      "pass": true
+    },
+    {
+      "expected": 4854,
+      "got": 4854,
+      "name": "assets: unchanged",
+      "pass": true
+    },
+    {
+      "expected": 638,
+      "got": 638,
+      "name": "assets: moved",
+      "pass": true
+    },
+    {
+      "expected": 6,
+      "got": 6,
+      "name": "assets: changed",
+      "pass": true
+    },
+    {
+      "expected": 168,
+      "got": 168,
+      "name": "assets: new",
+      "pass": true
+    },
+    {
+      "expected": 14,
+      "got": 14,
+      "name": "assets: tombstoned",
+      "pass": true
+    },
+    {
+      "expected": 0,
+      "got": 0,
+      "name": "assets: revived",
+      "pass": true
+    },
+    {
+      "expected": 5666,
+      "got": 5666,
+      "name": "assets: unchanged + moved + changed + new",
+      "pass": true
+    },
+    {
+      "expected": 5512,
+      "got": 5512,
+      "name": "assets: unchanged + moved + changed + tombstoned",
+      "pass": true
+    },
+    {
+      "expected": 0,
+      "got": 0,
+      "name": "models: tombstoned",
+      "pass": true
+    },
+    {
+      "expected": 63,
+      "got": 63,
+      "name": "models: new",
+      "pass": true
+    },
+    {
+      "expected": true,
+      "got": true,
+      "name": "models: every new model asset is in the MM6 sub-pack",
+      "pass": true
+    },
+    {
+      "expected": [
+        "Rig_Large_General fbx+gltf bytes-in-v5-adventurers",
+        "Rig_Large_MovementBasic fbx+gltf bytes-in-v5-adventurers",
+        "Rig_Medium_General fbx+gltf bytes-in-v5-adventurers",
+        "Rig_Medium_MovementBasic fbx+gltf bytes-in-v5-adventurers"
+      ],
+      "got": [
+        "Rig_Large_General fbx+gltf bytes-in-v5-adventurers",
+        "Rig_Large_MovementBasic fbx+gltf bytes-in-v5-adventurers",
+        "Rig_Medium_General fbx+gltf bytes-in-v5-adventurers",
+        "Rig_Medium_MovementBasic fbx+gltf bytes-in-v5-adventurers"
+      ],
+      "name": "models: the 4 MM6 rig-animation assets are new",
+      "pass": true
+    },
+    {
+      "expected": [
+        "Changelog.txt (document, 1 rep)",
+        "License.txt (document, 1 rep)",
+        "contents.png (image, 1 rep)",
+        "extra_content1.png (image, 1 rep)",
+        "extra_content2.png (image, 1 rep)",
+        "source_content.png (image, 1 rep)"
+      ],
+      "got": [
+        "Changelog.txt (document, 1 rep)",
+        "License.txt (document, 1 rep)",
+        "contents.png (image, 1 rep)",
+        "extra_content1.png (image, 1 rep)",
+        "extra_content2.png (image, 1 rep)",
+        "source_content.png (image, 1 rep)"
+      ],
+      "name": "changed: the 6 standalone assets",
+      "pass": true
+    },
+    {
+      "expected": true,
+      "got": true,
+      "name": "changed: contents.png is Dungeon's",
+      "pass": true
+    },
+    {
+      "expected": [
+        14,
+        true
+      ],
+      "got": [
+        14,
+        true
+      ],
+      "name": "tombstoned: 14 Dungeon images",
+      "pass": true
+    },
+    {
+      "expected": [
+        14,
+        327
+      ],
+      "got": [
+        14,
+        327
+      ],
+      "name": "gate: Dungeon tally",
+      "pass": true
+    },
+    {
+      "expected": 0,
+      "got": 0,
+      "name": "gate: no gate fires",
+      "pass": true
+    },
+    {
+      "expected": 174,
+      "got": 174,
+      "name": "reclassify",
+      "pass": true
+    },
+    {
+      "expected": {
+        "Ok": null
+      },
+      "got": {
+        "Ok": null
+      },
+      "name": "ledger: guard::check_transition",
+      "pass": true
+    },
+    {
+      "expected": [
+        "6.1.0",
+        2,
+        "b3:6b2cbf08edef5b27d1f2dcc458d7b2c99a0554eb1d7dfba8664787015c9a7520"
+      ],
+      "got": [
+        "6.1.0",
+        2,
+        "b3:6b2cbf08edef5b27d1f2dcc458d7b2c99a0554eb1d7dfba8664787015c9a7520"
+      ],
+      "name": "ledger: header release, seq, prev",
+      "pass": true
+    },
+    {
+      "expected": [
+        5680,
+        5666,
+        14
+      ],
+      "got": [
+        5680,
+        5666,
+        14
+      ],
+      "name": "ledger: lines (active, tombstoned)",
+      "pass": true
+    },
+    {
+      "expected": true,
+      "got": true,
+      "name": "ledger: tombstoned lines keep sha256 h",
+      "pass": true
+    }
+  ],
+  "contract": 4,
+  "pass": true,
+  "recorded": {
+    "asset_counts": {
+      "changed": 6,
+      "moved": 638,
+      "new": 168,
+      "revived": 0,
+      "tombstoned": 14,
+      "unchanged": 4854
+    },
+    "file_counts": {
+      "changed": 6,
+      "moved_blob_only": 1,
+      "moved_same_key": 2678,
+      "new": 423,
+      "removed": 14,
+      "unchanged": 25102
+    },
+    "handle_changes": [
+      {
+        "from": "kaykit-complete/kaykit-dungeon-remastered-1-1/dungeon_remastered_1.1_source",
+        "id": "ast_h92wrega",
+        "to": "kaykit-complete/kaykit-dungeon-remastered-1-1/dungeon_asset_pack_1.1_source"
+      }
+    ],
+    "minted": 168,
+    "moved_blob_only": [
+      {
+        "old": "KayKit Dungeon Remastered 1.1/Source/Dungeon_Remastered_1.1_Source.blend",
+        "path": "KayKit Dungeon Pack 1.1/Source/Dungeon_Asset_Pack_1.1_Source.blend"
+      }
+    ],
+    "subpack_new": 1,
+    "subpack_signals": {
+      "KayKit Adventurers 2.0": "blob:1.000",
+      "KayKit Block Bits 1.0": "blob:1.000",
+      "KayKit Board Game Bits 1.0": "blob:1.000",
+      "KayKit Character Animations 1.1": "blob:1.000",
+      "KayKit City Builder Bits 1.0": "blob:1.000",
+      "KayKit Dungeon Pack 1.1": "blob:0.975",
+      "KayKit Fantasy Weapons Bits 1.0": "blob:1.000",
+      "KayKit Forest Nature Pack 1.0": "blob:1.000",
+      "KayKit Furniture Bits 1.0": "blob:1.000",
+      "KayKit Halloween Bits 1.0": "blob:1.000",
+      "KayKit Holiday Bits 1.0": "blob:1.000",
+      "KayKit Medieval Hexagon Pack 1.0.1": "blob:1.000",
+      "KayKit Mystery Monthly Series 4 (1.1)": "blob:1.000",
+      "KayKit Mystery Monthly Series 5 (1.1)": "blob:1.000",
+      "KayKit Mystery Monthly Series 6 (1.1)": "new",
+      "KayKit Platformer Pack 1.0": "blob:1.000",
+      "KayKit Prototype Bits 1.1": "blob:1.000",
+      "KayKit RPG Tools Bits 1.0": "blob:1.000",
+      "KayKit Resource Bits 1.0": "blob:1.000",
+      "KayKit Restaurant Bits 1.0": "blob:1.000",
+      "KayKit Skeletons 1.1": "blob:1.000",
+      "KayKit Space Base Bits 1.0": "blob:1.000"
+    },
+    "v5_ledger_b3": "b3:6b2cbf08edef5b27d1f2dcc458d7b2c99a0554eb1d7dfba8664787015c9a7520",
+    "v61_ledger_b3": "b3:56fac112b938c7e8d229acbc92e2e62ecf6576b1dcc6708419ad9db2a7eb56ce"
+  },
+  "replay": "s1-core",
+  "runtime_ms": 938
+}

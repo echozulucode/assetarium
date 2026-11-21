@@ -1,0 +1,23 @@
+QA-9 evidence notes (candidate 51c3128 = WP-75 a851938 + docs commit; 2 vCPU, 8 GB, nothing else building)
+Release binaries built from this tree: cargo build --release -p assetarium-cli -p assetarium-app (bins
+assetarium-cli 26b003cfd3bb9e5e..., assetarium-bridge 209867d3ceb7bfcb... sha256 prefixes), copied to /tmp/qa9/bin.
+QA-8 scripts were used from docs/evidence/phase6/qa-8/scripts with /tmp/qa8 -> /tmp/qa9 (sed); new scripts are in scripts/.
+
+Gates: ci-core-summary.txt, ci-ui-summary.txt, replay-summary.txt (+ raw replay logs).
+
+N2: n2-timeline.jsonl, one line per fresh release bridge (scripts/n2_timeline.py). The card-versions pass duration
+is the lifetime of the "card-versions" thread, polled from /proc every 5 ms. get_cards 200-row calls run back to
+back from the moment the bridge answers until 3 s after the pass ends (timeline = [t since spawn s, ms]), then
+WARM_N more (100 or 500) and 20 x 2000 rows. Catalogs: dcat = gen_deps.py 20000 (48000 files, 44000 assets),
+labels "-noanalysis-" before and "-analyzed-" after `assetarium-cli analyze deps` (6.2 s); dcat2 = a second,
+never-analysed copy. cards-deps-qa8script.jsonl: QA-8's cards_deps.py unchanged, one bridge per line via
+bridge_run.sh (all of its calls fall inside the first ~0.5 s, i.e. inside the issue-32 window).
+Lines labelled dbg are a harness check, not results.
+
+N1: n1.txt. N3: n3-license.txt (scripts/gen_lic.py; verdict column PASS/FAIL against the contract, OBS = text
+outside the §19.25.9 item 4 rules, shown for the lead). Smoke: syn-bridge.txt (gen_pack8.py + syn_bridge.py,
+identical to QA-8's table after masking thumbVersion; the two changed versions, maps/escape and vector/external,
+embed the absolute /tmp/qa9 bait path), mcp-stdio.json (scripts/mcp-script.json with this catalog's IDs;
+identical to QA-8's responses with IDs and /tmp paths masked).
+CLI on the smoke pack: add 41 files / 37 assets; analyze 33 blobs analyzed (failed 1); thumbs 37 assets:
+rendered 25, placeholders 6, failed 6 (second run: cached 25); no panic.
