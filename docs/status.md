@@ -23,7 +23,7 @@ Eric's requests after the dependency update: review Iconarium's recent changes, 
 | Area | Delivered |
 |---|---|
 | Licences | Cause found: detection worked on the texts but nothing ever recorded it (the runbook adds packs without `--license`; the CLI only hinted). Now a clear licence is recorded at add and update and for existing packs (`pack license --detect-all`, Packs → Check licences, once per opened catalog in the app), marked `detected`; own packs (`own: true`) need none; walk depth 3, identical texts grouped, UTF-16 |
-| Packs | `pack remove` (hide and forget the folder; nothing deleted; IDs and handles stay reserved), `pack restore`, `pack edit` (`--own`); app Remove dialog, Removed packs with Restore, Edit details |
+| Packs | `pack remove` (hide and forget the folder; nothing deleted; one short confirmation in the app), `pack add` of a removed pack re-adds it with its IDs, `pack edit` (`--own`); app Remove and Edit details dialogs |
 | No version | `--version` optional on `pack add/update --from`; key `0+YYYYMMDD[.N]`, shown as "no version" |
 | Menus | Global rule (no WebView menu), text menu, pack/folder/asset menus on every surface, Shift+F10 |
 | Preview | Full-window overlay (Shift+Enter, Maximize, menu): ←/→, F11, 2D colour copy and flip/rotate, 3D presets, plain shading, background, snapshot; deferred items in issue 37 |

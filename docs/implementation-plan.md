@@ -2443,7 +2443,7 @@ v5 amendment; `contract_version` stays 5 (as §19.24–§19.26). Brief: `docs/ev
 | 4.2 | `pack.yaml` gains `status: removed` + `removed: <date>`, `own: true`, and `license.detected: <date>`. Readers that predate them keep them as unknown keys | §19.27.1, §19.27.2 |
 | 4.3, 9 | `--version` is optional on `pack add --from` and `pack update --from`; the release key `0+YYYYMMDD[.N]` is reserved | §19.27.4 |
 | 6, 7 | Index builds and every "all packs" job skip removed packs; ID and handle reservation still reads every ledger | §19.27.1 |
-| 9 | `pack remove`, `pack restore`, `pack edit`, `pack license --detect-all`, `pack add --own`, `--no-license-detect` | §19.27.1–§19.27.3 |
+| 9 | `pack remove`, `pack add` of a removed pack (re-add), `pack edit`, `pack license --detect-all`, `pack add --own`, `--no-license-detect` | §19.27.1–§19.27.3 |
 | 10 | List parameters accept one value; string references accept numbers. Removed-pack wording | §19.27.6 |
 | 19.5 | App commands `remove_pack`, `restore_pack`, `edit_pack`, `list_removed_packs`, `detect_licenses`; `PackInfo` gains `own`, `licenseDetected`, `licenseFiles` | §19.27.1–§19.27.3 |
 | 19.24.3 | Detection: depth ≤ 3, identical texts grouped, UTF-16 with a BOM; an unambiguous suggestion is recorded when the pack has no licence and is not the developer's own | §19.27.3 |
@@ -2452,18 +2452,18 @@ v5 amendment; `contract_version` stays 5 (as §19.24–§19.26). Brief: `docs/ev
 
 **Unchanged:** manifest and ledger formats; IDs, handles, grouping; `RENDERER_VERSION`; MCP has no write tool for packs. No change here needs `pack update`, `pack regroup` or `--force`.
 
-#### 19.27.1 Removing, restoring and editing a pack (D1)
+#### 19.27.1 Removing, re-adding and editing a pack (D1; Eric, 2026-12-21 13:45)
 
-- **Remove deletes nothing.** `asset_catalog::ingest::remove_pack(cfg, &RemovePackRequest { pack, dry_run, confirm_projects })` under the catalog lock. Apply writes `status: removed` and `removed: <YYYY-MM-DD>` into `pack.yaml` through the structured writer (§4.9), clears the pack's `roots.toml` entry, and syncs the index. No file under the pack folder or the catalog is deleted; no other catalog file is written.
-- **Report** (`RemovePackReport { pack, title, assets, tombstoned, projects: [{path, assets}], references: [{pack, file, ids}], staged: [version], removed: bool, warnings }`). `projects` lists registered projects whose `assets.lock` names IDs of the pack (§18.8 code). `references` lists `kits.yaml` and `tags.yaml` of other packs that name its IDs.
-- **Refusals.** A pack already removed (`Invalid`); with `confirm_projects: false` while `projects` is not empty, apply is refused with a message naming the projects (the GUI's typed confirmation, the CLI's `--yes`). A running catalog job (`pack`/`update`) is refused by the app's one-job rule.
-- **Who skips a removed pack.** `asset_core::index::build::list_pack_slugs` returns active packs only; `list_all_pack_slugs` returns every pack folder. Index sync and rebuild, `analyze`, `thumbs`, `classify`, kits listings, doctor's per-pack checks and `pack update` use active packs. ID and handle reservation (`issued_in_catalog`, the apply guard's other ledgers) and doctor's duplicate-ID check use every pack. So a removed pack's IDs and handles are never minted again.
-- `pack add` of a removed slug is refused: "pack <p> was removed on <date>; restore it with 'pack restore <p>' or choose another pack ID". `pack update` of a removed pack is refused the same way.
-- **Restore.** `restore_pack(cfg, &RestorePackRequest { pack, root })` removes `status` and `removed` (the file returns to its canonical bytes) and, with `root`, runs the `pack locate` check before writing `roots.toml`. A failed check leaves the pack restored without a folder and returns the reason as a warning.
-- **Lookups.** `resolve` and `get_asset`/`show` of an ID that is in no active pack but in a removed pack's ledger fail with `NotFound("asset <id> belongs to pack <p>, removed on <date>")`. `sync --check` in a project reports the same text per asset.
+Removing is a light, harmless action: one short confirmation, no report, no restore step. The developer brings a pack back by adding its folder again.
+
+- **Remove deletes nothing.** `asset_catalog::packs::remove_pack(cfg, &RemovePackRequest { pack }) -> RemovePackResult { pack, title, assets, warnings }` under the catalog lock writes `status: removed` and `removed: <YYYY-MM-DD>` into `pack.yaml` through the structured writer (§4.9), clears the pack's `roots.toml` entry and syncs the index. No file under the pack folder or the catalog is deleted; no other catalog file is written. A pack already removed is `Invalid`; a running job is refused by the app's one-job rule.
+- **Who skips a removed pack.** `asset_core::index::build::list_pack_slugs` returns active packs only; `list_all_pack_slugs` returns every pack folder. Index sync and rebuild, `analyze`, `thumbs`, `classify`, kits listings, doctor's per-pack checks and `pack update` use active packs. ID and handle reservation (`issued_in_catalog`, the apply guard's other ledgers) and doctor's duplicate-ID check use every pack. So a removed pack's IDs and handles are never minted for another pack.
+- **Adding it again.** `pack add <p>` (folder or listing form; CLI and app) where `<p>` is a removed pack calls `readd_pack(cfg, &p, from) -> ReaddPackResult { pack, title, assets, root?, warnings }` instead of adding: it removes `status` and `removed` (the file returns to its canonical bytes), so the pack keeps its IDs, handles, tags and licence, and with a folder runs the `pack locate` check before writing `roots.toml`. A folder that fails the check is not recorded: the pack comes back without a folder and the warning says to bring in its files with `pack update <p> --from <DIR>`. The version, title and other add fields are ignored. The app's add job returns "re-added <p>: <n> assets, same asset IDs" and runs the analyze/thumbs/classify chain only when the folder was recorded.
+- `pack update` and licence changes of a removed pack are refused: "pack <p> was removed on <date>; add its folder again to bring it back".
+- **Lookups.** `resolve` and `get_asset`/`show` of an ID that is in no active pack but in a removed pack's ledger fail with `NotFound("asset <id> belongs to pack <p>, removed on <date>; add the pack's folder again to bring it back")`. `sync --check` in a project reports the same text per asset.
 - **Edit.** `edit_pack(cfg, &EditPackRequest { pack, title?, publisher?, homepage?, rules?, own? })`: `Some("")` clears a text field. A rules change returns the warning "grouping changes only when you run 'assetarium-cli pack regroup <p>'".
-- **CLI:** `pack remove <PACK> [--yes] [--json]` (no `--yes`: print the report, exit 0, change nothing); `pack restore <PACK> [--root DIR]`; `pack edit <PACK> [--title T] [--publisher P] [--homepage U] [--rules R] [--own | --not-own]`. Exit codes §9.
-- **App:** `remove_pack {req}` → `RemovePackReport` (write command), `restore_pack {req}` → `RestorePackResult`, `edit_pack {req}` → `EditPackResult`, `list_removed_packs` → `RemovedPack[]` (`{pack, title, removed, assets}`).
+- **CLI:** `pack remove <PACK> [--json]` (removes at once; a hidden `--yes` is accepted for scripts); `pack edit <PACK> [--title T] [--publisher P] [--homepage U] [--rules R] [--own | --not-own]`. There is no `pack restore`. Exit codes §9.
+- **App:** `remove_pack {req}` → `RemovePackResult` and `edit_pack {req}` → `EditPackResult` (write commands). The Remove dialog is the pack's title and one subtle line: "Its files stay on disk. Add the folder again to bring it back." The Packs dialog has no Removed packs section.
 
 #### 19.27.2 The developer's own packs
 
@@ -2520,7 +2520,8 @@ Differences from §19.27.1–§19.27.7 and the brief, decided while building. QA
 | 2D tools | Built: zoom to 64×, pixel grid, readout (position, RGBA, hex), click to copy the colour, background, view-only flip and 90° rotation (no readout while flipped or rotated). Deferred: alpha-only view, smooth/nearest toggle |
 | 3D tools | Built: camera presets (front, back, left, right, top, 3/4), plain shading, background, snapshot to the clipboard (a PNG download where the clipboard refuses images), near plane following the orbit distance, size readout (existing). Deferred: skeleton helper, turntable, lighting presets, clip speed and scrubber |
 | Raster 4096 | Deferred (issue 37): the overlay uses the largest existing view size |
-| Packs dialog | Built: own and detected licence states, `⋯` and right-click menus, filter box, Check licences, Removed packs with Restore. Deferred: sort and the releases popover |
-| Remove confirmation | Typing the pack ID is required only when registered projects lock its assets; otherwise a plain confirm |
-| Auto licence check | The app runs `detect_licenses {apply: true, missingOnly: true}` once per opened catalog (not on the mock backend); a refusal is silent |
+| Packs dialog | Built: own and detected licence states, `⋯` and right-click menus, filter box, Check licences. Deferred: sort and the releases popover |
+| Preview close | Close is a labelled button at the left of the overlay's header, away from the window's own close button (Eric, 13:51) |
+| Remove | One short confirmation; no report, no restore (Eric, 13:45). Adding the folder again re-adds the pack with its IDs (§19.27.1) |
+| Auto licence check | The app runs `detect_licenses {apply: true, missingOnly: true}` once per opened catalog, 20 s after it opens (not on the mock backend); a refusal is silent. `detect_all` records every clear licence first and syncs the index once at the end (a sync per recorded pack kept the index busy on Eric's first launch: "database is locked" from the 30 s refresh, slower previews) |
 | Text menu | Cut, Copy, Paste, Select all on `input` (text-like types), `textarea` and `contenteditable`; a Copy menu for selected text elsewhere |

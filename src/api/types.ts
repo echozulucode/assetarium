@@ -755,35 +755,13 @@ export interface PackLicenseReport {
 
 export interface RemovePackRequest {
   pack: string;
-  /** Report only; change nothing. */
-  dryRun?: boolean;
-  /** The developer confirmed removing a pack that registered projects lock assets of. */
-  confirmProjects?: boolean;
 }
 
-export interface RemovePackReport {
+/** Removing deletes nothing; adding the pack's folder again brings it back (§19.27.1). */
+export interface RemovePackResult {
   pack: string;
   title: string;
-  release: string;
   assets: number;
-  tombstoned: number;
-  /** The folder on this machine (forgotten on removal). */
-  root?: string;
-  projects: { path: string; assets: number }[];
-  references: { pack: string; file: string; ids: number }[];
-  staged: string[];
-  removed: boolean;
-  warnings: string[];
-}
-
-export interface RestorePackRequest {
-  pack: string;
-  root?: string;
-}
-
-export interface RestorePackResult {
-  pack: string;
-  root?: string;
   warnings: string[];
 }
 
@@ -800,15 +778,6 @@ export interface EditPackResult {
   pack: string;
   changed: boolean;
   warnings: string[];
-}
-
-export interface RemovedPack {
-  pack: string;
-  title: string;
-  /** YYYY-MM-DD */
-  removed: string;
-  release: string;
-  assets: number;
 }
 
 export interface DetectOutcome {

@@ -125,8 +125,6 @@ enum PackCommand {
     License(commands::pack_license::Args),
     /// Hide a pack from search and the app and forget its folder; deletes nothing (§19.27.1)
     Remove(commands::pack_manage::RemoveArgs),
-    /// Bring back a removed pack (§19.27.1)
-    Restore(commands::pack_manage::RestoreArgs),
     /// Change a pack's title, publisher, homepage, rules or own flag (§19.27.1)
     Edit(commands::pack_manage::EditArgs),
 }
@@ -152,7 +150,6 @@ fn main() -> ExitCode {
         Command::Pack(PackCommand::Regroup(a)) => commands::pack_regroup::run(g, a),
         Command::Pack(PackCommand::License(a)) => commands::pack_license::run(g, a),
         Command::Pack(PackCommand::Remove(a)) => commands::pack_manage::run_remove(g, a),
-        Command::Pack(PackCommand::Restore(a)) => commands::pack_manage::run_restore(g, a),
         Command::Pack(PackCommand::Edit(a)) => commands::pack_manage::run_edit(g, a),
         Command::Packs(a) => commands::packs::run(g, a),
         Command::Scan(a) => commands::scan::run(g, a),

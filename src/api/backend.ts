@@ -6,11 +6,8 @@ import type {
   DetectOutcome,
   EditPackRequest,
   EditPackResult,
-  RemovedPack,
-  RemovePackReport,
+  RemovePackResult,
   RemovePackRequest,
-  RestorePackRequest,
-  RestorePackResult,
   AddListingRequest,
   AddPackRequest,
   ApplyUpdateRequest,
@@ -140,13 +137,11 @@ export interface Backend {
   /** Machine-local hidden formats; returns the normalized list. */
   setHiddenFormats(formats: string[]): Promise<string[]>;
 
-  // Pack management and licence detection (contract v5 §19.27, WP-78). Write commands except
-  // listRemovedPacks.
-  /** Hide a pack from viewing and indexing and forget its folder; nothing is deleted. */
-  removePack(req: RemovePackRequest): Promise<RemovePackReport>;
-  restorePack(req: RestorePackRequest): Promise<RestorePackResult>;
+  // Pack management and licence detection (contract v5 §19.27, WP-78). Write commands.
+  /** Hide a pack from viewing and indexing and forget its folder; nothing is deleted. Adding the
+   *  pack again brings it back with its asset IDs. */
+  removePack(req: RemovePackRequest): Promise<RemovePackResult>;
   editPack(req: EditPackRequest): Promise<EditPackResult>;
-  listRemovedPacks(): Promise<RemovedPack[]>;
   /** Detect every pack's licence; with `apply`, record the clear ones. */
   detectLicenses(apply: boolean, missingOnly: boolean): Promise<DetectOutcome[]>;
   /** Analyze, render thumbnails and classify one pack (the `pack` job). */

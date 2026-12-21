@@ -152,32 +152,22 @@ describe("context menus (§19.27.5)", () => {
 });
 
 describe("pack management in the mock backend (§19.27.1, §19.27.2)", () => {
-  it("remove hides the pack and its assets, deletes nothing, and restore brings them back", async () => {
+  it("remove hides the pack and its assets; adding it again brings it back", async () => {
     const m = createMockBackend({ count: 200 });
     const before = await m.listPacks();
     const pack = before[0].pack;
     const all = (await m.search({ query: "", filters: {} })).rows.length;
     const own = (await m.search({ query: "", filters: { packs: [pack] } })).rows.length;
     expect(own).toBeGreaterThan(0);
-    const dry = await m.removePack({ pack, dryRun: true });
-    expect(dry.removed).toBe(false);
-    expect((await m.listPacks()).length).toBe(before.length);
-    const r = await m.removePack({ pack, confirmProjects: true });
-    expect(r.removed).toBe(true);
+    const r = await m.removePack({ pack });
+    expect(r.pack).toBe(pack);
     expect((await m.listPacks()).map((p) => p.pack)).not.toContain(pack);
     expect((await m.search({ query: "", filters: {} })).rows.length).toBe(all - own);
-    expect((await m.listRemovedPacks()).map((x) => x.pack)).toEqual([pack]);
     await expect(m.removePack({ pack })).rejects.toMatchObject({ kind: "invalid" });
-    const res = await m.restorePack({ pack, root: "D:\\game-assets\\back" });
-    expect(res.root).toBe("D:\\game-assets\\back");
+    const job = await m.addPack({ dir: "D:\\game-assets\\back", pack, version: "", chain: false });
+    expect(job.message).toContain("same asset IDs");
     expect((await m.listPacks()).map((p) => p.pack)).toContain(pack);
     expect((await m.search({ query: "", filters: {} })).rows.length).toBe(all);
-  });
-  it("a pack that projects use needs a confirmation", async () => {
-    const m = createMockBackend({ count: 50 });
-    const dry = await m.removePack({ pack: "dungeon-kit", dryRun: true });
-    expect(dry.projects.length).toBe(1);
-    await expect(m.removePack({ pack: "dungeon-kit" })).rejects.toMatchObject({ kind: "invalid" });
   });
   it("own packs are marked and never get a detected licence", async () => {
     const m = createMockBackend({ count: 50 });
@@ -204,7 +194,7 @@ describe("pack management in the mock backend (§19.27.1, §19.27.2)", () => {
 });
 
 describe("the Remove dialog (§19.27.1)", () => {
-  it("shows the report, says nothing is deleted, and needs the pack ID when projects use it", async () => {
+  it("is one short confirmation that says the files stay", async () => {
     const m = createMockBackend({ count: 50 });
     setBackend(m);
     await act(async () => {
@@ -212,16 +202,9 @@ describe("the Remove dialog (§19.27.1)", () => {
     });
     mount(<PackManageDialogs />);
     act(() => useDialogs.getState().openRemovePack("dungeon-kit"));
-    await until(() => !!document.body.querySelector("[data-testid=remove-projects]"), "the report");
-    expect(document.body.textContent).toContain("No files are deleted");
+    await until(() => !!document.body.querySelector("[data-testid=remove-note]"), "the dialog");
+    expect(document.body.querySelector("[data-testid=remove-note]")!.textContent).toContain("files stay on disk");
     const confirm = document.body.querySelector<HTMLButtonElement>("[data-testid=confirm-remove]")!;
-    expect(confirm.disabled).toBe(true);
-    const input = document.body.querySelector<HTMLInputElement>("input[aria-label='Pack ID to confirm']")!;
-    act(() => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      set.call(input, "dungeon-kit");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
     expect(confirm.disabled).toBe(false);
     await act(async () => {
       confirm.click();

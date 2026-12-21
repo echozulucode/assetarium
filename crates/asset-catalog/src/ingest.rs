@@ -1356,6 +1356,17 @@ pub(crate) fn set_license_with(
     req: &SetLicenseRequest,
     detected: Option<String>,
 ) -> Result<SetLicenseResult, CatalogError> {
+    set_license_synced(cfg, req, detected, true)
+}
+
+/// [`set_license_with`]; `sync: false` leaves the index sync to the caller (a batch of licence
+/// records syncs once at its end, `license::detect_all`).
+pub(crate) fn set_license_synced(
+    cfg: &Config,
+    req: &SetLicenseRequest,
+    detected: Option<String>,
+    sync: bool,
+) -> Result<SetLicenseResult, CatalogError> {
     let catalog = cfg.catalog()?.to_path_buf();
     let pack = pack_arg(&req.pack)?;
     crate::packs::refuse_removed(cfg, &pack)?;
@@ -1450,13 +1461,15 @@ pub(crate) fn set_license_with(
     drop(lock);
 
     let mut warnings = Vec::new();
-    if changed {
+    if changed && sync {
         let roots = Roots::load(&cfg.roots).unwrap_or_else(|_| Roots::from_map([]));
         if let Err(e) = crate::reader::sync_index(&catalog, cfg, roots) {
             warnings.push(format!(
                 "the index sync after the licence change failed: {e}"
             ));
         }
+    }
+    if changed {
         warnings.push(format!(
             "the catalog has an uncommitted change (packs/{pack}/pack.yaml); commit it with git"
         ));

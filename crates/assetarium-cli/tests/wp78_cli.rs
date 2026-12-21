@@ -1,5 +1,5 @@
-//! WP-78 (contract v5 §19.27): `pack remove` (report, `--yes`, nothing deleted), `pack restore`,
-//! `pack edit` (`--own`), `pack add` without `--version`, and `pack license --detect-all`, through
+//! WP-78 (contract v5 §19.27): `pack remove` (nothing deleted), `pack add` of a removed pack (it
+//! comes back with its IDs), `pack edit` (`--own`), `pack add` without `--version`, and `pack license --detect-all`, through
 //! the binary on synthetic files (never the asset folders).
 
 #[path = "fixtures/wp21/env.rs"]
@@ -28,7 +28,7 @@ fn src(e: &Env, name: &str, licence: bool) -> PathBuf {
 }
 
 #[test]
-fn remove_restore_edit_and_a_pack_without_a_version() {
+fn remove_readd_edit_and_a_pack_without_a_version() {
     let e = Env::new();
     let a = src(&e, "aa", false);
     // No --version: a release with no version (§19.27.4).
@@ -64,26 +64,13 @@ fn remove_restore_edit_and_a_pack_without_a_version() {
     ]);
     assert_eq!(o.code, 2, "{}", o.stderr);
 
-    // Remove without --yes: the report only.
+    // Remove: hidden at once, nothing deleted.
     let before = fs::read_dir(e.catalog().join("packs/aa")).unwrap().count();
+    let ids_before = e.run(&["search", "--json"]).json()["hits"].clone();
+    assert!(!ids_before.as_array().unwrap().is_empty(), "{ids_before}");
     let o = e.run(&["pack", "remove", "aa"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
-    assert!(
-        o.stdout.contains("nothing changed") && o.stdout.contains("no file is deleted"),
-        "{}",
-        o.stdout
-    );
-    assert_eq!(
-        e.run(&["packs", "--json"]).json()["packs"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
-    // --yes: hidden, nothing deleted.
-    let o = e.run(&["pack", "remove", "aa", "--yes", "--json"]);
-    assert_eq!(o.code, 0, "{}", o.stderr);
-    assert_eq!(o.json()["removed"], true);
+    assert!(o.stdout.contains("no files were deleted"), "{}", o.stdout);
     assert!(e.run(&["packs", "--json"]).json()["packs"]
         .as_array()
         .unwrap()
@@ -93,17 +80,14 @@ fn remove_restore_edit_and_a_pack_without_a_version() {
         before
     );
     assert!(a.join("Models/a.obj").is_file());
-    // Adding the slug again is refused and points to restore.
+    // Adding it again brings it back with the same IDs.
     let o = e.run(&["pack", "add", "aa", "--from", a.to_str().unwrap()]);
-    assert_ne!(o.code, 0);
-    assert!(o.stderr.contains("pack restore aa"), "{}", o.stderr);
-    // Restore with its folder.
-    let o = e.run(&["pack", "restore", "aa", "--root", a.to_str().unwrap()]);
     assert_eq!(o.code, 0, "{}", o.stderr);
-    assert!(o.stdout.starts_with("restored aa at "), "{}", o.stdout);
+    assert!(o.stdout.starts_with("re-added aa "), "{}", o.stdout);
     let p = &e.run(&["packs", "--json"]).json()["packs"][0];
     assert_eq!(p["pack"], "aa");
     assert_eq!(p["available"], true);
+    assert_eq!(e.run(&["search", "--json"]).json()["hits"], ids_before);
 
     // Edit: own pack, title.
     let o = e.run(&["pack", "edit", "aa", "--own", "--title", "My Props"]);
@@ -114,7 +98,7 @@ fn remove_restore_edit_and_a_pack_without_a_version() {
     let o = e.run(&["packs"]);
     assert!(o.stdout.contains("license own pack"), "{}", o.stdout);
     // Unknown pack: 3.
-    assert_eq!(e.run(&["pack", "remove", "nosuch", "--yes"]).code, 3);
+    assert_eq!(e.run(&["pack", "remove", "nosuch"]).code, 3);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 @phase-6 @wp-78
 Feature: Managing the packs in the catalog
   As a game developer whose collection changes over time
-  I want to remove, restore and describe the packs in my catalog
+  I want to remove packs, add them back and describe them
   So that the catalog shows only the packs I use, without losing anything I may want back
 
   Background:
@@ -25,10 +25,9 @@ Feature: Managing the packs in the catalog
       When the developer removes one pack
       Then the catalog no longer knows where that pack's folder is
 
-    Scenario: The developer sees what a removal affects before confirming
-      Given a registered game project uses assets of one pack
-      When the developer asks to remove that pack
-      Then the developer is shown the pack's asset count and the affected project
+    Scenario: Removing a pack asks for one short confirmation
+      When the developer asks to remove a pack
+      Then the developer is asked once, with a note that the pack's files stay where they are
       And nothing is removed until the developer confirms
 
     Scenario: A pack cannot be removed while a job is working on it
@@ -50,23 +49,18 @@ Feature: Managing the packs in the catalog
       When the developer adds a new pack
       Then no new asset receives an ID or handle that the removed pack issued
 
-    Scenario: A removed pack's name cannot be taken by a new pack
+  Rule: Adding a removed pack again brings it back
+
+    Scenario: Adding a removed pack's folder again brings back its assets with the same identities
+      Given the developer has removed one pack
+      When the developer adds that pack's folder again under the same pack name
+      Then its assets appear again with the IDs, handles and tags they had before
+
+    Scenario: A different folder under a removed pack's name is not taken as the pack
       Given the developer has removed one pack
       When the developer adds a different folder under the removed pack's name
-      Then the add is refused
-      And the developer is offered to restore the removed pack instead
-
-  Rule: A removed pack can be restored
-
-    Scenario: Restoring a pack brings back its assets with the same identities
-      Given the developer has removed one pack
-      When the developer restores it and points it at its folder
-      Then its assets appear again with the IDs and handles they had before
-
-    Scenario: Restoring checks that the folder is really the pack
-      Given the developer has removed one pack
-      When the developer restores it and points it at a different pack's folder
-      Then the folder is not accepted and the pack stays restored without a folder
+      Then the pack comes back without a folder
+      And the developer is told to update the pack from that folder
 
   Rule: The pack's description can be edited
 

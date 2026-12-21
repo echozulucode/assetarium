@@ -483,6 +483,8 @@ struct AddPlan {
     own: bool,
     /// Record the licence found in the pack's licence file (§19.27.3).
     detect_license: bool,
+    /// The pack ID is a removed pack: bring it back instead of adding (§19.27.1).
+    readd: bool,
 }
 
 fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
@@ -514,12 +516,6 @@ fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
         }
         v
     };
-    if asset_core::index::build::pack_removed(s.reader.catalog_dir(), pack.as_str()) {
-        return Err(AppError::new(
-            "denied",
-            asset_catalog::packs::removed_message(pack.as_str(), None),
-        ));
-    }
     let rules = r
         .rules
         .as_deref()
@@ -580,10 +576,12 @@ fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
         }
         ignore.push(g.to_owned());
     }
+    // Adding a removed pack's ID again brings it back with its IDs (§19.27.1).
+    let readd = asset_core::index::build::pack_removed(s.reader.catalog_dir(), pack.as_str());
     let ledger = asset_core::index::build::packs_dir(s.reader.catalog_dir())
         .join(pack.as_str())
         .join(asset_core::index::build::LEDGER_NAME);
-    if ledger.exists() {
+    if ledger.exists() && !readd {
         return Err(AppError::new(
             "denied",
             format!("pack {pack} is already in this catalog; choose another pack ID (or use Update pack for a new release)"),
@@ -615,6 +613,7 @@ fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
         license_file,
         own: r.own,
         detect_license: r.detect_license.unwrap_or(true),
+        readd,
     })
 }
 
@@ -686,6 +685,21 @@ fn run_add(
 ) -> Result<Option<String>, AppError> {
     let s = need_open(core)?;
     let pack = plan.req.pack.to_string();
+    if plan.readd {
+        let r = guarded("pack add", || {
+            asset_catalog::packs::readd_pack(&s.cfg, &plan.req.pack, Some(&plan.req.from))
+                .map_err(cat_err)
+        })?;
+        let mut msg = format!("re-added {pack}: {} assets, same asset IDs", r.assets);
+        if let Some(w) = r.warnings.first() {
+            msg.push_str(&format!("; {}", clip(w, 240)));
+        }
+        refresh_reader(core);
+        if !plan.chain || r.root.is_none() {
+            return Ok(Some(msg));
+        }
+        return Ok(Some(run_chain(core, &s, &pack, ctx, msg)));
+    }
     let clock = ingest::clock_from_env();
     let mut minter = guarded("pack add", || ingest::minter_from_env().map_err(cat_err))?;
     progress(ctx, &pack, "walk", 0, 0);
@@ -1070,43 +1084,26 @@ pub(super) fn license_note(cfg: &asset_catalog::config::Config, pack: &str) -> S
 // ------------------------------------------------------------------------------- manage (WP-78)
 
 /// `remove_pack {req}` (contract v5 §19.27.1): hide the pack from viewing and indexing and forget
-/// its folder; nothing is deleted. `dryRun` reports only. Write command for the bridge.
+/// its folder; nothing is deleted, and adding the pack again brings it back. Write command for the
+/// bridge.
 pub fn remove_pack(
     core: &AppCore,
     req: &asset_catalog::packs::RemovePackRequest,
-) -> Result<asset_catalog::packs::RemovePackReport, AppError> {
+) -> Result<asset_catalog::packs::RemovePackResult, AppError> {
     let s = need_open(core)?;
-    if !req.dry_run {
-        catalog_job_idle(core)?;
-        let busy = crate::jobs::JOB_NAMES
-            .into_iter()
-            .find(|j| core.inner.jobs.get(j).is_ok_and(|st| st.state == "running"));
-        if let Some(j) = busy {
-            return Err(AppError::new(
-                "unavailable",
-                format!("the {j} job is running; wait for it or cancel it first"),
-            ));
-        }
+    catalog_job_idle(core)?;
+    let busy = crate::jobs::JOB_NAMES
+        .into_iter()
+        .find(|j| core.inner.jobs.get(j).is_ok_and(|st| st.state == "running"));
+    if let Some(j) = busy {
+        return Err(AppError::new(
+            "unavailable",
+            format!("the {j} job is running; wait for it or cancel it first"),
+        ));
     }
     let clock = ingest::clock_from_env();
     let r = guarded("pack remove", || {
         asset_catalog::packs::remove_pack(&s.cfg, req, clock.as_ref()).map_err(cat_err)
-    })?;
-    if r.removed {
-        refresh_reader(core);
-    }
-    Ok(r)
-}
-
-/// `restore_pack {req}` (§19.27.1). Write command for the bridge.
-pub fn restore_pack(
-    core: &AppCore,
-    req: &asset_catalog::packs::RestorePackRequest,
-) -> Result<asset_catalog::packs::RestorePackResult, AppError> {
-    let s = need_open(core)?;
-    catalog_job_idle(core)?;
-    let r = guarded("pack restore", || {
-        asset_catalog::packs::restore_pack(&s.cfg, req).map_err(cat_err)
     })?;
     refresh_reader(core);
     Ok(r)
@@ -1126,16 +1123,6 @@ pub fn edit_pack(
         refresh_reader(core);
     }
     Ok(r)
-}
-
-/// `list_removed_packs` (§19.27.1): removed packs, newest first. Read command.
-pub fn list_removed_packs(
-    core: &AppCore,
-) -> Result<Vec<asset_catalog::packs::RemovedPack>, AppError> {
-    let s = need_open(core)?;
-    guarded("removed packs", || {
-        asset_catalog::packs::list_removed(&s.cfg).map_err(cat_err)
-    })
 }
 
 /// `detect_licenses {apply, missingOnly}` (§19.27.3): detect every active pack's licence; with

@@ -26,6 +26,9 @@ import { toast, useUi } from "../stores/uiStore";
 import { updateStore } from "../stores/updateStore";
 import { backend } from "./backendRef";
 
+
+/** The once-per-catalog licence check waits this long after the catalog opens (§19.27.3). */
+const LICENSE_CHECK_DELAY_MS = 20_000;
 export function App() {
   const ready = useApp((s) => s.ready);
   const catalogPath = useApp((s) => s.state?.catalog?.path ?? null);
@@ -62,22 +65,27 @@ export function App() {
   // Once per opened catalog: record the clear licences of packs that have none (contract v5
   // §19.27.3). Packs marked as the developer's own are skipped. A refusal (the bridge without
   // --allow-writes, a running job) is silent: Packs → Check licences does the same on demand.
+  // It starts a while after the catalog opens, so its folder walks never compete with the first
+  // searches and previews.
   useEffect(() => {
     if (!ready || catalogPath === null || backend().kind === "mock") return;
     let live = true;
-    void backend()
-      .detectLicenses(true, true)
-      .then((out) => {
-        if (!live) return;
-        const rec = out.filter((o) => o.status === "recorded");
-        if (rec.length) {
-          toast.success(`${rec.length} pack licence${rec.length === 1 ? "" : "s"} recorded`, rec.map((o) => `${o.pack}: ${o.license}`).join(", "));
-          void useApp.getState().refresh();
-        }
-      })
-      .catch(() => {});
+    const timer = setTimeout(() => {
+      void backend()
+        .detectLicenses(true, true)
+        .then((out) => {
+          if (!live) return;
+          const rec = out.filter((o) => o.status === "recorded");
+          if (rec.length) {
+            toast.success(`${rec.length} pack licence${rec.length === 1 ? "" : "s"} recorded`, rec.map((o) => `${o.pack}: ${o.license}`).join(", "));
+            void useApp.getState().refresh();
+          }
+        })
+        .catch(() => {});
+    }, LICENSE_CHECK_DELAY_MS);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [ready, catalogPath]);
 

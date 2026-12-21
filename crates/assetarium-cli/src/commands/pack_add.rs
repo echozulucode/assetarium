@@ -107,6 +107,12 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             ));
         }
         let pack: PackId = args.pack.parse().map_err(map_core)?;
+        // Adding a removed pack's ID again brings it back with its IDs (§19.27.1).
+        if asset_catalog::packs::is_removed(cfg, &pack)? {
+            let r = asset_catalog::packs::readd_pack(cfg, &pack, Some(&from))?;
+            print_readd(global, &r);
+            return Ok(crate::exit::OK);
+        }
         let clock = ingest::clock_from_env();
         let (version, _) =
             asset_catalog::packs::release_for(cfg, &pack, args.version.as_deref(), clock.as_ref())?;
@@ -168,6 +174,26 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
     })
 }
 
+fn print_readd(global: &Global, r: &asset_catalog::packs::ReaddPackResult) {
+    if global.json {
+        support::print_json(r);
+        return;
+    }
+    match &r.root {
+        Some(root) => println!(
+            "re-added {} ({}, {} assets, same asset IDs) at {root}",
+            r.pack, r.title, r.assets
+        ),
+        None => println!(
+            "re-added {} ({}, {} assets, same asset IDs)",
+            r.pack, r.title, r.assets
+        ),
+    }
+    for w in &r.warnings {
+        eprintln!("warning: {w}");
+    }
+}
+
 /// `pack add <pack> --from-manifest FILE --format F --version V ...` (§18.3).
 fn run_listed(global: &Global, args: Args, listing: PathBuf) -> ExitCode {
     support::run(global, |cfg| {
@@ -179,6 +205,11 @@ fn run_listed(global: &Global, args: Args, listing: PathBuf) -> ExitCode {
         crate::commands::pack_update::install_progress(global);
         stage::set_no_cache(args.no_cache);
         let pack: PackId = args.pack.parse().map_err(map_core)?;
+        if asset_catalog::packs::is_removed(cfg, &pack)? {
+            let r = asset_catalog::packs::readd_pack(cfg, &pack, None)?;
+            print_readd(global, &r);
+            return Ok(crate::exit::OK);
+        }
         // A listing names a real release: its version is required (§19.27.4).
         let version: ReleaseVersion = args
             .version

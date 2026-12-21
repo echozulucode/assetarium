@@ -159,6 +159,17 @@ pub fn record_detected(
     apply: bool,
     clock: &dyn asset_core::clock::Clock,
 ) -> DetectOutcome {
+    record_detected_synced(cfg, pack, apply, clock, true)
+}
+
+/// [`record_detected`]; `sync: false` leaves the index sync to the caller ([`detect_all`]).
+fn record_detected_synced(
+    cfg: &crate::config::Config,
+    pack: &asset_core::types::PackId,
+    apply: bool,
+    clock: &dyn asset_core::clock::Clock,
+    sync: bool,
+) -> DetectOutcome {
     use asset_core::pack::PackYaml;
     let mut out = DetectOutcome::new(pack.as_str(), "error");
     let catalog = match cfg.catalog() {
@@ -242,7 +253,7 @@ pub fn record_detected(
         }),
     };
     let date: String = clock.now_utc().chars().take(10).collect();
-    match crate::ingest::set_license_with(cfg, &req, Some(date)) {
+    match crate::ingest::set_license_synced(cfg, &req, Some(date), sync) {
         Ok(_) => out.status = "recorded".to_owned(),
         Err(e) => out.reason = Some(e.to_string()),
     }
@@ -272,7 +283,16 @@ pub fn detect_all(
                 _ => {}
             }
         }
-        out.push(record_detected(cfg, &pack, apply, clock));
+        out.push(record_detected_synced(cfg, &pack, apply, clock, false));
+    }
+    // One index sync for the whole batch, not one per recorded pack: a first check of a large
+    // catalog records many packs, and a sync per pack kept the index busy (Eric, 2026-12-21).
+    if out.iter().any(|o| o.status == "recorded") {
+        let roots = asset_core::paths::Roots::load(&cfg.roots)
+            .unwrap_or_else(|_| asset_core::paths::Roots::from_map([]));
+        if let Err(e) = crate::reader::sync_index(&catalog, cfg, roots) {
+            tracing::warn!("the index sync after recording licences failed: {e}");
+        }
     }
     Ok(out)
 }

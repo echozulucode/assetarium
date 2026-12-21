@@ -32,8 +32,8 @@ use crate::{AppCore, AppEvent, EventSink, StartOptions};
 mod catalog_admin;
 pub use catalog_admin::{
     add_pack, detect_git, detect_licenses, edit_pack, folder_path, init_catalog, list_packs,
-    list_removed_packs, locate_pack, pack_folder, preflight_pack, refresh_pack, remove_pack,
-    restore_pack, rule_pack_names, PREFLIGHT_MAX_ENTRIES, PREFLIGHT_TIME_CAP,
+    locate_pack, pack_folder, preflight_pack, refresh_pack, remove_pack, rule_pack_names,
+    PREFLIGHT_MAX_ENTRIES, PREFLIGHT_TIME_CAP,
 };
 mod pack_update;
 pub use pack_update::{
@@ -44,7 +44,7 @@ pub use pack_update::{
 // ------------------------------------------------------------------------------- names
 
 /// Every command [`dispatch`] serves (the Tauri names, §19.5.4).
-pub const COMMANDS: [&str; 43] = [
+pub const COMMANDS: [&str; 41] = [
     "get_app_state",
     "set_catalog",
     "update_settings",
@@ -86,9 +86,7 @@ pub const COMMANDS: [&str; 43] = [
     "set_hidden_formats",
     // Pack management and licence detection (contract v5 §19.27, WP-78).
     "remove_pack",
-    "restore_pack",
     "edit_pack",
-    "list_removed_packs",
     "detect_licenses",
     "refresh_pack",
     "folder_path",
@@ -120,7 +118,7 @@ pub const WINDOW_ONLY: [&str; 7] = [
 ///
 /// Licence and hidden formats (contract v5 §19.24.3, §19.25.6): `set_pack_license` writes the
 /// catalog's `pack.yaml` and the index, `set_hidden_formats` the machine-local `config.toml`.
-pub const WRITE_COMMANDS: [&str; 22] = [
+pub const WRITE_COMMANDS: [&str; 21] = [
     "set_catalog",
     "import_into_project",
     "tag_assets",
@@ -139,7 +137,6 @@ pub const WRITE_COMMANDS: [&str; 22] = [
     "set_pack_license",
     "set_hidden_formats",
     "remove_pack",
-    "restore_pack",
     "edit_pack",
     "detect_licenses",
     "refresh_pack",
@@ -2649,15 +2646,10 @@ pub fn dispatch(core: &AppCore, name: &str, args: &serde_json::Value) -> Result<
             core,
             &arg::<asset_catalog::packs::RemovePackRequest>(a, "req")?,
         )?),
-        "restore_pack" => json(restore_pack(
-            core,
-            &arg::<asset_catalog::packs::RestorePackRequest>(a, "req")?,
-        )?),
         "edit_pack" => json(edit_pack(
             core,
             &arg::<asset_catalog::packs::EditPackRequest>(a, "req")?,
         )?),
-        "list_removed_packs" => json(list_removed_packs(core)?),
         "detect_licenses" => json(detect_licenses(
             core,
             opt::<bool>(a, "apply")?.unwrap_or(false),

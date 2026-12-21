@@ -1,10 +1,12 @@
-//! Managing packs: remove, restore, edit, the developer's own packs, and release keys for
+//! Managing packs: remove, re-add, edit, the developer's own packs, and release keys for
 //! releases without a version. Owner: WP-78 (lead). Contract: implementation-plan §19.27.1,
 //! §19.27.2, §19.27.4.
 //!
 //! Removing a pack deletes nothing (Eric, D1): `pack.yaml` records `status: removed`, the pack's
-//! `roots.toml` entry is cleared and the index drops its rows. The ledger stays, so the pack's IDs
-//! and handles stay reserved, and restoring is clearing the status again.
+//! `roots.toml` entry is cleared and the index drops its rows. There is no restore step (Eric,
+//! 2026-12-21 13:45): adding the pack's folder again under the same pack ID brings it back. The
+//! ledger stays hidden in the catalog, so its IDs and handles stay reserved and a re-added pack
+//! keeps them.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,9 +21,7 @@ use asset_core::types::{release_label, PackId, ReleaseVersion};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
-use crate::project::lock::{LockFile, FILE as LOCK_FILE};
 use crate::reader::{map_core, map_data};
-use crate::update::impact::{projects_path, ProjectsToml};
 use crate::CatalogError;
 
 // ------------------------------------------------------------------------------------ DTOs
@@ -32,73 +32,29 @@ use crate::CatalogError;
 #[serde(rename_all = "camelCase")]
 pub struct RemovePackRequest {
     pub pack: String,
-    /// Report only; change nothing.
-    #[serde(default)]
-    pub dry_run: bool,
-    /// The developer confirmed removing a pack that registered projects lock assets of.
-    #[serde(default)]
-    pub confirm_projects: bool,
-}
-
-/// A registered project that locks assets of the pack.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectUse {
-    pub path: String,
-    pub assets: usize,
-}
-
-/// Another pack's `kits.yaml` or `tags.yaml` that names assets of the pack.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct PackReference {
-    pub pack: String,
-    pub file: String,
-    pub ids: usize,
 }
 
 /// `remove_pack` result (§19.27.1).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
-pub struct RemovePackReport {
+pub struct RemovePackResult {
     pub pack: String,
     pub title: String,
-    pub release: String,
-    /// Active assets.
+    /// Active assets hidden by the removal.
     pub assets: usize,
-    pub tombstoned: usize,
-    /// The pack folder recorded on this machine, if any (forgotten on removal).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub root: Option<String>,
-    pub projects: Vec<ProjectUse>,
-    pub references: Vec<PackReference>,
-    /// Staged updates of the pack (kept; they cannot be applied while it is removed).
-    pub staged: Vec<String>,
-    /// The removal was applied.
-    pub removed: bool,
     pub warnings: Vec<String>,
 }
 
-/// `restore_pack` arguments (§19.27.1).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct RestorePackRequest {
-    pub pack: String,
-    /// Folder to check and record, as `pack locate` does.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub root: Option<String>,
-}
-
+/// [`readd_pack`] result (§19.27.1): a removed pack brought back by adding it again.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
-pub struct RestorePackResult {
+pub struct ReaddPackResult {
     pub pack: String,
-    /// The folder was checked and recorded.
+    pub title: String,
+    pub assets: usize,
+    /// The folder was checked against the pack's last release and recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
     pub warnings: Vec<String>,
@@ -129,19 +85,6 @@ pub struct EditPackResult {
     pub pack: String,
     pub changed: bool,
     pub warnings: Vec<String>,
-}
-
-/// A removed pack, for the Packs dialog's "Removed packs" section.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct RemovedPack {
-    pub pack: String,
-    pub title: String,
-    /// `YYYY-MM-DD`
-    pub removed: String,
-    pub release: String,
-    pub assets: usize,
 }
 
 // ------------------------------------------------------------------------------- helpers
@@ -191,19 +134,21 @@ fn sync(catalog: &Path, cfg: &Config, warnings: &mut Vec<String>) {
     }
 }
 
-fn uncommitted(pack: &PackId) -> String {
-    format!("the catalog has an uncommitted change (packs/{pack}/pack.yaml); commit it with git")
-}
-
 /// The message for a pack that was removed (§19.27.1).
 pub fn removed_message(pack: &str, date: Option<&str>) -> String {
     format!(
-        "pack {pack} was removed{}; restore it with 'assetarium-cli pack restore {pack}' or choose another pack ID",
+        "pack {pack} was removed{}; add its folder again to bring it back ('assetarium-cli pack add {pack} --from <DIR>')",
         date.map(|d| format!(" on {d}")).unwrap_or_default()
     )
 }
 
-/// Refuse to work on a removed pack (`pack add` of its slug, `pack update`, licence changes).
+/// Whether the catalog holds `pack` as a removed pack (adding it again re-adds it).
+pub fn is_removed(cfg: &Config, pack: &PackId) -> Result<bool, CatalogError> {
+    let catalog = cfg.catalog()?;
+    Ok(build::pack_removed(catalog, pack.as_str()))
+}
+
+/// Refuse to work on a removed pack (`pack update`, licence changes; `pack add` re-adds instead).
 pub fn refuse_removed(cfg: &Config, pack: &PackId) -> Result<(), CatalogError> {
     let catalog = cfg.catalog()?;
     let path = PackYaml::path_in(catalog, pack);
@@ -219,150 +164,11 @@ pub fn refuse_removed(cfg: &Config, pack: &PackId) -> Result<(), CatalogError> {
     }
 }
 
-// ------------------------------------------------------------------------------- remove
-
-/// Remove a pack from viewing and indexing and forget its folder; delete nothing (§19.27.1).
-pub fn remove_pack(
-    cfg: &Config,
-    req: &RemovePackRequest,
-    clock: &dyn Clock,
-) -> Result<RemovePackReport, CatalogError> {
-    let catalog = cfg.catalog()?.to_path_buf();
-    let pack = pack_id(&req.pack)?;
-    let (yaml_path, y) = load_yaml(&catalog, &pack)?;
-    if y.is_removed() {
-        return Err(CatalogError::Invalid(format!(
-            "pack {pack} is already removed{}",
-            y.removed
-                .as_deref()
-                .map(|d| format!(" (on {d})"))
-                .unwrap_or_default()
-        )));
-    }
-    let ledger = ledger_of(&catalog, &pack)?;
-    let ids: Vec<String> = ledger
-        .as_ref()
-        .map(|l| l.entries.iter().map(|e| e.id.to_string()).collect())
-        .unwrap_or_default();
-    let roots = Roots::load(&cfg.roots).unwrap_or_else(|_| Roots::from_map([]));
-    let mut report = RemovePackReport {
-        pack: pack.to_string(),
-        title: y.title.clone().unwrap_or_else(|| pack.to_string()),
-        release: ledger
-            .as_ref()
-            .map(|l| l.header.release.to_string())
-            .unwrap_or_default(),
-        assets: ledger.as_ref().map_or(0, |l| l.header.active),
-        tombstoned: ledger.as_ref().map_or(0, |l| l.header.tombstoned),
-        root: roots.configured(&pack).map(paths::display_path),
-        projects: project_uses(cfg, &pack),
-        references: references_from_other_packs(&catalog, &pack, &ids),
-        staged: staged_versions(cfg, &pack),
-        removed: false,
-        warnings: Vec::new(),
-    };
-    if !report.staged.is_empty() {
-        report.warnings.push(format!(
-            "staged update(s) {} are kept but cannot be applied while the pack is removed",
-            report.staged.join(", ")
-        ));
-    }
-    if req.dry_run {
-        return Ok(report);
-    }
-    if !report.projects.is_empty() && !req.confirm_projects {
-        let names: Vec<&str> = report.projects.iter().map(|p| p.path.as_str()).collect();
-        return Err(CatalogError::Invalid(format!(
-            "registered project(s) lock assets of pack {pack}: {}; confirm the removal to go on (their assets will be reported as belonging to a removed pack)",
-            names.join(", ")
-        )));
-    }
-
-    let lock = CatalogLock::acquire_default(&catalog).map_err(map_core)?;
-    let date = today(clock);
-    let d = date.clone();
-    PackYaml::update(&yaml_path, move |p| {
-        p.status = Some(PackStatus::Removed);
-        p.removed = Some(d);
-    })
-    .map_err(map_core)?;
-    drop(lock);
-    // Machine-local: forget the folder (Eric: "forgets about that folder").
-    if let Err(e) = paths::clear_root(&cfg.roots, &pack) {
-        report.warnings.push(format!(
-            "the pack's folder could not be forgotten in roots.toml: {e}"
-        ));
-    }
-    sync(&catalog, cfg, &mut report.warnings);
-    report.removed = true;
-    report.warnings.push(uncommitted(&pack));
-    Ok(report)
+fn uncommitted(pack: &PackId) -> String {
+    format!("the catalog has an uncommitted change (packs/{pack}/pack.yaml); commit it with git")
 }
 
-/// Registered projects whose `assets.lock` names assets of `pack`.
-fn project_uses(cfg: &Config, pack: &PackId) -> Vec<ProjectUse> {
-    let Ok(projects) = ProjectsToml::load(&projects_path(cfg)) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for p in &projects.projects {
-        let dir = Path::new(&p.path);
-        let Ok((lock, _)) = LockFile::read(&dir.join(LOCK_FILE)) else {
-            continue;
-        };
-        let n = lock
-            .assets
-            .iter()
-            .filter(|a| a.pack == pack.as_str())
-            .count();
-        if n > 0 {
-            out.push(ProjectUse {
-                path: p.path.clone(),
-                assets: n,
-            });
-        }
-    }
-    out
-}
-
-/// Other packs' `kits.yaml` and `tags.yaml` that name any of `ids` (a text scan: IDs are unique
-/// tokens, so a mention is a reference).
-fn references_from_other_packs(
-    catalog: &Path,
-    pack: &PackId,
-    ids: &[String],
-) -> Vec<PackReference> {
-    if ids.is_empty() {
-        return Vec::new();
-    }
-    let set: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
-    let mut out = Vec::new();
-    let Ok(slugs) = build::list_all_pack_slugs(catalog) else {
-        return out;
-    };
-    for slug in slugs.iter().filter(|s| s.as_str() != pack.as_str()) {
-        for file in ["kits.yaml", "tags.yaml"] {
-            let path = build::packs_dir(catalog).join(slug).join(file);
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let n = text
-                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                .filter(|w| set.contains(w))
-                .collect::<std::collections::BTreeSet<_>>()
-                .len();
-            if n > 0 {
-                out.push(PackReference {
-                    pack: slug.clone(),
-                    file: file.to_owned(),
-                    ids: n,
-                });
-            }
-        }
-    }
-    out
-}
-
+/// Staged updates of `pack` (their versions), so a new release key never takes one's name.
 fn staged_versions(cfg: &Config, pack: &PackId) -> Vec<String> {
     let dir = crate::update::stage::staging_root(cfg).join(pack.as_str());
     let Ok(rd) = std::fs::read_dir(&dir) else {
@@ -383,18 +189,65 @@ fn staged_versions(cfg: &Config, pack: &PackId) -> Vec<String> {
     v
 }
 
-// ------------------------------------------------------------------------------- restore
+// ------------------------------------------------------------------------------- remove
 
-/// Clear the removal and, with a folder, check and record it like `pack locate` (§19.27.1).
-pub fn restore_pack(
+/// Remove a pack from viewing and indexing and forget its folder; delete nothing (§19.27.1).
+pub fn remove_pack(
     cfg: &Config,
-    req: &RestorePackRequest,
-) -> Result<RestorePackResult, CatalogError> {
+    req: &RemovePackRequest,
+    clock: &dyn Clock,
+) -> Result<RemovePackResult, CatalogError> {
     let catalog = cfg.catalog()?.to_path_buf();
     let pack = pack_id(&req.pack)?;
     let (yaml_path, y) = load_yaml(&catalog, &pack)?;
+    if y.is_removed() {
+        return Err(CatalogError::Invalid(format!(
+            "pack {pack} is already removed"
+        )));
+    }
+    let ledger = ledger_of(&catalog, &pack)?;
+    let mut out = RemovePackResult {
+        pack: pack.to_string(),
+        title: y.title.clone().unwrap_or_else(|| pack.to_string()),
+        assets: ledger.as_ref().map_or(0, |l| l.header.active),
+        warnings: Vec::new(),
+    };
+    let lock = CatalogLock::acquire_default(&catalog).map_err(map_core)?;
+    let date = today(clock);
+    PackYaml::update(&yaml_path, move |p| {
+        p.status = Some(PackStatus::Removed);
+        p.removed = Some(date);
+    })
+    .map_err(map_core)?;
+    drop(lock);
+    // Machine-local: forget the folder (Eric: "forgets about that folder").
+    if let Err(e) = paths::clear_root(&cfg.roots, &pack) {
+        out.warnings.push(format!(
+            "the pack's folder could not be forgotten in roots.toml: {e}"
+        ));
+    }
+    sync(&catalog, cfg, &mut out.warnings);
+    Ok(out)
+}
+
+// ------------------------------------------------------------------------------- re-add
+
+/// Bring a removed pack back (`pack add` of its pack ID, §19.27.1): clear the removal and, with a
+/// folder, check it against the pack's last release and record it, as `pack locate` does. The
+/// pack keeps its asset IDs, handles, tags and licence. A folder that does not match the last
+/// release is not recorded: the pack comes back without a folder and a warning says to update it
+/// from that folder.
+pub fn readd_pack(
+    cfg: &Config,
+    pack: &PackId,
+    from: Option<&Path>,
+) -> Result<ReaddPackResult, CatalogError> {
+    let catalog = cfg.catalog()?.to_path_buf();
+    let (yaml_path, y) = load_yaml(&catalog, pack)?;
     if !y.is_removed() {
-        return Err(CatalogError::Invalid(format!("pack {pack} is not removed")));
+        return Err(CatalogError::Invalid(format!(
+            "pack {pack} is already in this catalog; choose another pack ID or update it"
+        )));
     }
     let lock = CatalogLock::acquire_default(&catalog).map_err(map_core)?;
     PackYaml::update(&yaml_path, |p| {
@@ -403,54 +256,31 @@ pub fn restore_pack(
     })
     .map_err(map_core)?;
     drop(lock);
-    let mut out = RestorePackResult {
+    let ledger = ledger_of(&catalog, pack)?;
+    let mut out = ReaddPackResult {
         pack: pack.to_string(),
+        title: y.title.clone().unwrap_or_else(|| pack.to_string()),
+        assets: ledger.as_ref().map_or(0, |l| l.header.active),
         root: None,
         warnings: Vec::new(),
     };
-    match req.root.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
-        Some(dir) => match crate::ingest::pack_locate(cfg, &pack, Path::new(dir)) {
+    match from {
+        Some(dir) => match crate::ingest::pack_locate(cfg, pack, dir) {
             Ok(r) => out.root = Some(r.root),
             Err(e) => {
                 out.warnings.push(format!(
-                    "the pack is restored without a folder: {e}; point it at its folder with 'assetarium-cli pack locate {pack} <DIR>'"
+                    "the folder does not match the pack's last release ({e}), so it was not recorded; bring in its files with 'assetarium-cli pack update {pack} --from <DIR>' (Packs → Update…)"
                 ));
                 sync(&catalog, cfg, &mut out.warnings);
             }
         },
-        None => sync(&catalog, cfg, &mut out.warnings),
-    }
-    out.warnings.push(uncommitted(&pack));
-    Ok(out)
-}
-
-/// Removed packs, newest removal first (§19.27.1).
-pub fn list_removed(cfg: &Config) -> Result<Vec<RemovedPack>, CatalogError> {
-    let catalog = cfg.catalog()?.to_path_buf();
-    let mut out = Vec::new();
-    for slug in build::list_all_pack_slugs(&catalog).map_err(map_data)? {
-        let Ok(pack) = slug.parse::<PackId>() else {
-            continue;
-        };
-        let Ok((_, y)) = load_yaml(&catalog, &pack) else {
-            continue;
-        };
-        if !y.is_removed() {
-            continue;
+        None => {
+            out.warnings.push(format!(
+                "it is back without a folder; point it at its folder with 'assetarium-cli pack locate {pack} <DIR>'"
+            ));
+            sync(&catalog, cfg, &mut out.warnings);
         }
-        let ledger = ledger_of(&catalog, &pack).ok().flatten();
-        out.push(RemovedPack {
-            title: y.title.clone().unwrap_or_else(|| slug.clone()),
-            removed: y.removed.clone().unwrap_or_default(),
-            release: ledger
-                .as_ref()
-                .map(|l| l.header.release.to_string())
-                .unwrap_or_default(),
-            assets: ledger.as_ref().map_or(0, |l| l.header.active),
-            pack: slug,
-        });
     }
-    out.sort_by(|a, b| b.removed.cmp(&a.removed).then_with(|| a.pack.cmp(&b.pack)));
     Ok(out)
 }
 
@@ -478,7 +308,7 @@ pub fn removed_pack_of(catalog: &Path, id: &str) -> Option<(String, Option<Strin
 /// `NotFound` text for an asset of a removed pack (§19.27.1).
 pub fn removed_asset_message(id: &str, pack: &str, date: Option<&str>) -> String {
     format!(
-        "asset {id} belongs to pack {pack}, removed{}; restore the pack with 'assetarium-cli pack restore {pack}'",
+        "asset {id} belongs to pack {pack}, removed{}; add the pack's folder again to bring it back",
         date.map(|d| format!(" on {d}")).unwrap_or_default()
     )
 }

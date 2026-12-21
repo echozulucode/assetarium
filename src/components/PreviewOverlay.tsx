@@ -108,6 +108,11 @@ function Overlay({ id }: { id: string }) {
   return (
     <div className="fixed inset-0 z-[80] flex flex-col bg-[var(--viewer-dark)]" role="dialog" aria-modal="true" aria-label="Full-screen preview" data-testid="preview-overlay" data-preview-id={id}>
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-bg/90 px-3 backdrop-blur-sm">
+        {/* Close sits at the left, away from the window's own close button above the right end. */}
+        <button type="button" aria-label="Close (Esc)" title="Close (Esc)" onClick={close} data-testid="preview-close" className="focus-ring flex h-7 shrink-0 items-center gap-1 rounded-[6px] pr-2 pl-1.5 text-[12px] font-medium text-fg-muted hover:bg-surface-2 hover:text-fg">
+          <X size={15} /> Close
+        </button>
+        <span className="h-5 w-px shrink-0 bg-line" aria-hidden />
         {d && <KindIcon kind={d.kind} media={d.media} size={15} />}
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13.5px] font-semibold text-fg" data-testid="preview-name">
@@ -137,9 +142,6 @@ function Overlay({ id }: { id: string }) {
         </OverlayButton>
         <OverlayButton label="Window full screen (F11)" onClick={() => void toggleWindowFullscreen()}>
           <Expand size={14} />
-        </OverlayButton>
-        <OverlayButton label="Close (Esc)" onClick={close}>
-          <X size={15} />
         </OverlayButton>
       </header>
       <div className="flex min-h-0 flex-1">

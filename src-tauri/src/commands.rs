@@ -357,15 +357,8 @@ pub async fn set_hidden_formats(core: Core<'_>, formats: Vec<String>) -> R<Vec<S
 pub async fn remove_pack(
     core: Core<'_>,
     req: asset_catalog::packs::RemovePackRequest,
-) -> R<asset_catalog::packs::RemovePackReport> {
+) -> R<asset_catalog::packs::RemovePackResult> {
     blocking(&core, move |c| cmd::remove_pack(c, &req)).await
-}
-#[tauri::command]
-pub async fn restore_pack(
-    core: Core<'_>,
-    req: asset_catalog::packs::RestorePackRequest,
-) -> R<asset_catalog::packs::RestorePackResult> {
-    blocking(&core, move |c| cmd::restore_pack(c, &req)).await
 }
 #[tauri::command]
 pub async fn edit_pack(
@@ -373,10 +366,6 @@ pub async fn edit_pack(
     req: asset_catalog::packs::EditPackRequest,
 ) -> R<asset_catalog::packs::EditPackResult> {
     blocking(&core, move |c| cmd::edit_pack(c, &req)).await
-}
-#[tauri::command]
-pub async fn list_removed_packs(core: Core<'_>) -> R<Vec<asset_catalog::packs::RemovedPack>> {
-    blocking(&core, cmd::list_removed_packs).await
 }
 #[tauri::command]
 pub async fn detect_licenses(

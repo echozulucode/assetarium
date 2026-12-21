@@ -2,11 +2,11 @@
 // folder can be located again (`pack locate`: a sample of files is checked by size and hash first).
 // WP-71U: each pack's license with Edit… (PackLicenseDialog, shown in place of this list).
 // WP-78 (§19.27): own packs, detected licences, Check licences, the pack menu on every row
-// (right-click or ⋯), a filter, and Removed packs with Restore (nothing is ever deleted).
-import { ArchiveRestore, CircleCheck, ClipboardList, Ellipsis, FolderOpen, FolderSearch, Layers, LoaderCircle, PackagePlus, RefreshCcwDot, ScanSearch, Search } from "lucide-react";
+// (right-click or ⋯) and a filter. A removed pack comes back by adding its folder again.
+import { CircleCheck, ClipboardList, Ellipsis, FolderOpen, FolderSearch, Layers, LoaderCircle, PackagePlus, RefreshCcwDot, ScanSearch, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../api/errors";
-import type { DetectOutcome, PackInfo, RemovedPack } from "../api/types";
+import type { DetectOutcome, PackInfo } from "../api/types";
 import { backend } from "../app/backendRef";
 import { useDialogs } from "../app/dialogs";
 import { clipText, formatCount } from "../lib/format";
@@ -37,7 +37,6 @@ function Dialog() {
   const [packs, setPacks] = useState<PackInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [locating, setLocating] = useState<string | null>(null);
-  const [removed, setRemoved] = useState<RemovedPack[]>([]);
   const [filter, setFilter] = useState("");
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<DetectOutcome[] | null>(null);
@@ -51,10 +50,6 @@ function Dialog() {
       .listPacks()
       .then((p) => live && (setPacks(p), setError(null)))
       .catch((e) => live && setError(errorMessage(e)));
-    backend()
-      .listRemovedPacks()
-      .then((r) => live && setRemoved(r))
-      .catch(() => live && setRemoved([]));
     return () => {
       live = false;
     };
@@ -139,7 +134,6 @@ function Dialog() {
           </tbody>
         </table>
       )}
-      {removed.length > 0 && <RemovedSection removed={removed} />}
     </Modal>
   );
 }
@@ -319,71 +313,6 @@ function CheckSummary({ out, onClose }: { out: DetectOutcome[]; onClose: () => v
           </li>
         ))}
       </ul>
-    </div>
-  );
-}
-
-function RemovedSection({ removed }: { removed: RemovedPack[] }) {
-  return (
-    <div className="mt-4" data-testid="removed-packs">
-      <div className="mb-1 text-[11px] font-semibold tracking-wide text-fg-subtle uppercase">Removed packs</div>
-      <div className="mb-2 text-[12px] text-fg-subtle">Hidden from search and the app. Their files and catalog entries were kept; restoring brings them back with the same asset IDs.</div>
-      {removed.map((r) => (
-        <RemovedRow key={r.pack} r={r} />
-      ))}
-    </div>
-  );
-}
-
-function RemovedRow({ r }: { r: RemovedPack }) {
-  const [dir, setDir] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const desktop = backend().kind === "tauri";
-  const restore = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await backend().restorePack({ pack: r.pack, ...(dir.trim() ? { root: dir.trim() } : {}) });
-      const warn = res.warnings.find((w) => w.startsWith("the pack is restored without a folder"));
-      if (warn) toast.info(`${r.title} restored without a folder`, warn);
-      else toast.success(`${r.title} restored`, res.root ? `Folder: ${res.root}` : "Point it at its folder with Locate… to browse its files.");
-      void useApp.getState().refresh();
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="border-t border-line py-2" data-removed-pack={r.pack}>
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-medium text-fg">{clipText(r.title, 120)}</div>
-          <div className="font-mono text-[11px] text-fg-subtle">
-            {r.pack} · {releaseLabel(r.release)} · {formatCount(r.assets)} assets · removed {r.removed}
-          </div>
-        </div>
-        <input aria-label={`Folder of ${r.pack}`} value={dir} onChange={(e) => setDir(e.target.value)} placeholder="Folder (optional)" spellCheck={false} className={`${inputCls} w-56 font-mono`} />
-        {desktop && (
-          <button
-            type="button"
-            className={btnOutline}
-            onClick={() =>
-              void backend()
-                .pickFolder(`The folder of ${r.pack}`)
-                .then((d) => d && setDir(d))
-                .catch((e) => setError(errorMessage(e)))
-            }
-          >
-            <FolderOpen size={13} />
-          </button>
-        )}
-        <button type="button" disabled={busy} onClick={() => void restore()} className={btnOutline} data-testid={`restore-${r.pack}`}>
-          {busy ? <LoaderCircle size={13} className="spin" /> : <ArchiveRestore size={13} />} Restore
-        </button>
-      </div>
-      {error && <Alert tone="danger">{error}</Alert>}
     </div>
   );
 }

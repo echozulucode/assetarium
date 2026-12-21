@@ -23,11 +23,8 @@ import type {
   DetectOutcome,
   EditPackRequest,
   EditPackResult,
-  RemovedPack,
-  RemovePackReport,
+  RemovePackResult,
   RemovePackRequest,
-  RestorePackRequest,
-  RestorePackResult,
   AddListingRequest,
   ApplyUpdateRequest,
   CliInfo,
@@ -719,7 +716,17 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       const blocking = pf.notes.find((n) => n.blocking);
       if (blocking) throw new BackendFault("denied", blocking.message);
       if (packList().some((p) => p.pack === req.pack)) throw new BackendFault("denied", `pack ${req.pack} is already in this catalog; choose another pack ID (or use Update pack for a new release)`);
-      if (removedPacks.has(req.pack)) throw new BackendFault("denied", `pack ${req.pack} was removed on ${removedPacks.get(req.pack)!.date}; restore it with 'assetarium-cli pack restore ${req.pack}' or choose another pack ID`);
+      // Adding a removed pack's ID again brings it back with its asset IDs (§19.27.1).
+      const gone = removedPacks.get(req.pack);
+      if (gone) {
+        removedPacks.delete(req.pack);
+        const matches = !/wrong|other/i.test(req.dir);
+        if (matches) roots.set(req.pack, req.dir);
+        const note = matches ? "" : `; the folder does not match the pack's last release, so it was not recorded; bring in its files with Update…`;
+        const job = setJob("pack", { state: "done", done: 0, total: 0, pack: req.pack, message: `re-added ${req.pack}: ${gone.pack.assets} assets, same asset IDs${note}` });
+        backend.__bump();
+        return job;
+      }
       // No version is valid (§19.27.4): the release gets the key 0+YYYYMMDD.
       const version = req.version.trim() || `0+${today().replace(/-/g, "")}`;
       const files = Math.min(pf.files, 4000);
@@ -994,53 +1001,19 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     },
 
     // Pack management and licence detection (contract v5 §19.27, WP-78). Nothing is deleted.
-    async removePack(req: RemovePackRequest): Promise<RemovePackReport> {
+    async removePack(req: RemovePackRequest): Promise<RemovePackResult> {
       await pause();
       need();
       const p = packList().find((x) => x.pack === req.pack);
       if (!p) {
-        if (removedPacks.has(req.pack)) throw new BackendFault("invalid", `pack ${req.pack} is already removed (on ${removedPacks.get(req.pack)!.date})`);
+        if (removedPacks.has(req.pack)) throw new BackendFault("invalid", `pack ${req.pack} is already removed`);
         throw new BackendFault("not_found", `no pack ${req.pack} in the catalog`);
       }
-      const projects = /dungeon/.test(req.pack) ? [{ path: "D:\\games\\crypt-crawler", assets: 12 }] : [];
-      const report: RemovePackReport = {
-        pack: p.pack,
-        title: p.title,
-        release: p.release,
-        assets: p.assets,
-        tombstoned: 0,
-        ...(roots.get(p.pack) ? { root: roots.get(p.pack) } : {}),
-        projects,
-        references: [],
-        staged: staged.get(p.pack) ? [staged.get(p.pack)!.to] : [],
-        removed: false,
-        warnings: [],
-      };
-      if (req.dryRun) return report;
       catalogJobIdle();
-      if (projects.length && !req.confirmProjects) throw new BackendFault("invalid", `registered project(s) lock assets of pack ${p.pack}: ${projects.map((x) => x.path).join(", ")}; confirm the removal to go on`);
       removedPacks.set(p.pack, { date: today(), root: roots.get(p.pack), pack: p });
       roots.delete(p.pack);
       backend.__bump();
-      return { ...report, removed: true, warnings: [`the catalog has an uncommitted change (packs/${p.pack}/pack.yaml); commit it with git`] };
-    },
-    async restorePack(req: RestorePackRequest): Promise<RestorePackResult> {
-      await pause();
-      need();
-      if (!removedPacks.has(req.pack)) throw new BackendFault("invalid", `pack ${req.pack} is not removed`);
-      removedPacks.delete(req.pack);
-      const warnings: string[] = [];
-      let root: string | undefined;
-      if (req.root?.trim()) {
-        if (/wrong|other/i.test(req.root)) warnings.push(`the pack is restored without a folder: 9 of 64 sampled file(s) do not match pack ${req.pack}; point it at its folder with 'assetarium-cli pack locate ${req.pack} <DIR>'`);
-        else {
-          root = req.root.trim();
-          roots.set(req.pack, root);
-        }
-      }
-      warnings.push(`the catalog has an uncommitted change (packs/${req.pack}/pack.yaml); commit it with git`);
-      backend.__bump();
-      return { pack: req.pack, ...(root ? { root } : {}), warnings };
+      return { pack: p.pack, title: p.title, assets: p.assets, warnings: [] };
     },
     async editPack(req: EditPackRequest): Promise<EditPackResult> {
       await pause();
@@ -1070,11 +1043,6 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
         backend.__bump();
       }
       return { pack: p.pack, changed, warnings };
-    },
-    async listRemovedPacks(): Promise<RemovedPack[]> {
-      await pause();
-      need();
-      return [...removedPacks.values()].map(({ date, pack }) => ({ pack: pack.pack, title: pack.title, removed: date, release: pack.release, assets: pack.assets }));
     },
     async detectLicenses(apply, missingOnly): Promise<DetectOutcome[]> {
       await pause();

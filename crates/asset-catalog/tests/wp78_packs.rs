@@ -1,4 +1,4 @@
-//! WP-78 (contract v5 §19.27): removing, restoring and editing packs; the developer's own packs;
+//! WP-78 (contract v5 §19.27): removing, re-adding and editing packs; the developer's own packs;
 //! releases without a version; licences recorded from a pack's own licence file.
 //! Behaviour: features/catalog/pack_management.feature, features/ingest/pack_licences.feature,
 //! features/ingest/pack_ingest.feature (no version). Synthetic files only.
@@ -12,7 +12,7 @@ use std::path::Path;
 
 use asset_catalog::ingest::{self, PackAddRequest};
 use asset_catalog::license;
-use asset_catalog::packs::{self, EditPackRequest, RemovePackRequest, RestorePackRequest};
+use asset_catalog::packs::{self, EditPackRequest, RemovePackRequest};
 use asset_catalog::CatalogError;
 use asset_core::clock::FixedClock;
 use asset_core::id::IdMinter;
@@ -104,20 +104,12 @@ fn ids(e: &Env, pack: &str) -> Vec<String> {
     v
 }
 
-fn remove(e: &Env, pack: &str, dry_run: bool) -> Result<packs::RemovePackReport, CatalogError> {
-    packs::remove_pack(
-        &e.cfg,
-        &RemovePackRequest {
-            pack: pack.into(),
-            dry_run,
-            confirm_projects: false,
-        },
-        &clock(),
-    )
+fn remove(e: &Env, pack: &str) -> Result<packs::RemovePackResult, CatalogError> {
+    packs::remove_pack(&e.cfg, &RemovePackRequest { pack: pack.into() }, &clock())
 }
 
 #[test]
-fn remove_hides_the_pack_and_deletes_nothing_and_restore_brings_it_back() {
+fn remove_hides_the_pack_and_deletes_nothing_and_adding_it_again_brings_it_back() {
     let e = Env::new();
     e.add_pack("keep", &files());
     e.add_pack("gone", &files());
@@ -128,17 +120,9 @@ fn remove_hides_the_pack_and_deletes_nothing_and_restore_brings_it_back() {
     let folder_before = tree(&e.pack_dir("gone"));
     let yaml_before = fs::read(catalog.join("packs/gone/pack.yaml")).unwrap();
 
-    // The report first: nothing changes.
-    let dry = remove(&e, "gone", true).unwrap();
-    assert!(!dry.removed);
-    assert_eq!(dry.assets, before_ids.len());
-    assert!(dry.root.is_some());
-    assert_eq!(tree(&catalog), catalog_before);
-    assert_eq!(ids(&e, "gone"), before_ids);
-
     // Remove: hidden from search and listings; the folder is forgotten; nothing is deleted.
-    let r = remove(&e, "gone", false).unwrap();
-    assert!(r.removed);
+    let r = remove(&e, "gone").unwrap();
+    assert_eq!((r.pack.as_str(), r.assets), ("gone", before_ids.len()));
     let reader = e.reader();
     assert!(e.assets(&reader, "gone").is_empty());
     assert_eq!(e.assets(&reader, "keep").len(), before_ids.len());
@@ -172,12 +156,7 @@ fn remove_hides_the_pack_and_deletes_nothing_and_restore_brings_it_back() {
         yaml.contains("status: removed") && yaml.contains("2026-12-21"),
         "{yaml}"
     );
-    let removed = packs::list_removed(&e.cfg).unwrap();
-    assert_eq!(removed.len(), 1);
-    assert_eq!(
-        (removed[0].pack.as_str(), removed[0].removed.as_str()),
-        ("gone", "2026-12-21")
-    );
+    assert!(packs::is_removed(&e.cfg, &"gone".parse().unwrap()).unwrap());
 
     // An asset of the removed pack is named as such, not as unknown.
     let err = reader.asset(&before_ids[0]).unwrap_err().to_string();
@@ -185,81 +164,39 @@ fn remove_hides_the_pack_and_deletes_nothing_and_restore_brings_it_back() {
         err.contains("removed") && err.contains("pack gone"),
         "{err}"
     );
-    // A second removal, an add of the slug and an update are refused.
-    assert!(matches!(
-        remove(&e, "gone", false),
-        Err(CatalogError::Invalid(_))
-    ));
-    let again = ingest::pack_add_with(
-        &e.cfg,
-        &PackAddRequest {
-            pack: "gone".parse().unwrap(),
-            from: e.pack_dir("gone"),
-            version: "2.0.0".parse().unwrap(),
-            title: None,
-            publisher: None,
-            license: None,
-            rules: None,
-            sha256: false,
-            ignore: vec![],
-        },
-        &clock(),
-        &mut IdMinter::seeded(9),
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(
-        again.contains("was removed") && again.contains("pack restore"),
-        "{again}"
-    );
+    // A second removal is refused; a plain add of the slug points to adding it again.
+    assert!(matches!(remove(&e, "gone"), Err(CatalogError::Invalid(_))));
 
-    // Restore with its folder: the same IDs, the folder checked and recorded again.
-    let res = packs::restore_pack(
-        &e.cfg,
-        &RestorePackRequest {
-            pack: "gone".into(),
-            root: Some(e.pack_dir("gone").to_string_lossy().into_owned()),
-        },
-    )
-    .unwrap();
+    // Adding its folder again: the same IDs, the folder checked and recorded again.
+    let res =
+        packs::readd_pack(&e.cfg, &"gone".parse().unwrap(), Some(&e.pack_dir("gone"))).unwrap();
     assert!(res.root.is_some(), "{:?}", res.warnings);
+    assert_eq!(res.assets, before_ids.len());
     assert_eq!(ids(&e, "gone"), before_ids);
     assert_eq!(
         fs::read(catalog.join("packs/gone/pack.yaml")).unwrap(),
         yaml_before
     );
-    assert!(packs::list_removed(&e.cfg).unwrap().is_empty());
+    assert!(!packs::is_removed(&e.cfg, &"gone".parse().unwrap()).unwrap());
     assert!(matches!(
-        packs::restore_pack(
-            &e.cfg,
-            &RestorePackRequest {
-                pack: "gone".into(),
-                root: None
-            }
-        ),
+        packs::readd_pack(&e.cfg, &"gone".parse().unwrap(), None),
         Err(CatalogError::Invalid(_))
     ));
 }
 
 #[test]
-fn restoring_at_a_wrong_folder_restores_without_a_folder() {
+fn adding_a_removed_pack_from_a_different_folder_brings_it_back_without_a_folder() {
     let e = Env::new();
     e.add_pack("aa", &files());
     e.write("other", "x.txt", b"something else");
-    remove(&e, "aa", false).unwrap();
-    let res = packs::restore_pack(
-        &e.cfg,
-        &RestorePackRequest {
-            pack: "aa".into(),
-            root: Some(e.pack_dir("other").to_string_lossy().into_owned()),
-        },
-    )
-    .unwrap();
+    remove(&e, "aa").unwrap();
+    let res =
+        packs::readd_pack(&e.cfg, &"aa".parse().unwrap(), Some(&e.pack_dir("other"))).unwrap();
     assert!(res.root.is_none());
     assert!(
         res.warnings
             .iter()
-            .any(|w| w.starts_with("the pack is restored without a folder")),
+            .any(|w| w.starts_with("the folder does not match the pack's last release")),
         "{:?}",
         res.warnings
     );
@@ -277,7 +214,7 @@ fn a_removed_packs_ids_are_never_issued_again() {
     // Same files, same seeded minter: without the reservation the new pack would draw the same IDs.
     e.add_pack("first", &files());
     let first = ids(&e, "first");
-    remove(&e, "first", false).unwrap();
+    remove(&e, "first").unwrap();
     e.add_pack("second", &files());
     let second = ids(&e, "second");
     assert_eq!(first.len(), second.len());
