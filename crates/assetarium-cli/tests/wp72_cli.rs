@@ -17,9 +17,7 @@ fn taxonomy_lists_formats_alphabetically_with_hidden() {
     let e = Env::new();
     pack::add_mixed_pack(&e);
     // No `[search] hidden_formats` key: the default (meta, txt, url, xml; §19.26.1).
-    if !pack::hidden_formats_default(&e) {
-        return;
-    }
+    pack::hidden_formats_default(&e);
     let o = e.run(&["taxonomy", "--json"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
     let v = o.json();

@@ -142,8 +142,9 @@ fn job_refreshes_once_not_per_commit() {
         &fx.root.join("src/late"),
         &[("Late/y.gltf".into(), b"{}".to_vec())],
     );
-    add_pack(&fx.cfg, "late", &fx.root.join("src/late"), "1.0.0", 30);
+    // The refresher can observe the new generation before add_pack returns.
     let n = changed(&rec);
+    add_pack(&fx.cfg, "late", &fx.root.join("src/late"), "1.0.0", 30);
     let t = Instant::now();
     while changed(&rec) == n {
         assert!(
@@ -152,6 +153,8 @@ fn job_refreshes_once_not_per_commit() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+    let state = commands::get_app_state(&core).unwrap();
+    assert_eq!(state.catalog.unwrap().packs.len(), 6);
     core.shutdown();
 }
 

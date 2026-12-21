@@ -135,8 +135,9 @@ fn pack_add_builds_the_catalog_and_never_writes_into_the_pack() {
         }
     }
     // The root went to roots.toml only.
-    let roots = fs::read_to_string(&env.cfg.roots).unwrap();
-    assert!(roots.contains("[packs.fixture]") && roots.contains(src.to_str().unwrap()));
+    // Compare the decoded path, independent of TOML quoting and Windows separators.
+    let roots = paths::Roots::load(&env.cfg.roots).unwrap();
+    assert_eq!(roots.root(&"fixture".parse().unwrap()).unwrap(), src);
 }
 
 #[test]
@@ -475,7 +476,7 @@ fn pack_locate_verifies_a_sample_then_writes_the_root() {
     pack::write_pack(&copy);
     let ok = ingest::pack_locate(&env.cfg, &pack, &copy).unwrap();
     assert_eq!(ok.verified, 10);
-    assert_eq!(ok.root, copy.display().to_string());
+    assert_eq!(ok.root, paths::display_path(&copy));
     let roots = paths::Roots::load(&env.cfg.roots).unwrap();
     assert_eq!(roots.root(&pack).unwrap(), copy.as_path());
 
@@ -608,11 +609,9 @@ fn doctor_finds_problems() {
         ),
     )
     .unwrap();
-    fs::write(
-        &env.cfg.roots,
-        "assetarium = 1\n[packs.ghost]\npath = '/definitely/not/here'\n",
-    )
-    .unwrap();
+    fs::write(&env.cfg.roots, "assetarium = 1\n").unwrap();
+    let missing = env.tmp.path().join("missing");
+    paths::set_root(&env.cfg.roots, &"ghost".parse().unwrap(), &missing).unwrap();
     let d = reader::doctor(&env.cfg).unwrap();
     let codes: Vec<&str> = d.problems.iter().map(|p| p.code.as_str()).collect();
     for want in ["pending_manifest", "no_root", "root_unknown_pack"] {

@@ -236,27 +236,26 @@ fn set_root_keeps_comments_and_updates() {
         "# machine roots\nassetarium = 1\n\n# kaykit\n[packs.p1]\npath = '/old' # was here\nverified = 5\n",
     )
     .unwrap();
-    set_root(&toml, &pid("p1"), Path::new("/new/place")).unwrap();
-    set_root(&toml, &pid("p2"), Path::new("/second")).unwrap();
+    let first = b.join("new/place");
+    let second = b.join("second");
+    set_root(&toml, &pid("p1"), &first).unwrap();
+    set_root(&toml, &pid("p2"), &second).unwrap();
     let s = std::fs::read_to_string(&toml).unwrap();
     assert!(s.contains("# machine roots"), "{s}");
     assert!(s.contains("# kaykit"), "{s}");
     assert!(s.contains("# was here"), "{s}");
     assert!(s.contains("verified = 5"), "{s}");
-    assert!(s.contains("/new/place") && !s.contains("/old"), "{s}");
+    assert!(!s.contains("/old"), "{s}");
     let roots = Roots::load(&toml).unwrap();
-    assert_eq!(
-        roots.configured(&pid("p1")).unwrap(),
-        Path::new("/new/place")
-    );
-    assert_eq!(roots.configured(&pid("p2")).unwrap(), Path::new("/second"));
+    assert_eq!(roots.configured(&pid("p1")).unwrap(), first);
+    assert_eq!(roots.configured(&pid("p2")).unwrap(), second);
 }
 
 #[test]
 fn set_root_creates_file_with_version() {
     let (_td, b) = base();
     let toml = b.join("sub-roots.toml");
-    set_root(&toml, &pid("p1"), Path::new("/x")).unwrap();
+    set_root(&toml, &pid("p1"), &b.join("x")).unwrap();
     let s = std::fs::read_to_string(&toml).unwrap();
     assert!(s.starts_with("assetarium = 1"), "{s}");
     assert!(Roots::load(&toml).is_ok());
@@ -306,7 +305,7 @@ mod windows {
             deep.push("d".repeat(30));
             relp.push("d".repeat(30));
         }
-        let verbatim = PathBuf::from(format!(r"\\?\{}", deep.display()));
+        let verbatim = deep; // base() is already canonical on Windows.
         std::fs::create_dir_all(&verbatim).unwrap();
         std::fs::write(verbatim.join("deep.png"), b"D").unwrap();
         let roots = Roots::from_map([(pid("p1"), pack)]);
@@ -319,7 +318,7 @@ mod windows {
         assert!(r.exists);
         assert!(r.path.to_string_lossy().len() > 260);
         assert!(display_path(&r.path).starts_with(r"\\?\"));
-        let short = resolve(&roots, &pid("p1"), &rel(&format!("{}", relp[0]))).unwrap();
+        let short = resolve(&roots, &pid("p1"), &rel(&relp[0])).unwrap();
         assert!(!display_path(&short.path).starts_with(r"\\?\"));
     }
 

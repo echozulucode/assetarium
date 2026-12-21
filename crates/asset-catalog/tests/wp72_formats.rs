@@ -30,7 +30,8 @@ use asset_core::search::catalog::{Filters, Level, SearchRequest};
 use asset_core::search::lists::Taxonomy;
 use env::Env;
 
-/// The read hook is process-wide: tests that install it run one at a time.
+/// The read hook is process-wide. Every preview and analysis reader in this
+/// binary must participate, including tests that do not install a hook.
 static HOOK: Mutex<()> = Mutex::new(());
 
 fn req() -> AnalyzeRequest {
@@ -571,6 +572,7 @@ fn names_ids(e: &Env) -> BTreeMap<String, String> {
 /// Needs WP-72A (renderers and analyzers).
 #[test]
 fn with_72a_previews_render_every_new_format() {
+    let _guard = HOOK.lock().unwrap_or_else(|e| e.into_inner());
     let e = Env::new();
     mixed(&e);
     let r = e.reader();
@@ -671,6 +673,7 @@ fn with_72a_previews_render_every_new_format() {
 /// of the new formats fail on the stubs and are counted, never escape as panics).
 #[test]
 fn mixed_format_jobs_complete() {
+    let _guard = HOOK.lock().unwrap_or_else(|e| e.into_inner());
     let e = Env::new();
     mixed(&e);
     let a = analyze(&e.cfg, &req(), &|_| {}).unwrap();
@@ -699,6 +702,7 @@ fn mixed_format_jobs_complete() {
 /// Needs WP-72A (the `tiled` analyzer gives the analysis-row path).
 #[test]
 fn with_72a_dependency_keys_cover_the_tileset_image() {
+    let _guard = HOOK.lock().unwrap_or_else(|e| e.into_inner());
     let e = Env::new();
     let pack = |sheet: Vec<u8>| -> Vec<(&'static str, Vec<u8>)> {
         vec![
@@ -756,10 +760,8 @@ fn with_72a_dependency_keys_cover_the_tileset_image() {
     assert!(v.raster && v.deps.is_empty());
 }
 
-/// Runs on the stubs: deps come from the source bytes when there is no analysis row
-/// (`asset_analyze::deps`, WP-72A) — on the stubs that call panics, so this test checks only
-/// what needs no analyzer: the cache-only path never reads, and returns `None` for a
-/// dependency format without a row.
+/// A cache lookup without an analysis row must return None without reading a pack.
+/// A subsequent uncached view establishes that the read hook is active.
 #[test]
 fn cache_only_path_never_reads_for_dependency_formats() {
     let _g = HOOK.lock().unwrap_or_else(|e| e.into_inner());
@@ -777,13 +779,19 @@ fn cache_only_path_never_reads_for_dependency_formats() {
         assert!(svc.cached(&r, &ids[name], 128).unwrap().is_none(), "{name}");
     }
     assert!(svc.cached_view(&r, &ids["icon"], 1024).unwrap().is_none());
+    let cached_reads = std::mem::take(&mut *log.lock().unwrap());
+    // Positive control: resolving a fresh TMX view must exercise the same hook.
+    let view = format_view(&r, &ids["level"]);
     set_read_hook(None);
-    assert!(log.lock().unwrap().is_empty(), "{:?}", log.lock().unwrap());
+    assert!(cached_reads.is_empty(), "{cached_reads:?}");
+    assert!(view.unwrap().is_some());
+    assert!(log.lock().unwrap().iter().any(|p| p.starts_with(e.base())));
 }
 
 /// Needs WP-72A (`unitymat` and `tiled` analyzers, renderers).
 #[test]
 fn with_72a_unity_guid_resolves_through_meta_files() {
+    let _guard = HOOK.lock().unwrap_or_else(|e| e.into_inner());
     let e = Env::new();
     let other_guid = "fedcba9876543210fedcba9876543210";
     e.add_pack(

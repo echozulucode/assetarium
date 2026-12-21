@@ -482,3 +482,16 @@ issues:
     attempts: []
     resolution: null
     lesson: null
+  - id: 36
+    date: 2026-12-21
+    title: "Windows W1 portability and fixture isolation failures"
+    status: resolved
+    description: |
+      Twenty cases failed in the Windows workspace. A paired replay reproduced fourteen on
+      both dependency sets. The CLI fixture could use the normal Windows data directory.
+    attempts:
+      - date: 2026-12-21
+        action: "Replay individual cases, the concurrent preview group and the complete Windows gate"
+        outcome: "All initial failures passed. The full run also exposed a read-hook race and a slow render."
+    resolution: "Isolated Windows CLI data, fixed path and test fixture assumptions, measured native process counters, coordinated preview readers and optimized full-frame fills. W1 passed locally."
+    lesson: "Check actual child output locations and repeat the full concurrent test binary after a focused pass."

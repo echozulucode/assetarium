@@ -245,7 +245,7 @@ fn windows_long_path_is_served() {
         d.push("d".repeat(30));
     }
     // Verbatim prefix lifts the 260 limit.
-    let verbatim = PathBuf::from(format!(r"\\?\{}", d.display()));
+    let verbatim = d; // fixture() already canonicalized the root.
     std::fs::create_dir_all(&verbatim).unwrap();
     std::fs::write(verbatim.join("deep.png"), b"DEEP").unwrap();
     let url = format!("/p1/{}/deep.png", vec!["d".repeat(30); 12].join("/"));

@@ -85,9 +85,7 @@ async fn txt_only_asset_is_hidden_by_default_and_shown_on_request() {
     let e = Env::new();
     add_txt_pack(&e);
     // No `[search] hidden_formats` key: the default (meta, txt, url, xml; §19.26.1).
-    if !pack::hidden_formats_default(&e) {
-        return;
-    }
+    pack::hidden_formats_default(&e);
     assert_eq!(pack::DEFAULT_HIDDEN, ["meta", "txt", "url", "xml"]);
 
     // CLI `search` applies no hidden formats: the TXT asset is in the index.

@@ -3,7 +3,7 @@ type: plan
 project: "Assetarium"
 status: active
 version: 5
-updated: 2026-11-17
+updated: 2026-12-21
 phases:
   - id: 0
     name: "Spikes"
@@ -36,6 +36,8 @@ current_phase: 6
 ---
 
 # Assetarium — High-Level Plan
+
+**Windows checkpoint, 21 December 2026.** W1 passed on the local maintenance branch. Keep Phase 6 active for the remaining [Windows checks](runbooks/windows-checklist.md). Review the outstanding dependency warnings by platform before the release decision. Phase 7 stays on hold.
 
 **Recommendation.** Build Assetarium as a new Rust workspace that copies Iconarium's architecture, but invert the build order: headless indexer and CLI first, MCP server second, desktop app last. Identify every asset by content hash and a minted ID, never by path, so pack updates and drive-letter changes cost nothing. Keep generated data in line-oriented files and SQLite, keep human and LLM judgment in a small overlay keyed by asset ID, and classify with rules first and a cheap model only for the remainder.
 
@@ -296,7 +298,7 @@ CLI commands mirror the tools and add the operations agents should not improvise
 | 3. Pack update | `pack update`, `pack diff`, carry-forward, tombstones, impact report | Replay v5 → v6.1 from manifests reproduces S1 exactly (implementation-plan §5.6: unchanged 25,102, moved 2,679, changed 6, new 423, removed 14; 0 old IDs on two paths) and only new or changed payloads are queued Done 2026-11-18: both replays exact; the real folders on the VM give the same numbers (QA-3); fixes re-verified (QA-3b, WP-34) |
 | 4. Analyzers and previews | glTF, OBJ, PNG, sheet, audio and font metadata; thumbnails; contact sheets; `preview_assets` | 48-cell sheet in under 2 s warm; pathological dataset passes without a crash Done 2026-11-18: 0.11–0.18 s warm, 0.95 s cold; pathological set without a panic (QA-4); FE-4 fixed (WP-45) |
 | 5. Classification | Taxonomy, rule packs for KayKit, Kenney and LimeZu, `classify`, audit queue, kits migrated from `asset-index/curated` | Rule coverage and model residual measured per pack; audit accuracy recorded Done 2026-11-18 on subsets: LimeZu ME_Theme_Sorter 70.9 % (Python 71.4 %), KayKit 6 sub-packs 90.9 %, Kenney 2 kits 74.6 %; audits 17/20 on two samples (QA-5); full collections on Windows (issue 25); FE-5 fixed (WP-55) |
-| 6. Desktop app | Gallery, facets, 3D viewer with rotation, audio player, sheet slicer, drag-out | Iconarium-level scroll and search performance at 250,000 files Container gate passed 2026-11-18 (QA-6, FE-6 fixed in WP-65 and WP-66; 250k search p95 133-176 ms on 2 vCPUs, scroll 58-59 fps); Windows checklist W1–W12 by Eric |
+| 6. Desktop app | Gallery, facets, 3D viewer with rotation, audio player, sheet slicer, drag-out | Container gate passed 2026-11-18 after WP-65 and WP-66. At 250k files, search p95 was 133–176 ms on 2 vCPUs and scroll reached 58–59 fps. Windows W1 passed locally on 2026-12-21. W2–W12 remain pending. |
 | 7. Release and operations | NSIS installer, updater, CLI on PATH, maintenance runbooks | Installed build passes the Windows validation checklist |
 
 Phases 1 to 3 deliver your stated top priority without any UI work. Phase 6 can start in parallel after Phase 4 because the UI depends only on frozen contracts.

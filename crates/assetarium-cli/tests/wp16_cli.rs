@@ -104,6 +104,29 @@ impl Env {
 
 // ------------------------------------------------------------------ golden helpers
 
+#[cfg(windows)]
+#[test]
+fn fixture_children_refuse_missing_or_unrelated_data_roots() {
+    let env = Env::new();
+    let other = tempfile::tempdir().unwrap();
+    for root in [None, Some(other.path())] {
+        let mut child = env.cmd(&["doctor", "--json"], "1");
+        if let Some(dir) = root {
+            child.env("XDG_DATA_HOME", dir);
+        } else {
+            child.env_remove("XDG_DATA_HOME");
+        }
+        let out = child.output().unwrap();
+        assert!(!out.status.success());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains("missing private test data folder"),
+            "{error}"
+        );
+    }
+    assert_eq!(fs::read_dir(other.path()).unwrap().count(), 0);
+}
+
 fn is_epoch_cursor(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() > 10 && b[0] == b'g' && b[9] == b'.' && b[1..9].iter().all(u8::is_ascii_hexdigit)
@@ -112,8 +135,10 @@ fn is_epoch_cursor(s: &str) -> bool {
 fn normalize(v: &mut Value, tmp: &str) {
     match v {
         Value::String(s) => {
-            if s.contains(tmp) {
-                *s = s.replace(tmp, "<TMP>");
+            // Display paths omit the canonical Windows verbatim prefix.
+            let display = asset_core::paths::display_path(Path::new(tmp));
+            if s.contains(tmp) || s.contains(&display) {
+                *s = s.replace(tmp, "<TMP>").replace(&display, "<TMP>");
                 if s.starts_with("<TMP>") {
                     *s = s.replace('\\', "/");
                 }

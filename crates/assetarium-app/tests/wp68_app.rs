@@ -399,14 +399,28 @@ fn new_catalog_then_add_a_pack_into_it() {
     assert!(!commands::detect_git(&core).found);
     let bin = fx.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let git = bin.join(if cfg!(windows) { "git.exe" } else { "git" });
-    std::fs::write(
-        &git,
-        "#!/bin/sh\necho \"$@\" > \"$3/../git-args\"\nmkdir \"$3/.git\"\n",
-    )
-    .unwrap();
+    #[cfg(windows)]
+    {
+        // A shell script renamed to git.exe cannot run on Windows.
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/wp68/git.rs");
+        let status = std::process::Command::new("rustc")
+            .arg("--edition=2021")
+            .arg(fixture)
+            .arg("-o")
+            .arg(bin.join("git.exe"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
     #[cfg(unix)]
     {
+        let git = bin.join("git");
+        std::fs::write(
+            &git,
+            "#!/bin/sh\necho \"$@\" > \"$3/../git-args\"\nmkdir \"$3/.git\"\n",
+        )
+        .unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -454,9 +468,9 @@ fn new_catalog_then_add_a_pack_into_it() {
     let target = fx.root.join("new-catalog");
     let r = commands::init_catalog(&core, target.to_str().unwrap(), true).unwrap();
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
-    #[cfg(unix)]
     {
         assert!(r.git);
+        assert!(target.join(".git").is_dir());
         assert_eq!(
             r.created,
             ["packs/", ".gitignore", ".gitattributes", ".git/"]

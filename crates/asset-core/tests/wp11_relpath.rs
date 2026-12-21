@@ -313,9 +313,19 @@ fn from_fs_cases() {
         Err(PathError::DeviceName(_))
     ));
     assert!(matches!(
-        RelPath::from_fs(root, Path::new("/packs/kay/a:b")),
+        RelPath::from_fs(root, Path::new("/packs/kay/name:b")),
         Err(PathError::Colon)
     ));
+    // Windows treats a backslash as a filesystem separator. Wire paths always reject it.
+    assert!(matches!(RelPath::parse(r"a\b"), Err(PathError::Backslash)));
+    #[cfg(windows)]
+    assert_eq!(
+        RelPath::from_fs(root, Path::new(r"/packs/kay/a\b"))
+            .unwrap()
+            .as_str(),
+        "a/b"
+    );
+    #[cfg(not(windows))]
     assert!(matches!(
         RelPath::from_fs(root, Path::new("/packs/kay/a\\b")),
         Err(PathError::Backslash)

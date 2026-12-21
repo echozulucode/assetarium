@@ -269,9 +269,10 @@ async fn flags_are_parsed_and_the_server_still_lists_the_read_tools() {
     c.cancel().await.unwrap();
 
     // A folder that does not exist is refused at start-up (usage error, nothing on stdout).
-    let out = Command::new(BIN)
+    let mut cmd = Command::new(BIN);
+    e.apply_env(&mut cmd);
+    let out = cmd
         .args(["mcp", "--allow-import", "/definitely/not/here"])
-        .envs([("ASSETARIUM_CATALOG", e.catalog())])
         .stdin(Stdio::null())
         .output()
         .unwrap();

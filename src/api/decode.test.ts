@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
+// @vitest-environment node
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { decodeRows } from "./backend";
 
@@ -33,10 +34,10 @@ describe("decodeRows (synthetic bytes)", () => {
   });
 });
 
-// Bytes produced by the real encoder (WP-61's `dto_json_fixtures` test writes src/api/fixtures/search.bin).
+// The Rust search_binary_fixture test checks this same file against encode_rows.
 const FIXTURE = new URL("./fixtures/search.bin", import.meta.url);
 
-describe.skipIf(!existsSync(FIXTURE))("decodeRows (fixtures/search.bin from WP-61)", () => {
+describe("decodeRows (fixtures/search.bin from WP-61)", () => {
   it("matches the header and has `count` rows", () => {
     const bytes = readFileSync(FIXTURE);
     const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
@@ -45,6 +46,7 @@ describe.skipIf(!existsSync(FIXTURE))("decodeRows (fixtures/search.bin from WP-6
     const r = decodeRows(buf);
     expect(r.rows.length).toBe(count);
     expect(buf.byteLength).toBe(16 + count * 4);
-    expect(Number.isInteger(r.generation)).toBe(true);
+    expect(r.generation).toBe(0x1_0000_0002);
+    expect(Array.from(r.rows)).toEqual([42, 0, 0xffff_ffff]);
   });
 });

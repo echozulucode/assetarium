@@ -466,6 +466,7 @@ fn m1_canonical_paths_through_git_or_godot_are_refused() {
     let mut f = Fake::new(&packs);
     f.put(A, &[(Role::Rep, "X/a.gltf", "G")]);
     let p = env.project("m1");
+    let existed = p.join(".GIT").exists();
     for d in [".GIT/x", "assets/.Godot", "assets/.git/y"] {
         let e = sync::import_local(&f, &req(&p, &[A], Some(d), false)).unwrap_err();
         assert!(
@@ -473,7 +474,8 @@ fn m1_canonical_paths_through_git_or_godot_are_refused() {
             "{d}: {e}"
         );
     }
-    assert!(!p.join(".git/x").exists() && !p.join(".GIT").exists());
+    assert!(!p.join(".git/x").exists());
+    assert_eq!(p.join(".GIT").exists(), existed);
 }
 
 // ------------------------------------------------------------------------- M3

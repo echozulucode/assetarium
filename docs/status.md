@@ -1,12 +1,12 @@
 ---
 type: status
-updated: 2026-11-21
-current_phase: "6 — Desktop app passed its container gate; Windows checks (W1-W12) pending"
+updated: 2026-12-21
+current_phase: "6 — Windows W1 passed locally. W2 through W12 remain separate checks."
 blockers:
-  - "Windows-only checks (W1-W12) need Eric's laptop: computer use is off there, so the build scripts cannot be started remotely yet"
+  - "Interactive Windows checks and installer verification remain outside the local CI run."
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
-  - "On Eric's laptop (when computer use is on, or by Eric): `.transfer\\win\\ci.cmd` (W1 `just ci`), then `just build` (W9) and `just dev` (W2)"
+  - "Review the local branch and the remaining Windows checklist. Keep installers and release on hold."
   - "Eric: follow docs/runbooks/prototype.md to create the real catalog and add KayKit (v5 then 6.1.0), Kenney per top folder, LimeZu; then the Windows checklist"
   - "Eric: confirm the Haiku model ID and a spending cap before any `classify llm submit` (nothing has been submitted)"
 ---
@@ -14,6 +14,14 @@ next_actions:
 # Status Log
 
 Newest session first.
+
+## Windows W1 and dependency maintenance (2026-12-21)
+
+Final W1 totals from `just ci` were 910 Rust passes with eight ignored and 315 UI passes in 27 files with no skips. Six React act warnings remain. The frontend production build passed with a chunk-size warning. The JSON fixture tests now run in Node and require the checked-in inputs. Rust and TypeScript verify the same binary search fixture.
+
+The local branch `codex/assetarium-advisory-refresh` passed the Windows `just ci` gate on MSVC with Rust 1.97.0. The dependency update cleared nine RustSec advisory matches on the December 19 snapshot. Six maintenance notices and one glib soundness notice remain. No installer, signing, publication or remote assessment was performed.
+
+CLI and MCP fixtures now use disposable data on Windows. The tests exercise Windows path display, Unicode key collisions, file-backed preferences and the actual temporary log location. A process-wide test hook coordinates competing readers. FE-8 measures CPU time and peak working set on Windows. The SWF renderer can reuse a composited row on full-frame solid backgrounds with identical rows. Pixel comparisons and the original timing checks passed.
 
 ## WP-75 to WP-77: QA fixes, more formats, hardening (2026-11-20 to 21)
 

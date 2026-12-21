@@ -289,6 +289,46 @@ fn normal_render_hashes() {
     }
 }
 
+#[cfg(windows)]
+fn vm_hwm_kb() -> Option<u64> {
+    use windows_sys::Win32::System::{
+        ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+        Threading::GetCurrentProcess,
+    };
+    let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: size,
+        ..Default::default()
+    };
+    // SAFETY: the current-process pseudo-handle is valid for this call and
+    // the output buffer has exactly the supplied size.
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) };
+    (ok != 0).then_some((counters.PeakWorkingSetSize as u64).div_ceil(1024))
+}
+
+#[cfg(windows)]
+fn cpu_time() -> Duration {
+    use windows_sys::Win32::{
+        Foundation::FILETIME,
+        System::Threading::{GetCurrentProcess, GetProcessTimes},
+    };
+    let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: all four output pointers refer to distinct, live FILETIME values.
+    let ok = unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        )
+    };
+    assert_ne!(ok, 0, "{}", std::io::Error::last_os_error());
+    let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
+}
+
+#[cfg(not(windows))]
 fn vm_hwm_kb() -> Option<u64> {
     let s = std::fs::read_to_string("/proc/self/status").ok()?;
     let l = s.lines().find(|l| l.starts_with("VmHWM:"))?;
@@ -296,6 +336,7 @@ fn vm_hwm_kb() -> Option<u64> {
 }
 
 /// Resets VmHWM to the current RSS (Linux >= 4.0), so a peak can be read per render.
+#[cfg(target_os = "linux")]
 fn reset_hwm() -> bool {
     std::fs::write("/proc/self/clear_refs", "5").is_ok()
 }
@@ -303,6 +344,7 @@ fn reset_hwm() -> bool {
 /// CPU time of this process (user + system), from `/proc/self/stat` (clock ticks of 10 ms).
 /// The renderers are single-threaded, so on an idle machine this is the wall time; on a shared
 /// one it is the part of the wall time that is the render's own.
+#[cfg(not(windows))]
 fn cpu_time() -> Duration {
     let s = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
     let rest = s.rsplit_once(')').map(|x| x.1).unwrap_or("");
@@ -404,6 +446,8 @@ fn fe8_child() {
     let size: u32 = size.parse().unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let dir = std::path::Path::new(&path).parent().unwrap().to_path_buf();
+    // Windows reports the lifetime peak of this fresh child, including startup.
+    #[cfg(target_os = "linux")]
     reset_hwm();
     let (t, c) = (Instant::now(), cpu_time());
     let out = on_big_stack(move || render_recipe(&name, &bytes, size, dir));

@@ -194,6 +194,22 @@ pub fn default_data_dir() -> Result<PathBuf, CatalogError> {
 impl Config {
     /// Resolve from flags, the process environment and `config.toml` in the default data folder.
     pub fn resolve(flags: &Flags) -> Result<Config, CatalogError> {
+        // Windows known folders ignore HOME and XDG_DATA_HOME. The deterministic
+        // CLI fixtures already supply both a seeded clock and a private XDG root.
+        // Never fall back to the desktop profile for those children.
+        #[cfg(windows)]
+        if std::env::var_os("ASSETARIUM_TEST_SEED").is_some()
+            && std::env::var_os("ASSETARIUM_TEST_CLOCK").is_some()
+        {
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            let folder = std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .filter(|dir| {
+                    dir.is_absolute() && dir.parent() == home.as_deref() && home.is_some()
+                })
+                .ok_or_else(|| CatalogError::Invalid("missing private test data folder".into()))?;
+            return Self::resolve_with(flags, &folder.join(APP_ID), &|k| std::env::var(k).ok());
+        }
         let data_dir = default_data_dir()?;
         Self::resolve_with(flags, &data_dir, &|k| std::env::var(k).ok())
     }

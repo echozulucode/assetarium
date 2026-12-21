@@ -1297,6 +1297,56 @@ fn shader<'p>(mv: &'p Movie<'_>, fill: &FillStyle, cx: &Cx) -> Option<Shader<'p>
     }
 }
 
+/// A solid, pixel-aligned stage background over identical rows has the same
+/// result on every row, including for translucent source-over compositing.
+/// Use the normal rasterizer for the first row so color rounding stays identical.
+fn paint_background(
+    pix: &mut Pixmap,
+    edges: &[Edge],
+    path: &tiny_skia::Path,
+    paint: &Paint,
+    t: Transform,
+) -> bool {
+    if edges.len() != 4
+        || !matches!(paint.shader, Shader::SolidColor(_))
+        || pix.height() < 2
+        || t.kx != 0.0
+        || t.ky != 0.0
+    {
+        return false;
+    }
+    let width = pix.width();
+    let mut corners = 0u8;
+    for (i, edge) in edges.iter().enumerate() {
+        if edge.ctrl.is_some()
+            || edge.to != edges[(i + 1) % 4].from
+            || (edge.from.0 != edge.to.0 && edge.from.1 != edge.to.1)
+        {
+            return false;
+        }
+        let mut p = Point::from_xy(edge.from.0 as f32, edge.from.1 as f32);
+        t.map_point(&mut p);
+        if (p.x != 0.0 && p.x != width as f32) || (p.y != 0.0 && p.y != pix.height() as f32) {
+            return false;
+        }
+        corners |= 1 << (u8::from(p.x != 0.0) + 2 * u8::from(p.y != 0.0));
+    }
+    let stride = width as usize * 4;
+    let bytes = pix.data_mut();
+    if corners != 0b1111 || bytes[stride..] != bytes[..bytes.len() - stride] {
+        return false;
+    }
+    let (first, rest) = bytes.split_at_mut(stride);
+    let Some(mut row) = tiny_skia::PixmapMut::from_bytes(first, width, 1) else {
+        return false;
+    };
+    row.fill_path(path, paint, FillRule::EvenOdd, t, None);
+    for dest in rest.chunks_exact_mut(stride) {
+        dest.copy_from_slice(first);
+    }
+    true
+}
+
 fn paint_layer(
     mv: &mut Movie<'_>,
     pix: &mut Pixmap,
@@ -1340,7 +1390,9 @@ fn paint_layer(
             anti_alias: true,
             ..Paint::default()
         };
-        pix.fill_path(&path, &paint, FillRule::EvenOdd, t, None);
+        if !paint_background(pix, edges, &path, &paint, t) {
+            pix.fill_path(&path, &paint, FillRule::EvenOdd, t, None);
+        }
     }
     for (i, edges) in layer.lines.iter().enumerate() {
         let Some(path) = line_path(edges) else {
@@ -1515,5 +1567,61 @@ fn decode_bitmap(src: &BitmapSrc<'_>, _version: u8, used: u64) -> Option<Pixmap>
             }
             premultiplied(w, h, rgba)
         }
+    }
+}
+
+#[cfg(test)]
+mod background_tests {
+    use super::*;
+
+    fn rectangle() -> [Edge; 4] {
+        let points = [(0, 0), (40, 0), (40, 24), (0, 24)];
+        std::array::from_fn(|i| Edge {
+            from: points[i],
+            to: points[(i + 1) % 4],
+            ctrl: None,
+        })
+    }
+
+    #[test]
+    fn background_matches_full_raster_after_each_overlay() {
+        let edges = rectangle();
+        let path = fill_path(&edges).unwrap();
+        let mut actual = Pixmap::new(20, 12).unwrap();
+        for row in actual.data_mut().chunks_exact_mut(80) {
+            row[4..8].copy_from_slice(&[5, 90, 1, 125]);
+        }
+        let mut reference = actual.clone();
+        let mut paint = Paint::default();
+        for alpha in [0, 1, 127, 128, 128, 254, 255] {
+            paint.set_color_rgba8(253, 20, 170, alpha);
+            let t = Transform::from_scale(0.5, 0.5);
+            reference.fill_path(&path, &paint, FillRule::EvenOdd, t, None);
+            assert!(paint_background(&mut actual, &edges, &path, &paint, t));
+            assert_eq!(actual.data(), reference.data());
+        }
+    }
+
+    #[test]
+    fn preserve_nonuniform_or_partial_backgrounds() {
+        let mut edges = rectangle();
+        let path = fill_path(&edges).unwrap();
+        let mut pix = Pixmap::new(40, 24).unwrap();
+        let paint = Paint::default();
+        let t = Transform::identity();
+        assert!(!paint_background(
+            &mut pix,
+            &edges,
+            &path,
+            &paint,
+            Transform::from_translate(0.5, 0.0)
+        ));
+        edges[0].ctrl = Some((12, 1));
+        assert!(!paint_background(&mut pix, &edges, &path, &paint, t));
+        edges[0].ctrl = None;
+        pix.data_mut()[163] = 255;
+        let original = pix.clone();
+        assert!(!paint_background(&mut pix, &edges, &path, &paint, t));
+        assert_eq!(pix.data(), original.data());
     }
 }

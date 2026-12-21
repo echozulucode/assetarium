@@ -235,3 +235,21 @@ lessons:
       against another tree's rlib). Give each parallel worktree its own target dir, build with
       CARGO_INCREMENTAL=0 to halve the size, and delete the target at merge; run QA with nothing else building.
     applied: true
+  - id: 26
+    date: 2026-12-21
+    source: "Windows W1 fixture review"
+    category: tooling
+    lesson: |
+      Windows known folders ignore XDG_DATA_HOME. Give deterministic CLI children a private
+      data directory under the fixture home. Test missing and unrelated roots, then verify
+      the child's own logs and hidden-format preferences in the temporary directory.
+    applied: true
+  - id: 27
+    date: 2026-12-21
+    source: "wp72_formats concurrent replay"
+    category: verification
+    lesson: |
+      A process-wide read hook sees calls from concurrent tests even when only one test
+      installs the hook. Coordinate all readers and verify the hook with a known read
+      after the cache-only assertion. Replay the whole test binary with multiple threads.
+    applied: true

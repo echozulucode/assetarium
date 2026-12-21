@@ -776,6 +776,12 @@ fn dir() -> PathBuf {
 }
 
 #[test]
+fn search_binary_fixture() {
+    let bytes = assetarium_app::dto::encode_rows(0x1_0000_0002, &[42, 0, u32::MAX]);
+    assert_eq!(std::fs::read(dir().join("search.bin")).unwrap(), bytes);
+}
+
+#[test]
 fn dto_json_fixtures() {
     let update = std::env::var("ASSETARIUM_UPDATE_FIXTURES").is_ok_and(|v| v == "1");
     let dir = dir();
@@ -793,7 +799,12 @@ fn dto_json_fixtures() {
         let path = dir.join(&file);
         if update {
             std::fs::write(&path, &text).unwrap();
-        } else if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+        } else if std::fs::read_to_string(&path)
+            .ok()
+            .map(|s| s.replace("\r\n", "\n"))
+            .as_deref()
+            != Some(text.as_str())
+        {
             drift.push(file);
         }
     }

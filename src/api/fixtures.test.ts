@@ -1,10 +1,11 @@
+// @vitest-environment node
 // Every JSON fixture written by WP-61's `dto_json_fixtures` test must parse into its TS type.
-// The fixtures directory does not exist until WP-61 merges; then these tests skip cleanly.
+// A missing fixture directory is a failed checkout.
 //
 // The typed key tables below are compile-time checked: adding or removing a field in
 // `types.ts` without touching this file fails `tsc -b`. At run time each fixture is checked for
 // exactly those keys (required ones present, nothing unknown, camelCase only).
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type {
   AppState,
@@ -92,8 +93,7 @@ const TABLES: Record<string, Record<string, boolean>> = {
 };
 
 const DIR = new URL("./fixtures/", import.meta.url);
-const present = existsSync(DIR);
-const files = present ? readdirSync(DIR).filter((f) => f.endsWith(".json")) : [];
+const files = readdirSync(DIR).filter((f) => f.endsWith(".json")).sort();
 
 const snake = /^[a-z0-9]+_[a-z0-9_]+$/;
 function noSnakeCase(v: unknown, path: string): void {
@@ -124,7 +124,7 @@ describe("compile-time key tables", () => {
   });
 });
 
-describe.skipIf(!present)("JSON fixtures from WP-61 (src/api/fixtures)", () => {
+describe("JSON fixtures from WP-61 (src/api/fixtures)", () => {
   it("has at least one fixture", () => {
     expect(files.length).toBeGreaterThan(0);
   });

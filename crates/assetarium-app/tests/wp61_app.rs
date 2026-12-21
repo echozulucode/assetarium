@@ -349,7 +349,10 @@ fn copy_paths_display_form() {
         assert!(Path::new(l).is_absolute(), "{l}");
         assert!(!l.starts_with(r"\\?\"), "{l}");
         assert!(Path::new(l).exists(), "{l}");
-        assert!(l.starts_with(fx.v1.to_str().unwrap()), "{l}");
+        assert!(
+            Path::new(l).canonicalize().unwrap().starts_with(&fx.v1),
+            "{l}"
+        );
     }
     let text = commands::copy_paths(&core, std::slice::from_ref(&chest), Some("obj")).unwrap();
     assert!(text.lines().next().unwrap().ends_with("chest.obj"));

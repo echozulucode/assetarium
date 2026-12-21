@@ -712,7 +712,7 @@ fn listing_ignores_match_the_scanner() {
     let dir = env.dir("src/ign");
     let names = [
         "Thumbs.db",
-        "thumbs.DB",
+        "sub/thumbs.DB",
         "desktop.ini",
         ".DS_Store",
         "__MACOSX/x.png",
@@ -809,6 +809,12 @@ fn resumable_hashing_matches_scan() {
     let dir = env.dir("src/h");
     common::write_fixture(&dir);
     // A key collision, an ignored file, a nested repository: the walk's own rules.
+    // NTFS folds case but preserves composed and decomposed Unicode names.
+    #[cfg(windows)]
+    for name in ["caf\u{e9}.obj", "cafe\u{301}.obj"] {
+        fs::write(dir.join(name), name).unwrap();
+    }
+    #[cfg(not(windows))]
     fs::write(dir.join("Beta Pack 1.0/obj/TABLE.obj"), "v 9 9 9\n").unwrap();
     fs::write(dir.join("Thumbs.db"), "x").unwrap();
     fs::create_dir_all(dir.join("Gamma Pack 1.0/nested/.git")).unwrap();

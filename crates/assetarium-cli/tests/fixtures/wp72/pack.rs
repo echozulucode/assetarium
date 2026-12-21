@@ -80,46 +80,25 @@ pub fn id_of(e: &Env, name: &str) -> String {
         .to_owned()
 }
 
-/// The data folder the child process reads `config.toml` from. Linux (`XDG_DATA_HOME`) and macOS
-/// (`HOME`) point it into the test's temporary folder; Windows has no such override.
+/// Every supported test platform uses a child-private configuration directory.
 pub fn child_data_dir(e: &Env) -> PathBuf {
-    if cfg!(target_os = "linux") {
-        e.root.join("xdg").join(APP_ID)
-    } else if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") {
         e.root.join("Library/Application Support").join(APP_ID)
     } else {
-        asset_catalog::config::default_data_dir().unwrap()
+        e.root.join("xdg").join(APP_ID)
     }
 }
 
-/// Make the child's hidden formats `list` when its data folder is the test's own; otherwise
-/// leave this machine's real setting alone. True when the child will hide exactly `list`.
-pub fn hidden_formats_are(e: &Env, list: &[&str]) -> bool {
+pub fn hidden_formats_are(e: &Env, list: &[&str]) {
     let dir = child_data_dir(e);
-    if dir.starts_with(&e.root) {
-        asset_catalog::config::write_hidden_formats(&dir, list).unwrap();
-    }
-    let now = read_hidden_formats(&dir.join(CONFIG_FILE));
-    let ok = now == list;
-    if !ok {
-        eprintln!("skipped: this machine hides {now:?} and the test may not change that");
-    }
-    ok
+    asset_catalog::config::write_hidden_formats(&dir, list).unwrap();
+    assert_eq!(read_hidden_formats(&dir.join(CONFIG_FILE)), list);
 }
 
-/// The child will hide the default list: when its data folder is the test's own, its
-/// `config.toml` has no `[search] hidden_formats` key (any written before is removed); on a
-/// machine whose real setting is used (Windows), true only when that setting is the default.
-pub fn hidden_formats_default(e: &Env) -> bool {
-    let dir = child_data_dir(e);
-    let file = dir.join(CONFIG_FILE);
-    if dir.starts_with(&e.root) && file.exists() {
+pub fn hidden_formats_default(e: &Env) {
+    let file = child_data_dir(e).join(CONFIG_FILE);
+    if file.exists() {
         fs::remove_file(&file).unwrap();
     }
-    let now = read_hidden_formats(&file);
-    let ok = now == DEFAULT_HIDDEN;
-    if !ok {
-        eprintln!("skipped: this machine hides {now:?} and the test may not change that");
-    }
-    ok
+    assert_eq!(read_hidden_formats(&file), DEFAULT_HIDDEN);
 }

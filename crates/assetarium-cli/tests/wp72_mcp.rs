@@ -51,9 +51,7 @@ async fn search_assets_hides_hidden_formats_by_default() {
     let e = Env::new();
     pack::add_mixed_pack(&e);
     // No `[search] hidden_formats` key: the default (meta, txt, url, xml; §19.26.1).
-    if !pack::hidden_formats_default(&e) {
-        return;
-    }
+    pack::hidden_formats_default(&e);
     let c = connect(&e, &[]).await;
 
     // Default: meta-, url- and xml-only assets (pack `mx` has no txt) are left out, counted and named in the note.
@@ -156,11 +154,7 @@ async fn search_assets_hides_hidden_formats_by_default() {
 async fn hidden_formats_are_read_at_start_up() {
     let e = Env::new();
     pack::add_mixed_pack(&e);
-    if !pack::child_data_dir(&e).starts_with(&e.root) {
-        eprintln!("skipped: the child's config.toml is this machine's own");
-        return;
-    }
-    assert!(pack::hidden_formats_are(&e, &["svg", "tmx"]));
+    pack::hidden_formats_are(&e, &["svg", "tmx"]);
     let c = connect(&e, &[]).await;
     let r = call(&c, "search_assets", json!({"packs": ["mx"], "limit": 100})).await;
     let sc = r.structured_content.clone().unwrap();
@@ -177,7 +171,7 @@ async fn hidden_formats_are_read_at_start_up() {
     assert!(text(&r).contains(&note(2, "svg, tmx")), "{}", text(&r));
 
     // A change on disk applies after a restart, not before.
-    assert!(pack::hidden_formats_are(&e, &[]));
+    pack::hidden_formats_are(&e, &[]);
     let r = call(&c, "search_assets", json!({"packs": ["mx"], "limit": 100})).await;
     assert_eq!(r.structured_content.unwrap()["hiddenExcluded"], 2);
     c.cancel().await.unwrap();
@@ -192,9 +186,7 @@ async fn hidden_formats_are_read_at_start_up() {
 async fn list_taxonomy_lists_formats_alphabetically_with_hidden() {
     let e = Env::new();
     pack::add_mixed_pack(&e);
-    if !pack::hidden_formats_default(&e) {
-        return;
-    }
+    pack::hidden_formats_default(&e);
     let c = connect(&e, &[]).await;
     let r = call(&c, "list_taxonomy", json!({})).await;
     assert_schema_valid(&c, "list_taxonomy", &r).await;
