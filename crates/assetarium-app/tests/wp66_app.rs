@@ -77,8 +77,81 @@ fn list_folders_truncates_a_big_folder_at_the_core_limit() {
     assert!(l.assets_truncated);
 }
 
-/// One request on a kept-alive connection; returns (status, body).
-fn keep_alive_post(s: &mut BufReader<TcpStream>, path: &str, body: &str) -> (u16, Vec<u8>) {
+/// This fixture expects exactly one fixed-length HTTP 200 reply per call.
+/// Only the locally serialized command result determines the body allocation.
+fn check_reply(s: &mut impl BufRead, expected: &[u8]) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let invalid = || Error::new(ErrorKind::InvalidData, "unexpected bridge fixture response");
+    let mut head = (&mut *s).take(8192);
+    let mut line = String::new();
+    head.read_line(&mut line)?;
+    if !line.starts_with("HTTP/1.1 200 ") {
+        return Err(invalid());
+    }
+    let mut length = None;
+    loop {
+        line.clear();
+        head.read_line(&mut line)?;
+        if line == "\r\n" {
+            break;
+        }
+        let (key, value) = line.split_once(':').ok_or_else(invalid)?;
+        if key.eq_ignore_ascii_case("transfer-encoding") {
+            return Err(invalid());
+        }
+        if key.eq_ignore_ascii_case("content-length") {
+            if length.is_some() {
+                return Err(invalid());
+            }
+            length = Some(value.trim().parse::<usize>().map_err(|_| invalid())?);
+        }
+    }
+    if length != Some(expected.len()) {
+        return Err(invalid());
+    }
+    let mut actual = vec![0; expected.len()];
+    s.read_exact(&mut actual)?;
+    if actual != expected {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+#[test]
+fn reply_is_limited_to_one_expected_frame() {
+    let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+    let pair = reply.repeat(2);
+    let mut stream = pair.as_slice();
+    check_reply(&mut stream, b"{}").unwrap();
+    check_reply(&mut stream, b"{}").unwrap();
+    assert!(stream.is_empty());
+}
+
+#[test]
+fn reject_invalid_or_oversized_replies() {
+    for frame in [
+        "404 Not Found\r\nContent-Length: 2\r\n\r\n{}",
+        "200 OK\r\n\r\n{}",
+        "200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}",
+        "200 OK\r\nContent-Length: 3\r\n\r\n{} ",
+        "200 OK\r\nContent-Length: 2\r\n\r\n{",
+        "200 OK\r\nContent-Length: 2\r\n\r\n[]",
+        "200 OK\r\nContent-Length: 2\r\n\r\n{{",
+    ] {
+        let reply = format!("HTTP/1.1 {frame}");
+        assert!(
+            check_reply(&mut reply.as_bytes(), b"{}").is_err(),
+            "{frame}"
+        );
+    }
+    let large = format!(
+        "HTTP/1.1 200 OK\r\nX-Test: {}\r\nContent-Length: 2\r\n\r\n{{}}",
+        "a".repeat(8192)
+    );
+    assert!(check_reply(&mut large.as_bytes(), b"{}").is_err());
+}
+
+fn keep_alive_post(s: &mut BufReader<TcpStream>, path: &str, body: &str, expected: &[u8]) {
     let host = s.get_ref().peer_addr().unwrap();
     let req = format!(
         "POST {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: {ORIGIN}\r\n\
@@ -86,26 +159,7 @@ fn keep_alive_post(s: &mut BufReader<TcpStream>, path: &str, body: &str) -> (u16
         body.len()
     );
     s.get_mut().write_all(req.as_bytes()).unwrap();
-    let mut status = 0;
-    let mut len = 0usize;
-    loop {
-        let mut line = String::new();
-        s.read_line(&mut line).unwrap();
-        let line = line.trim_end();
-        if line.is_empty() {
-            break;
-        }
-        if let Some(rest) = line.strip_prefix("HTTP/1.1 ") {
-            status = rest[..3].parse().unwrap();
-        } else if let Some((k, v)) = line.split_once(": ") {
-            if k.eq_ignore_ascii_case("content-length") {
-                len = v.parse().unwrap();
-            }
-        }
-    }
-    let mut out = vec![0; len];
-    s.read_exact(&mut out).unwrap();
-    (status, out)
+    check_reply(s, expected).unwrap();
 }
 
 /// Responses larger than tiny_http's 1 KiB head buffer used to leave in two writes; the second
@@ -147,18 +201,21 @@ fn bridge_answers_kept_alive_calls_without_ack_stalls() {
         .unwrap();
     let mut s = BufReader::new(stream);
     // Warm-up (first card flags, first connection work).
-    let (status, first) = keep_alive_post(&mut s, "/api/get_cards", &body);
-    assert_eq!(status, 200);
+    // Mirror the bridge's JSON serialization of the typed local response.
+    // Never deserialize bytes received from the socket.
+    let cards = commands::get_cards(&core, generation, &rows, None).unwrap();
+    assert_eq!(cards.generation, generation);
+    assert_eq!(cards.cards.len(), rows.len());
+    let expected = serde_json::to_vec(&serde_json::to_value(cards).unwrap()).unwrap();
     assert!(
-        first.len() > 2048,
+        expected.len() > 2048,
         "the response must exceed the 1 KiB head buffer"
     );
+    keep_alive_post(&mut s, "/api/get_cards", &body, &expected);
     let mut slow = 0;
     for _ in 0..20 {
         let t = Instant::now();
-        let (status, out) = keep_alive_post(&mut s, "/api/get_cards", &body);
-        assert_eq!(status, 200);
-        assert_eq!(out, first);
+        keep_alive_post(&mut s, "/api/get_cards", &body, &expected);
         if t.elapsed() >= Duration::from_millis(35) {
             slow += 1;
         }
@@ -167,9 +224,6 @@ fn bridge_answers_kept_alive_calls_without_ack_stalls() {
         slow <= 4,
         "{slow} of 20 kept-alive calls took 35 ms or more"
     );
-    let v: serde_json::Value = serde_json::from_slice(&first).unwrap();
-    assert_eq!(v["cards"].as_array().unwrap().len(), rows.len());
-
     drop(s);
     stop.stop();
     th.join().unwrap();

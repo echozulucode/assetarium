@@ -4,6 +4,7 @@ spikes/**/out/
 spikes/**/.venv/
 spikes/**/node_modules/
 spikes/**/target/
+/spikes/s3-viewer/tauri-shell/gen/schemas/
 
 # build output
 /target/

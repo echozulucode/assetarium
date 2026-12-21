@@ -6,10 +6,13 @@ publish = false
 description = "WP-S3 spike: minimal Tauri 2 shell registering the `pack` URI scheme with pack-proto (UNRUN on Windows)"
 
 [build-dependencies]
-tauri-build = { version = "=2.7.5", features = [] }
+tauri-build = { version = "=2.8.1", features = [] }
 
 [dependencies]
-tauri = { version = "=2.12.6", features = [] }
+tauri = { version = "=2.13.1", features = [] }
 serde = { version = "=1.0.229", features = ["derive"] }
 toml = "=0.8.23"
 pack-proto = { path = "../pack-proto" }
+
+# Keep this spike's lock independent of the application workspace.
+[workspace]

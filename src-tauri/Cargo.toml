@@ -11,16 +11,15 @@ description = "Assetarium desktop application (thin Tauri shell over assetarium-
 name = "assetarium_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
-# Versions: exactly what Iconarium 0f051f3's Cargo.lock resolves (its installer is proven on
-# Eric's Windows machine). Pinned with `=`; bump deliberately together with package.json.
+# Keep the GTK 0.19 generation together and align API and plugin minors with package.json.
 [build-dependencies]
-tauri-build = { version = "=2.7.1", features = [] }
+tauri-build = { version = "=2.8.1", features = [] }
 
 [dependencies]
 assetarium-app = { path = "../crates/assetarium-app" }
 asset-catalog = { path = "../crates/asset-catalog" }
-tauri = { version = "=2.12.1", features = [] }
-tauri-plugin-dialog = "=2.8.1"
+tauri = { version = "=2.13.1", features = [] }
+tauri-plugin-dialog = "=2.9.0"
 tauri-plugin-opener = "=2.7.0"
 # Auto-update (contract v5 §19.27.7, Iconarium 9f248c9): the updater fetches plugins.updater.endpoints
 # and refuses anything not signed by the matching private key; the process plugin relaunches.
@@ -33,5 +32,9 @@ tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
 # Native file drag-out (Iconarium `native/drag.rs`).
-drag = "=2.1.1"
+drag = "=2.2.0"
 raw-window-handle = "=0.6.2"
+
+[dev-dependencies]
+semver = "1"
+toml = "0.9"
