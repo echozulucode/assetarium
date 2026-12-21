@@ -70,6 +70,18 @@ Feature: Asset discovery for AI agents
     When the agent searches the catalog
     Then the response includes a warning about the damaged pack
 
+  @phase-6 @wp-78
+  Scenario: A single filter value is accepted where a list is expected
+    When the agent searches with one pack given as a single value instead of a list
+    Then the agent receives results from that pack
+    And the advertised parameters are unchanged
+
+  @phase-6 @wp-78
+  Scenario: An asset of a removed pack is explained to the agent
+    Given the developer has removed a pack
+    When the agent asks for the details of an asset of that pack
+    Then the agent is told the asset belongs to a removed pack
+
   Scenario: An out-of-range page size is corrected with a warning
     When the agent searches asking for an empty page
     Then the agent receives the smallest allowed page

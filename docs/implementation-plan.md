@@ -2433,3 +2433,75 @@ The hidden-formats dialog's reset button reads "Reset to meta, txt, url, xml" (t
 5. **TMX draw budget.** 48M (pixels written + one per tile), with an estimate at output scale that refuses maps over 1.5× the budget before drawing.
 6. **SWF frame count.** A cheap scan of tag headers counts ShowFrame tags without the `MAX_TAGS` stop. A frame request still walks at most 200,000 tags; later frames end in `Limit`.
 7. **Analyzer versions unchanged.** No catalog has v2 SWF rows yet except test catalogs.
+
+### 19.27 WP-78: pack management, licences, versionless releases, menus, full-screen preview, release tooling (lead, 2026-12-21)
+
+v5 amendment; `contract_version` stays 5 (as §19.24–§19.26). Brief: `docs/evidence/phase6/wp-78/brief.md`. Eric's decisions D1–D4 (2026-12-21 10:31) and his licence ruling (10:37: "Packs that I buy have a license. Packs that I build may not have one.") are binding here. Behaviour: `features/catalog/pack_management.feature`, `features/ingest/pack_licences.feature`, `features/app/context_menus.feature`, `features/app/full_screen_preview.feature`, `features/release/app_release.feature`, plus the `@wp-78` scenarios added to `pack_ingest`, `pack_update` and `mcp_asset_discovery`.
+
+| § | Change | Section |
+|---|---|---|
+| 4.2 | `pack.yaml` gains `status: removed` + `removed: <date>`, `own: true`, and `license.detected: <date>`. Readers that predate them keep them as unknown keys | §19.27.1, §19.27.2 |
+| 4.3, 9 | `--version` is optional on `pack add --from` and `pack update --from`; the release key `0+YYYYMMDD[.N]` is reserved | §19.27.4 |
+| 6, 7 | Index builds and every "all packs" job skip removed packs; ID and handle reservation still reads every ledger | §19.27.1 |
+| 9 | `pack remove`, `pack restore`, `pack edit`, `pack license --detect-all`, `pack add --own`, `--no-license-detect` | §19.27.1–§19.27.3 |
+| 10 | List parameters accept one value; string references accept numbers. Removed-pack wording | §19.27.6 |
+| 19.5 | App commands `remove_pack`, `restore_pack`, `edit_pack`, `list_removed_packs`, `detect_licenses`; `PackInfo` gains `own`, `licenseDetected`, `licenseFiles` | §19.27.1–§19.27.3 |
+| 19.24.3 | Detection: depth ≤ 3, identical texts grouped, UTF-16 with a BOM; an unambiguous suggestion is recorded when the pack has no licence and is not the developer's own | §19.27.3 |
+| 19.5.6 | Global context-menu rule and menus on every asset, pack and folder surface; full-screen preview overlay | §19.27.5 |
+| 2.3, 19.7 | `just bump`, `just check-version`, updater, signed `just build`, `build-unsigned`, GitHub workflows | §19.27.7 |
+
+**Unchanged:** manifest and ledger formats; IDs, handles, grouping; `RENDERER_VERSION`; MCP has no write tool for packs. No change here needs `pack update`, `pack regroup` or `--force`.
+
+#### 19.27.1 Removing, restoring and editing a pack (D1)
+
+- **Remove deletes nothing.** `asset_catalog::ingest::remove_pack(cfg, &RemovePackRequest { pack, dry_run, confirm_projects })` under the catalog lock. Apply writes `status: removed` and `removed: <YYYY-MM-DD>` into `pack.yaml` through the structured writer (§4.9), clears the pack's `roots.toml` entry, and syncs the index. No file under the pack folder or the catalog is deleted; no other catalog file is written.
+- **Report** (`RemovePackReport { pack, title, assets, tombstoned, projects: [{path, assets}], references: [{pack, file, ids}], staged: [version], removed: bool, warnings }`). `projects` lists registered projects whose `assets.lock` names IDs of the pack (§18.8 code). `references` lists `kits.yaml` and `tags.yaml` of other packs that name its IDs.
+- **Refusals.** A pack already removed (`Invalid`); with `confirm_projects: false` while `projects` is not empty, apply is refused with a message naming the projects (the GUI's typed confirmation, the CLI's `--yes`). A running catalog job (`pack`/`update`) is refused by the app's one-job rule.
+- **Who skips a removed pack.** `asset_core::index::build::list_pack_slugs` returns active packs only; `list_all_pack_slugs` returns every pack folder. Index sync and rebuild, `analyze`, `thumbs`, `classify`, kits listings, doctor's per-pack checks and `pack update` use active packs. ID and handle reservation (`issued_in_catalog`, the apply guard's other ledgers) and doctor's duplicate-ID check use every pack. So a removed pack's IDs and handles are never minted again.
+- `pack add` of a removed slug is refused: "pack <p> was removed on <date>; restore it with 'pack restore <p>' or choose another pack ID". `pack update` of a removed pack is refused the same way.
+- **Restore.** `restore_pack(cfg, &RestorePackRequest { pack, root })` removes `status` and `removed` (the file returns to its canonical bytes) and, with `root`, runs the `pack locate` check before writing `roots.toml`. A failed check leaves the pack restored without a folder and returns the reason as a warning.
+- **Lookups.** `resolve` and `get_asset`/`show` of an ID that is in no active pack but in a removed pack's ledger fail with `NotFound("asset <id> belongs to pack <p>, removed on <date>")`. `sync --check` in a project reports the same text per asset.
+- **Edit.** `edit_pack(cfg, &EditPackRequest { pack, title?, publisher?, homepage?, rules?, own? })`: `Some("")` clears a text field. A rules change returns the warning "grouping changes only when you run 'assetarium-cli pack regroup <p>'".
+- **CLI:** `pack remove <PACK> [--yes] [--json]` (no `--yes`: print the report, exit 0, change nothing); `pack restore <PACK> [--root DIR]`; `pack edit <PACK> [--title T] [--publisher P] [--homepage U] [--rules R] [--own | --not-own]`. Exit codes §9.
+- **App:** `remove_pack {req}` → `RemovePackReport` (write command), `restore_pack {req}` → `RestorePackResult`, `edit_pack {req}` → `EditPackResult`, `list_removed_packs` → `RemovedPack[]` (`{pack, title, removed, assets}`).
+
+#### 19.27.2 The developer's own packs
+
+- `pack.yaml` `own: true` marks a pack the developer made. An own pack is never flagged for a missing licence and detection never records one for it (it may still have one set by hand).
+- Set at add (`pack add --own`, `AddPackRequest.own`) or later (`pack edit --own` / `--not-own`, `edit_pack`).
+- `PackInfo.own`, `PackLicenseReport.own`. UI text: "own pack" instead of "no license". MCP text: `license: own pack (none recorded)`.
+
+#### 19.27.3 Licences (replaces the "never set" rule of §19.24.3)
+
+- **Walk.** Depth ≤ 3 below the pack root (root, then each folder in name order, breadth first); regular files only, no links; 20,000 entries per folder as before.
+- **Text.** UTF-8, or UTF-16 LE/BE with a BOM, decoded before the §19.24.3 rules. Other bytes: lossy UTF-8 as before.
+- **Grouping.** Text candidates with the same normalized text (BLAKE3 of the normalized words) form one group; the cap of 32 applies to distinct texts and PDFs, so many identical sub-pack licences use one slot. `LicenseCandidate.duplicates: u32` counts the other files of the group; the first file in walk order represents it.
+- **Recording.** `asset_catalog::license::record_detected(cfg, pack) -> DetectOutcome { pack, status, license?, file?, reason? }` with `status` one of `recorded`, `kept` (a licence is recorded already; a different suggestion is reported), `own`, `ambiguous`, `unidentified` (licence files, no id), `none` (no licence file), `no-folder`. It records only when the pack has no licence, is not `own`, its folder is available and the suggestion is unambiguous; the licence gets `file` (the suggesting file) and `detected: <YYYY-MM-DD>`. A licence set by hand never carries `detected`.
+- **When.** After `pack add --from` (CLI and GUI) and after `pack update --apply` when the pack's root is available, unless `--no-license-detect` (`AddPackRequest.detectLicense: false`). `pack license --detect-all [--yes]` and the app's `detect_licenses {apply}` run it for every active pack (dry run without `--yes`/`apply`). The app runs `detect_licenses {apply: true}` once per catalog generation after opening, for packs with no licence, not own and an available folder, and toasts what it recorded.
+- **Listing adds** still never suggest (names only).
+- `LicenseInfo.detected?`, `PackInfo.licenseDetected?`, `PackInfo.licenseFiles` (candidate count, for the "licence files found, not identified" state).
+
+#### 19.27.4 Releases without a version (D2)
+
+- `pack add --from` and `pack update --from` take `--version` optionally; the GUI's Version field may be empty. Listing adds keep it required.
+- Without a version the release key is `0+YYYYMMDD` from the injected clock, with `.2`, `.3`, … when the key is taken. The key names the manifest and is the `release`/`version` value in every DTO.
+- `asset_core::types::ReleaseVersion::is_unversioned()` recognizes `^0\+\d{8}(\.\d+)?$`. A user-typed version of that form is refused ("reserved for releases without a version").
+- Display: "no version" (and "no version · added <date>" where there is room) in the CLI text, the MCP text and the app. JSON keeps the key.
+- Order: `natural_cmp` puts the key before any version that starts with a digit 1–9 or a letter, so a later real version needs no `--seq`, and a later key sorts after an earlier one.
+
+#### 19.27.5 App: context menus and full-screen preview (D4)
+
+- **Global rule.** A capturing `contextmenu` listener cancels the WebView menu everywhere. Editable fields get the app's text menu (Cut, Copy, Paste, Select all). In dev builds, Shift+right-click keeps the WebView menu for Inspect.
+- **Menus.** One menu host renders `{kind: "asset"|"pack"|"folder"|"text"}` menus. Asset surfaces: gallery card, related row, detail header, viewer. Pack surfaces: folder-tree root, pack facet entry, Packs row and its `⋯` button. Folder: tree nodes below a pack. Remove pack is last and set apart. Shift+F10 and the Menu key open the focused element's menu.
+- **Preview overlay.** Full-window layer: Maximize on the viewer slot, "Open preview" in the asset menu, Shift+Enter on the selection, double-click on the slot. Esc closes, ←/→ step through the gallery order, F11 toggles native full screen. The detail-panel viewer unmounts while the overlay shows the same asset. 2D: the existing zoom range, pixel readout (position and colour) with click to copy, background choice, flip and rotate (view only). 3D: camera presets, frame, bounds with dimensions, plain (clay) shading, snapshot to the clipboard. A 4096 raster view size is deferred: the overlay uses the largest existing size (issue to be opened if Eric wants it).
+
+#### 19.27.6 MCP leniency (Iconarium `048575e`)
+
+List parameters (`packs`, `kinds`, `categories`, `tags`, `formats`, `ids`) accept a single string or number as a one-element list; string references accept a number. Advertised schemas are unchanged.
+
+#### 19.27.7 Version bump and release (D3, Iconarium)
+
+- `tools/bump-version.mjs` keeps `package.json`, `Cargo.toml` `[workspace.package] version` and `src-tauri/tauri.conf.json` equal. `just bump <x.y.z|patch|minor|major> [--tag]` (commit and annotated tag, never a push), `just check-version V`.
+- Updater: `tauri-plugin-updater =2.14.1`, `tauri-plugin-process =2.4.0`, `@tauri-apps/plugin-updater ~2.14.1`, `@tauri-apps/plugin-process ~2.4.0`; endpoint `https://github.com/echozulucode/assetarium/releases/latest/download/latest.json`; `installMode: passive`. `tools/updater-key.mjs`, `tools/set-updater-pubkey.mjs`; `just build` signs (needs `TAURI_SIGNING_PRIVATE_KEY`), `just build-unsigned` for local installers.
+- Workflows `.github/workflows/ci.yml`, `release.yml` (tag `v*`: verify, then a Windows build with `tauri-action`, draft release, `updaterJsonPreferNsis`), `release-dry-run.yml`.
+- App: `updateStore` (idle → checking → available → downloading → ready → error, best effort), a dot on the settings button, the version in Settings.

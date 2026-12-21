@@ -8,22 +8,24 @@ No step definitions exist yet. The existing Rust tests (`crates/*/tests/`) and t
 
 | Folder | Features |
 |---|---|
-| `ingest/` | Adding a pack; pointing the catalog at a moved pack |
-| `catalog/` | Asset identity; asset details and file resolution; catalog health |
+| `ingest/` | Adding a pack; pointing the catalog at a moved pack; pack licences |
+| `catalog/` | Asset identity; asset details and file resolution; catalog health; managing packs |
 | `search/` | Finding assets |
 | `agents/` | An AI agent using the MCP server (Phase 2) |
 | `projects/` | Importing assets into a Godot project and keeping it in sync (Phase 2) |
 | `updates/` | Updating a pack to a new release (Phase 3) |
 | `previews/` | Thumbnails, contact sheets, analysis (Phase 4) |
 | `classification/` | Rules, review queue, audits, kits, the offline LLM batch (Phase 5) |
-| `app/` | The desktop app (Phase 6) |
+| `app/` | The desktop app (Phase 6): browsing, context menus, full-screen preview |
+| `release/` | Versions, releases and updates of Assetarium itself (Phase 7 tooling, WP-78) |
 | `security/` | Untrusted files and paths |
 
 ## Tag vocabulary
 
 | Tag | Meaning |
 |---|---|
-| `@phase-1` … `@phase-6` | Phase that delivers the behaviour (plan §8) |
+| `@phase-1` … `@phase-7` | Phase that delivers the behaviour (plan §8) |
+| `@wp-78` | Work package that delivers the behaviour (traceability to `docs/evidence/phase6/wp-78/brief.md`) |
 | `@wip` | Not implemented yet; skipped by default |
 | `@smoke` | Quick check on every change |
 | `@real-data` | Needs the real asset collection on Eric's machine; not in `just ci` |
@@ -46,4 +48,9 @@ No step definitions exist yet. The existing Rust tests (`crates/*/tests/`) and t
 | `updates/pack_update.feature` | 3 | Delivered; QA-3, QA-3b |
 | `previews/asset_previews.feature` | 4 | Delivered; QA-4 |
 | `classification/asset_classification.feature` | 5 | Delivered; QA-5 (full-collection coverage pending, issue 25) |
+| `catalog/pack_management.feature` | 6 | WP-78 |
+| `ingest/pack_licences.feature` | 6 | WP-78 |
+| `app/context_menus.feature` | 6 | WP-78 |
+| `app/full_screen_preview.feature` | 6 | WP-78 |
+| `release/app_release.feature` | 7 | WP-78 (tooling; publishing stays with Eric) |
 | `app/desktop_browsing.feature` | 6 | Delivered in the container through the dev bridge; Windows rows pending (checklist W1–W12) |

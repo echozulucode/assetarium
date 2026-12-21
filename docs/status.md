@@ -6,6 +6,7 @@ blockers:
   - "Interactive Windows checks and installer verification remain outside the local CI run."
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
+  - "WP-78 in progress on branch wp78 (brief docs/evidence/phase6/wp-78/brief.md, contract §19.27, @wp-78 features). Eric: just ci (W1) on the branch, then W13-W16"
   - "Review the local branch and the remaining Windows checklist. Keep installers and release on hold."
   - "Eric: follow docs/runbooks/prototype.md to create the real catalog and add KayKit (v5 then 6.1.0), Kenney per top folder, LimeZu; then the Windows checklist"
   - "Eric: confirm the Haiku model ID and a spending cap before any `classify llm submit` (nothing has been submitted)"

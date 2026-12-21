@@ -35,6 +35,18 @@ Feature: Pack update
     When the developer stages the update
     Then the report lists the project and the affected asset
 
+  @phase-6 @wp-78
+  Scenario: A versioned release follows a release with no version
+    Given the committed release of the pack has no version
+    When the developer stages a newer release with a version
+    Then the update is accepted in order without asking for a sequence number
+
+  @phase-6 @wp-78
+  Scenario: A newer release may also have no version
+    When the developer stages the newer release without giving a version
+    Then the update is staged as a release with no version
+    And it is ordered after the committed release
+
   @real-data
   Scenario: Replaying the measured KayKit update gives the same result
     Given the previous KayKit release recorded from the knowledge base

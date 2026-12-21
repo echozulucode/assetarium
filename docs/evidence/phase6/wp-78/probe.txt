@@ -1,0 +1,10 @@
+== kenney-new: suggested=Some("CC0-1.0") file=Some("License.txt") ambiguous=false complete=true candidates=1
+== kenney-old: suggested=Some("CC0-1.0") file=Some("License.txt") ambiguous=false complete=true candidates=1
+== kaykit: suggested=Some("CC0-1.0") file=Some("License.txt") ambiguous=false complete=true candidates=1
+== kenney-cp1252: suggested=Some("CC0-1.0") file=Some("License.txt") ambiguous=false complete=true candidates=1
+== kenney-utf16: suggested=None file=None ambiguous=false complete=true candidates=1
+== kaykit-complete (40 sub-packs, depth 1): suggested=Some("CC0-1.0") file=Some("KayKit Pack 00 1.0/License.txt") ambiguous=false complete=false candidates=32
+== kaykit (licence at depth 2): suggested=None file=None ambiguous=false complete=true candidates=0
+== kenney All-in-1 root: suggested=None file=None ambiguous=false complete=true candidates=0
+== kenney top folder '3D assets' (80 kits): suggested=Some("CC0-1.0") file=Some("Kit 00/License.txt") ambiguous=false complete=false candidates=32
+== kenney mixed texts: suggested=Some("CC0-1.0") file=Some("A/License.txt") ambiguous=false complete=true candidates=2

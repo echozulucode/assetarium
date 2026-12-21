@@ -40,3 +40,14 @@ app:                                    # §19.5.10, §19.13
   scroll_fps_min: 55
   search_first_cards_p95_ms: 150
   renderer_memory_mb_max: 600
+licences:                               # §19.27.3 (WP-78)
+  search_depth_below_pack_root: 3
+  distinct_licence_texts_max: 32
+  text_bytes_read_max: 262144
+pack_management:                        # §19.27.1 (WP-78)
+  locate_sampled_files_verified: 64     # same check as `pack locate`
+full_screen_preview:                    # §19.27.5 (WP-78)
+  image_zoom_max: 64
+  pixel_grid_from_zoom: 8
+  sharper_view_size_px: 4096
+  open_on_cached_view_ms_max: 300

@@ -51,6 +51,13 @@ Feature: Pack ingest
     Then the add succeeds with a warning that suggests rescanning
     And the pack's asset identities are committed
 
+  @phase-6 @wp-78
+  Scenario: A pack without a version is a valid release
+    Given a pack folder with no version, such as a free or self-made pack
+    When the developer adds the pack without giving a version
+    Then the catalog lists the pack's release as having no version
+    And every logical asset in the pack has an asset ID and a readable handle
+
   @real-data
   Scenario: The KayKit collection groups exactly like the existing knowledge base
     Given the complete KayKit collection and its OKF knowledge base
