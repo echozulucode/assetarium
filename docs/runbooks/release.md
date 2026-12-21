@@ -10,7 +10,8 @@ Nothing here runs by itself. Every step that publishes something (a push, a tag 
 
    ```powershell
    just updater-key      # prompts for a passphrase
-   git commit -am "Set updater public key"
+   git add -- src-tauri/tauri.conf.json
+   git commit -m "Set updater public key"
    ```
 
    Back up the private key and its passphrase. Losing them strands every installed copy on its current version.
@@ -19,8 +20,10 @@ Nothing here runs by itself. Every step that publishes something (a push, a tag 
 
    | Secret | Value |
    |---|---|
-   | `TAURI_SIGNING_PRIVATE_KEY` | the contents of `assetarium-updater.key` |
-   | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | its passphrase |
+   | `TAURI_ASSETARIUM_KEY` | the contents of `assetarium-updater.key`, not a laptop path |
+   | `TAURI_ASSETARIUM_PASS` | its passphrase (omit only for a key without one) |
+
+   If you previously added the generic GitHub secrets, add the new names with the same values. No new key is needed just to rename the secrets.
 
 3. Run the **Release dry run** workflow once (Actions → Release dry run → Run workflow). Download the `assetarium-installer` artifact, install it on a real machine and start it. Do this before the first tag, so the first tag is not also the first run of the release pipeline.
 
@@ -46,7 +49,21 @@ Nothing here runs by itself. Every step that publishes something (a push, a tag 
 
 ## Local builds
 
+`just build` uses `%USERPROFILE%\.tauri\assetarium-updater.key` by default.
+To override it, set either `TAURI_ASSETARIUM_KEY_PATH` (file path) or
+`TAURI_ASSETARIUM_KEY` (literal key). Set `TAURI_ASSETARIUM_PASS` for the
+passphrase. In PowerShell, prompt for it without putting the value in command history:
+
+```powershell
+$env:TAURI_ASSETARIUM_PASS = Read-Host -MaskInput "Assetarium updater key passphrase"
+try { just build } finally { Remove-Item Env:TAURI_ASSETARIUM_PASS -ErrorAction SilentlyContinue }
+```
+
+For standalone signing, run `node tools/tauri-signing.mjs sign "<artifact>"`
+with the same inputs. The wrapper sets the standard Tauri names in the child
+process only and ignores generic signing variables inherited from other projects.
+
 | Recipe | Use |
 |---|---|
-| `just build` | Signed installer; needs `TAURI_SIGNING_PRIVATE_KEY` in the environment and fails in a second without it |
+| `just build` | Signed installer; uses the local key file or an explicit Assetarium key override |
 | `just build-unsigned` | Installer without updater signing, for local testing only. Never release it: an installer without a `.sig` can never be offered as an update |

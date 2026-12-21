@@ -18,6 +18,7 @@ check: deps
 test: deps
     cargo test --workspace
     npm test
+    node --test tools/tauri-signing.test.mjs
 
 # The Rust gate in the Linux build container (no WebKitGTK): everything except the Tauri shell
 # crate `assetarium` (contract v5 §19.5.2)
@@ -53,10 +54,9 @@ bridge *ARGS:
 # The bundler signs the installer for the auto-updater, so `build` needs the private key. Checking
 # first fails in a second instead of after a long compile that leaves an .exe without a .sig.
 
-# Signed release installer (NSIS, bundles assetarium-cli) in target/release/bundle/nsis/ — needs TAURI_SIGNING_PRIVATE_KEY
+# Signed NSIS installer and bundled CLI; uses Assetarium updater credentials.
 build: deps
-    @node tools/updater-key.mjs --check
-    npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
+    node tools/tauri-signing.mjs build
 
 # Installer WITHOUT updater signing — local testing only, never for a release
 build-unsigned: deps

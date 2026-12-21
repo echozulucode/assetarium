@@ -56,8 +56,8 @@ jobs:
       # secret or wrong passphrase shows up now rather than on a tag.
       - name: Build the installer
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_ASSETARIUM_KEY: ${{ secrets.TAURI_ASSETARIUM_KEY }}
+          TAURI_ASSETARIUM_PASS: ${{ secrets.TAURI_ASSETARIUM_PASS }}
         run: just build
 
       - name: Upload the installer

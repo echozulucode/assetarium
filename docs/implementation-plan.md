@@ -2502,7 +2502,7 @@ List parameters (`packs`, `kinds`, `categories`, `tags`, `formats`, `ids`) accep
 #### 19.27.7 Version bump and release (D3, Iconarium)
 
 - `tools/bump-version.mjs` keeps `package.json`, `Cargo.toml` `[workspace.package] version` and `src-tauri/tauri.conf.json` equal. `just bump <x.y.z|patch|minor|major> [--tag]` (commit and annotated tag, never a push), `just check-version V`.
-- Updater: `tauri-plugin-updater =2.14.1`, `tauri-plugin-process =2.4.0`, `@tauri-apps/plugin-updater ~2.14.1`, `@tauri-apps/plugin-process ~2.4.0`; endpoint `https://github.com/echozulucode/assetarium/releases/latest/download/latest.json`; `installMode: passive`. `tools/updater-key.mjs`, `tools/set-updater-pubkey.mjs`; `just build` signs (needs `TAURI_SIGNING_PRIVATE_KEY`), `just build-unsigned` for local installers.
+- Updater: `tauri-plugin-updater =2.14.1`, `tauri-plugin-process =2.4.0`, `@tauri-apps/plugin-updater ~2.14.1`, `@tauri-apps/plugin-process ~2.4.0`; endpoint `https://github.com/echozulucode/assetarium/releases/latest/download/latest.json`; `installMode: passive`. `tools/updater-key.mjs`, `tools/set-updater-pubkey.mjs`; `just build` signs (uses the Assetarium inputs in [the release runbook](runbooks/release.md)), `just build-unsigned` for local installers.
 - Workflows `.github/workflows/ci.yml`, `release.yml` (tag `v*`: verify, then a Windows build with `tauri-action`, draft release, `updaterJsonPreferNsis`), `release-dry-run.yml`.
 - App: `updateStore` (idle → checking → available → downloading → ready → error, best effort), a dot on the settings button, the version in Settings.
 
