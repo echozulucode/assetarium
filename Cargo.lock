@@ -150,7 +150,7 @@ checksum = "d92bec98840b8f03a5ff5413de5293bfcd8bf96467cf5452609f939ec6f5de16"
 
 [[package]]
 name = "asset-analyze"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "asset-core",
  "base64 0.22.1",
@@ -173,7 +173,7 @@ dependencies = [
 
 [[package]]
 name = "asset-catalog"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "asset-analyze",
  "asset-core",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "asset-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "getrandom 0.3.4",
@@ -222,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "asset-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "asset-core",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "assetarium"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "asset-catalog",
  "assetarium-app",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "assetarium-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "asset-catalog",
  "asset-core",
@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "assetarium-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "asset-catalog",
  "asset-core",
