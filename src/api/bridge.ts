@@ -6,6 +6,7 @@ import { framePath, thumbPath } from "./tauri";
 import type { AddPackRequest, GitInfo, InitCatalogResult, PackInfo, PackLocateResult, PackPreflight } from "./types";
 import type { AddListingRequest, ApplyUpdateRequest, CliInfo, ListingPreflight, ListingPreflightRequest, StagedUpdate, StageUpdateRequest, UpdatePreflight } from "./types";
 import type { PackLicenseReport, SetLicenseRequest, SetLicenseResult } from "./types";
+import type { DetectOutcome, EditPackRequest, EditPackResult, RemovedPack, RemovePackReport, RemovePackRequest, RestorePackRequest, RestorePackResult } from "./types";
 import type { AppEvent, AppState, AssetView, CardsResponse, ClipSource, FacetCounts, FolderListing, JobStatus, KitsResponse, ProjectDto, SearchRows, Settings, SyncResult, TagResult, TaxonomyResponse } from "./types";
 
 /** The bridge URL on the page's own loopback name. `localhost` and `127.0.0.1` are different
@@ -114,6 +115,18 @@ export function createBridgeBackend(): Backend {
     getPackLicense: (pack) => call<PackLicenseReport>("get_pack_license", { pack }),
     setPackLicense: (req: SetLicenseRequest) => call<SetLicenseResult>("set_pack_license", { req }),
     setHiddenFormats: (formats) => call<string[]>("set_hidden_formats", { formats }),
+
+    // Pack management and licence detection (contract v5 §19.27, WP-78).
+    removePack: (req: RemovePackRequest) => call<RemovePackReport>("remove_pack", { req }),
+    restorePack: (req: RestorePackRequest) => call<RestorePackResult>("restore_pack", { req }),
+    editPack: (req: EditPackRequest) => call<EditPackResult>("edit_pack", { req }),
+    listRemovedPacks: () => call<RemovedPack[]>("list_removed_packs"),
+    detectLicenses: (apply, missingOnly) => call<DetectOutcome[]>("detect_licenses", { apply, missingOnly }),
+    refreshPack: (pack) => call<JobStatus>("refresh_pack", { pack }),
+    folderPath: (pack, folder) => call<string>("folder_path", { pack, folder }),
+    revealFolder: async () => {
+      throw new BackendFault("unsupported", "Showing a folder needs the desktop app window");
+    },
 
     async onEvent(cb: (e: AppEvent) => void): Promise<Unlisten> {
       let stop = false;

@@ -8,6 +8,8 @@ import { clipText, formatCount } from "../lib/format";
 import { useApp } from "../stores/appStore";
 import { sortFormats, useHiddenFormats } from "../stores/hiddenFormats";
 import { useSearch } from "../stores/searchStore";
+import { isMenuKey, openMenuAt, openMenuAtElement } from "./ContextMenuHost";
+import { folderMenuItems, packMenuItems } from "./packMenus";
 
 const OPEN_BY_DEFAULT = new Set(["folders", "pack", "kind", "category", "tag", "format", "props"]);
 const COLLAPSED_COUNT = 8;
@@ -132,7 +134,15 @@ function FacetValues({ group, filters, titles, onToggle }: { group: FacetGroup; 
       )}
       <div className={isTags ? "scroll-quiet max-h-[236px] overflow-y-auto" : ""}>
         {limited.map((v) => (
-          <ValueRow key={v.value} label={valueLabel(group.name, v.value, titles)} count={v.count} active={isActive(filters, group.name, v.value)} onClick={() => onToggle(v.value)} hidden={isFormat && hidden.has(v.value.toLowerCase())} />
+          <ValueRow
+            key={v.value}
+            label={valueLabel(group.name, v.value, titles)}
+            count={v.count}
+            active={isActive(filters, group.name, v.value)}
+            onClick={() => onToggle(v.value)}
+            hidden={isFormat && hidden.has(v.value.toLowerCase())}
+            onMenu={group.name === "pack" ? (e) => packMenu(e, v.value, titles.get(v.value) ?? v.value) : undefined}
+          />
         ))}
         {limited.length === 0 && <div className="px-2 py-1 text-[12px] text-fg-subtle">No matches</div>}
       </div>
@@ -159,13 +169,15 @@ function selectedOf(f: FilterSpec, group: string): string[] {
   return (f.facets ?? []).filter(([n]) => n === group).map(([, v]) => v);
 }
 
-function ValueRow({ label, count, active, onClick, hidden }: { label: string; count: number; active: boolean; onClick: () => void; hidden?: boolean }) {
+function ValueRow({ label, count, active, onClick, hidden, onMenu }: { label: string; count: number; active: boolean; onClick: () => void; hidden?: boolean; onMenu?: (e: React.MouseEvent | React.KeyboardEvent) => void }) {
   return (
     <button
       type="button"
       role="checkbox"
       aria-checked={active}
       onClick={onClick}
+      onContextMenu={onMenu}
+      onKeyDown={onMenu ? (e) => isMenuKey(e) && (e.preventDefault(), onMenu(e)) : undefined}
       data-hidden-format={hidden ? "1" : undefined}
       title={hidden ? (active ? "Hidden on this machine; shown because it is selected" : "Hidden on this machine: select it to show its assets") : undefined}
       className={["focus-ring flex h-[26px] w-full items-center gap-2 rounded-[6px] px-2 text-left transition-colors duration-100", active ? "bg-accent-soft" : "hover:bg-surface-2", count === 0 && !active ? "opacity-50" : ""].join(" ")}
@@ -248,6 +260,13 @@ function FolderNode({ pack, label, path, depth, count, filters }: { pack: string
     };
   }, [open, pack, path, generation, attempt]);
 
+  const available = useApp((s) => s.state?.catalog?.packs.find((p) => p.pack === pack)?.available ?? false);
+  const menu = (e: React.MouseEvent | React.KeyboardEvent) => {
+    const items = path === "" ? packMenuItems({ pack, title: label, available }) : folderMenuItems(pack, path, available);
+    const what = path === "" ? `Pack ${label}` : `Folder ${path}`;
+    if ("clientX" in e) openMenuAt(e, what, items);
+    else openMenuAtElement(e.currentTarget, what, items);
+  };
   const select = () => {
     const s = useSearch.getState();
     if (active) s.setFilters({ ...filters, packs: undefined, folder: null });
@@ -256,7 +275,19 @@ function FolderNode({ pack, label, path, depth, count, filters }: { pack: string
 
   return (
     <div>
-      <div className={["flex h-[26px] items-center rounded-[6px] pr-2 transition-colors", active ? "bg-accent-soft" : "hover:bg-surface-2"].join(" ")} style={{ paddingLeft: 4 + depth * 12 }}>
+      <div
+        className={["flex h-[26px] items-center rounded-[6px] pr-2 transition-colors", active ? "bg-accent-soft" : "hover:bg-surface-2"].join(" ")}
+        style={{ paddingLeft: 4 + depth * 12 }}
+        data-tree-pack={pack}
+        data-tree-folder={path}
+        onContextMenu={menu}
+        onKeyDown={(e) => {
+          if (isMenuKey(e)) {
+            e.preventDefault();
+            menu(e);
+          }
+        }}
+      >
         <button type="button" aria-label={open ? "Collapse" : "Expand"} aria-expanded={open} onClick={() => setOpen((o) => !o)} className="focus-ring flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-fg-subtle hover:text-fg">
           {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         </button>
@@ -279,4 +310,11 @@ function FolderNode({ pack, label, path, depth, count, filters }: { pack: string
       {open && kids && kids.map((k) => <FolderNode key={k.path} pack={pack} label={k.name} path={k.path} depth={depth + 1} count={k.assets} filters={filters} />)}
     </div>
   );
+}
+
+function packMenu(e: React.MouseEvent | React.KeyboardEvent, pack: string, title: string) {
+  const available = useApp.getState().state?.catalog?.packs.find((p) => p.pack === pack)?.available ?? false;
+  const items = packMenuItems({ pack, title, available });
+  if ("clientX" in e) openMenuAt(e, `Pack ${title}`, items);
+  else openMenuAtElement(e.currentTarget, `Pack ${title}`, items);
 }

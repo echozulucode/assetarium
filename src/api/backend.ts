@@ -3,6 +3,14 @@
 // assetarium-bridge on 127.0.0.1:1430), mock.ts (in-browser fixtures for screenshots).
 // Frozen by WP-40.
 import type {
+  DetectOutcome,
+  EditPackRequest,
+  EditPackResult,
+  RemovedPack,
+  RemovePackReport,
+  RemovePackRequest,
+  RestorePackRequest,
+  RestorePackResult,
   AddListingRequest,
   AddPackRequest,
   ApplyUpdateRequest,
@@ -131,6 +139,22 @@ export interface Backend {
   setPackLicense(req: SetLicenseRequest): Promise<SetLicenseResult>;
   /** Machine-local hidden formats; returns the normalized list. */
   setHiddenFormats(formats: string[]): Promise<string[]>;
+
+  // Pack management and licence detection (contract v5 §19.27, WP-78). Write commands except
+  // listRemovedPacks.
+  /** Hide a pack from viewing and indexing and forget its folder; nothing is deleted. */
+  removePack(req: RemovePackRequest): Promise<RemovePackReport>;
+  restorePack(req: RestorePackRequest): Promise<RestorePackResult>;
+  editPack(req: EditPackRequest): Promise<EditPackResult>;
+  listRemovedPacks(): Promise<RemovedPack[]>;
+  /** Detect every pack's licence; with `apply`, record the clear ones. */
+  detectLicenses(apply: boolean, missingOnly: boolean): Promise<DetectOutcome[]>;
+  /** Analyze, render thumbnails and classify one pack (the `pack` job). */
+  refreshPack(pack: string): Promise<JobStatus>;
+  /** A pack folder (`""` = its root) on this machine, checked to lie inside the pack. */
+  folderPath(pack: string, folder: string): Promise<string>;
+  /** Open a pack folder in the file manager (Tauri only; others reject with kind "unsupported"). */
+  revealFolder(pack: string, folder: string): Promise<void>;
 }
 
 /** Decode the binary `search` reply ("ASR1"). Shared by tauri.ts and bridge.ts. */

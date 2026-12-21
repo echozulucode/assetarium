@@ -2505,3 +2505,22 @@ List parameters (`packs`, `kinds`, `categories`, `tags`, `formats`, `ids`) accep
 - Updater: `tauri-plugin-updater =2.14.1`, `tauri-plugin-process =2.4.0`, `@tauri-apps/plugin-updater ~2.14.1`, `@tauri-apps/plugin-process ~2.4.0`; endpoint `https://github.com/echozulucode/assetarium/releases/latest/download/latest.json`; `installMode: passive`. `tools/updater-key.mjs`, `tools/set-updater-pubkey.mjs`; `just build` signs (needs `TAURI_SIGNING_PRIVATE_KEY`), `just build-unsigned` for local installers.
 - Workflows `.github/workflows/ci.yml`, `release.yml` (tag `v*`: verify, then a Windows build with `tauri-action`, draft release, `updaterJsonPreferNsis`), `release-dry-run.yml`.
 - App: `updateStore` (idle → checking → available → downloading → ready → error, best effort), a dot on the settings button, the version in Settings.
+
+#### 19.27.8 As built (lead, 2026-12-21)
+
+Differences from §19.27.1–§19.27.7 and the brief, decided while building. QA-12 checks against this list.
+
+| Item | As built |
+|---|---|
+| `PackInfo.licenseFiles` | Not added: counting candidates needs a folder walk per pack on every `list_packs`. The "files found, not identified" state shows in the Check licences summary (`detect_licenses`) and in Licence… |
+| Per-pack jobs | One command, `refresh_pack {pack}`: analyze, thumbnails and classify that pack as the `pack` job (the add/update chain). Menu item "Analyze and render thumbnails" |
+| Pack and folder menus | New `folder_path {pack, folder}` (read) and window-only `reveal_folder {pack, folder}`; both resolve through `paths::resolve` inside the pack's canonical root |
+| F11 | Window-only `toggle_fullscreen`, so the window capability does not need `core:window:allow-set-fullscreen`. Capability list: `core:default`, `updater:default`, `process:allow-restart` (the updater's two, as Iconarium) |
+| Open preview | Maximize button beside the viewer's kind badge, "Open preview" first in the asset menu, Shift+Enter in the gallery. No double-click on the viewer (the viewers use it) |
+| 2D tools | Built: zoom to 64×, pixel grid, readout (position, RGBA, hex), click to copy the colour, background, view-only flip and 90° rotation (no readout while flipped or rotated). Deferred: alpha-only view, smooth/nearest toggle |
+| 3D tools | Built: camera presets (front, back, left, right, top, 3/4), plain shading, background, snapshot to the clipboard (a PNG download where the clipboard refuses images), near plane following the orbit distance, size readout (existing). Deferred: skeleton helper, turntable, lighting presets, clip speed and scrubber |
+| Raster 4096 | Deferred (issue 37): the overlay uses the largest existing view size |
+| Packs dialog | Built: own and detected licence states, `⋯` and right-click menus, filter box, Check licences, Removed packs with Restore. Deferred: sort and the releases popover |
+| Remove confirmation | Typing the pack ID is required only when registered projects lock its assets; otherwise a plain confirm |
+| Auto licence check | The app runs `detect_licenses {apply: true, missingOnly: true}` once per opened catalog (not on the mock backend); a refusal is silent |
+| Text menu | Cut, Copy, Paste, Select all on `input` (text-like types), `textarea` and `contenteditable`; a Copy menu for selected text elsewhere |

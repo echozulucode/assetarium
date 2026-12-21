@@ -7,6 +7,7 @@ import { useDetail } from "../stores/detailStore";
 import { useSearch } from "../stores/searchStore";
 import { KindIcon } from "./KindIcon";
 import { clipText, clipTitle } from "../lib/format";
+import { useUi } from "../stores/uiStore";
 
 const MODES: { id: RelatedResponse["mode"]; label: string; title: string }[] = [
   { id: "family", label: "Family", title: "Variants of the same item" },
@@ -52,6 +53,11 @@ export function RelatedList() {
                   const s = useSearch.getState();
                   s.setQuery(r.name);
                   void s.runNow();
+                }}
+                onContextMenu={(e) => {
+                  // The asset's own actions (contract v5 §19.27.5).
+                  e.preventDefault();
+                  useUi.getState().openAssetMenu({ x: e.clientX, y: e.clientY, ids: [r.id], primary: r.id });
                 }}
                 title={clipTitle(`Search for ${clipText(r.name, 900)}${typeof r.why === "string" ? ` (${clipText(r.why, 100)})` : ""}`)}
                 className="focus-ring flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-surface-2"

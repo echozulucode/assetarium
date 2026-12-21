@@ -202,6 +202,21 @@ pub fn set_root(file: &Path, pack: &PackId, path: &Path) -> Result<(), CoreError
     Ok(())
 }
 
+/// Forget `pack`'s folder in `roots.toml` (contract v5 §19.27.1), keeping comments and layout.
+/// Returns whether an entry was removed. A missing file is not an error.
+pub fn clear_root(file: &Path, pack: &PackId) -> Result<bool, CoreError> {
+    if !file.exists() {
+        return Ok(false);
+    }
+    let mut removed = false;
+    yamlio::update_toml(file, |doc| {
+        if let Some(packs) = doc.get_mut("packs").and_then(|i| i.as_table_mut()) {
+            removed = packs.remove(pack.as_str()).is_some();
+        }
+    })?;
+    Ok(removed)
+}
+
 #[derive(Debug, Clone)]
 pub struct Resolved {
     pub path: PathBuf,

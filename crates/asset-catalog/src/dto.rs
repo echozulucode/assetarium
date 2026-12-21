@@ -272,6 +272,12 @@ pub struct PackDto {
     pub assets: usize,
     /// This machine has the pack folder.
     pub available: bool,
+    /// The developer made this pack; it needs no licence (§19.27.2).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
+    /// Date the licence was recorded by detection (§19.27.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_detected: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -657,6 +663,13 @@ pub struct LicenseCandidate {
     /// At most 160 characters around the match, control characters removed. Untrusted data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<String>,
+    /// Other files with the same licence text, represented by this one (§19.27.3).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub duplicates: u32,
+}
+
+fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
 }
 
 /// `ingest::set_license` arguments (§19.24.3). `license` absent clears the pack's licence.
@@ -710,6 +723,10 @@ pub struct LicenseInfo {
     pub file: Option<String>,
     /// `allowed` | `forbidden`
     pub commit_to_repo: String,
+    /// Date the licence was recorded from the pack's licence file by detection (§19.27.3);
+    /// absent for a licence the developer set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected: Option<String>,
 }
 
 /// `pack license <PACK>` without `--set` / `--clear`, and the app's `get_pack_license`
@@ -723,4 +740,7 @@ pub struct PackLicenseReport {
     pub current: Option<LicenseInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detection: Option<LicenseDetection>,
+    /// The developer made this pack; it needs no licence (§19.27.2).
+    #[serde(default)]
+    pub own: bool,
 }

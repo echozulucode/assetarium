@@ -37,6 +37,8 @@ fn pack() -> PackDto {
         release: s("1.0.0"),
         assets: 1234,
         available: true,
+        own: false,
+        license_detected: None,
     }
 }
 
@@ -340,6 +342,7 @@ fn license_candidates() -> Vec<LicenseCandidate> {
             evidence: Some(s(
                 "creative commons zero, cc0 ... https://creativecommons.org/publicdomain/zero/1.0/",
             )),
+            duplicates: 0,
         },
         LicenseCandidate {
             path: s("Docs/License.pdf"),
@@ -347,6 +350,7 @@ fn license_candidates() -> Vec<LicenseCandidate> {
             kind: s("pdf"),
             suggested: None,
             evidence: None,
+            duplicates: 0,
         },
     ]
 }
@@ -368,6 +372,7 @@ fn license_detections() -> Vec<LicenseDetection> {
                     kind: s("license"),
                     suggested: Some(s("CC0-1.0")),
                     evidence: Some(s("cc0")),
+                    duplicates: 0,
                 },
                 LicenseCandidate {
                     path: s("Art/LICENSE-art.txt"),
@@ -375,6 +380,7 @@ fn license_detections() -> Vec<LicenseDetection> {
                     kind: s("license"),
                     suggested: Some(s("CC-BY-4.0")),
                     evidence: Some(s("attribution 4.0 international")),
+                    duplicates: 0,
                 },
             ],
             suggested: None,
@@ -390,6 +396,7 @@ fn license_before() -> LicenseInfo {
         id: s("CC0-1.0"),
         file: None,
         commit_to_repo: s("forbidden"),
+        detected: None,
     }
 }
 
@@ -398,6 +405,7 @@ fn license_after() -> LicenseInfo {
         id: s("CC0-1.0"),
         file: Some(s("License.txt")),
         commit_to_repo: s("allowed"),
+        detected: Some(s("2026-12-21")),
     }
 }
 
@@ -745,11 +753,13 @@ fn fixtures() -> Vec<(&'static str, serde_json::Value)> {
                     pack: s("kaykit-adventurers"),
                     current: None,
                     detection: Some(license_detections()[0].clone()),
+                    own: false,
                 },
                 PackLicenseReport {
                     pack: s("dungeon"),
                     current: Some(license_after()),
                     detection: None,
+                    own: false,
                 },
             ]),
         ),

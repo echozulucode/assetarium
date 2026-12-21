@@ -121,8 +121,14 @@ enum PackCommand {
     Diff(commands::pack_diff::Args),
     /// Regroup the current release under changed rules (Phase 3)
     Regroup(commands::pack_regroup::Args),
-    /// Show, set or clear a pack's licence (contract v5 §19.24.3)
+    /// Show, set or clear a pack's licence, or detect every pack's (contract v5 §19.24.3, §19.27.3)
     License(commands::pack_license::Args),
+    /// Hide a pack from search and the app and forget its folder; deletes nothing (§19.27.1)
+    Remove(commands::pack_manage::RemoveArgs),
+    /// Bring back a removed pack (§19.27.1)
+    Restore(commands::pack_manage::RestoreArgs),
+    /// Change a pack's title, publisher, homepage, rules or own flag (§19.27.1)
+    Edit(commands::pack_manage::EditArgs),
 }
 
 /// Placeholder for commands whose work package has not landed yet.
@@ -145,6 +151,9 @@ fn main() -> ExitCode {
         Command::Pack(PackCommand::Diff(a)) => commands::pack_diff::run(g, a),
         Command::Pack(PackCommand::Regroup(a)) => commands::pack_regroup::run(g, a),
         Command::Pack(PackCommand::License(a)) => commands::pack_license::run(g, a),
+        Command::Pack(PackCommand::Remove(a)) => commands::pack_manage::run_remove(g, a),
+        Command::Pack(PackCommand::Restore(a)) => commands::pack_manage::run_restore(g, a),
+        Command::Pack(PackCommand::Edit(a)) => commands::pack_manage::run_edit(g, a),
         Command::Packs(a) => commands::packs::run(g, a),
         Command::Scan(a) => commands::scan::run(g, a),
         Command::Search(a) => commands::search::run(g, a),

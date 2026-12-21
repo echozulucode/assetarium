@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { create } from "zustand";
 
 export type ToastKind = "success" | "error" | "info";
@@ -17,9 +18,23 @@ export interface AssetMenuState {
   primary: string;
 }
 
+/** Any other context menu (contract v5 §19.27.5): packs, folders, text fields, the viewer. The
+ *  items are built by the caller; one host renders them. */
+export interface ContextMenuState {
+  x: number;
+  y: number;
+  label: string;
+  /** `MenuEntry[]` from components/Menu (kept loose here to avoid an import cycle). */
+  items: unknown[];
+  minWidth?: number;
+  /** Optional element rendered before the items (not used yet). */
+  header?: ReactNode;
+}
+
 interface UiState {
   toasts: Toast[];
   menu: AssetMenuState | null;
+  contextMenu: ContextMenuState | null;
   /** Number of open popovers (menus/dialogs) that own the keyboard. */
   popovers: number;
   facetsOpen: boolean;
@@ -29,6 +44,8 @@ interface UiState {
   dismissToast(id: number): void;
   openAssetMenu(m: AssetMenuState): void;
   closeMenu(): void;
+  openContextMenu(m: ContextMenuState): void;
+  closeContextMenu(): void;
   popoverOpened(): void;
   popoverClosed(): void;
   setFacetsOpen(open: boolean): void;
@@ -41,6 +58,7 @@ const timers = new Map<number, ReturnType<typeof setTimeout>>();
 export const useUi = create<UiState>((set, get) => ({
   toasts: [],
   menu: null,
+  contextMenu: null,
   popovers: 0,
   facetsOpen: true,
   detailOpen: true,
@@ -57,7 +75,13 @@ export const useUi = create<UiState>((set, get) => ({
     set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) }));
   },
   openAssetMenu(m) {
-    set({ menu: m });
+    set({ menu: m, contextMenu: null });
+  },
+  openContextMenu(m) {
+    set({ contextMenu: m, menu: null });
+  },
+  closeContextMenu() {
+    set({ contextMenu: null });
   },
   closeMenu() {
     set({ menu: null });

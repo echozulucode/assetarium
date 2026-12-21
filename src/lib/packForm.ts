@@ -19,10 +19,23 @@ export function packIdProblem(id: string, taken: readonly string[] = []): string
   return null;
 }
 
-/** Why `v` is not a valid release version, or null. */
-export function versionProblem(v: string): string | null {
+/** The key of a release added without a version (contract v5 §19.27.4): `0+YYYYMMDD[.N]`. */
+export const UNVERSIONED_KEY = /^0\+\d{8}(\.\d+)?$/;
+
+/** How a release is shown: the version, or "no version · added YYYY-MM-DD" for the key of a
+ *  release without one (asset_core::types::release_label). */
+export function releaseLabel(release: string): string {
+  if (!UNVERSIONED_KEY.test(release)) return release;
+  const d = release.slice(2, 10);
+  return `no version · added ${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+}
+
+/** Why `v` is not a valid release version, or null. `optional`: empty means "no version"
+ *  (§19.27.4: adding or updating a pack from a folder). */
+export function versionProblem(v: string, opts: { optional?: boolean } = {}): string | null {
   const s = v.trim().toLowerCase();
-  if (!s) return "Enter the release version (for example 1.0.0).";
+  if (!s) return opts.optional ? null : "Enter the release version (for example 1.0.0).";
+  if (UNVERSIONED_KEY.test(s)) return "That form is reserved for packs without a version; leave the version empty instead.";
   if (s.length > 32) return "Use at most 32 characters.";
   if (!/^[0-9a-z][0-9a-z.+_-]*$/.test(s)) return "Use letters, digits and . + _ -, starting with a letter or digit.";
   if (s.endsWith(".")) return "A version cannot end with a dot.";
@@ -146,8 +159,10 @@ export function compareVersions(a: string, b: string): number {
 /** Why `v` cannot be staged on top of `current` (WP-69), or null. Without an explicit sequence
  *  the new version must sort after the current release, as the backend's `OlderRelease` rule. */
 export function updateVersionProblem(v: string, current: string, seq: string): string | null {
-  const basic = versionProblem(v);
+  const basic = versionProblem(v, { optional: true });
   if (basic) return basic;
+  // No version (§19.27.4): the backend orders it after the current release.
+  if (!v.trim()) return null;
   const s = seq.trim();
   if (s) {
     if (!/^\d+$/.test(s)) return "The sequence number is a whole number.";

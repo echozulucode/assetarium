@@ -22,8 +22,6 @@ const SIG_LARGE: &str = "rig:aa3da1fafb6f91c8";
 /// KayKit-style CC0 licence text (written here; nothing is copied from a pack).
 const CC0: &str = "License\n\nThis pack is released under Creative Commons Zero (CC0).\nhttps://creativecommons.org/publicdomain/zero/1.0/\nYou may use it in personal and commercial projects.\n";
 
-const HINT_ADD: &str = "licence file found: License.txt (looks like CC0-1.0); record it with --license CC0-1.0 or 'assetarium-cli pack license'";
-
 /// A pack folder with a CC0 licence file at its root.
 fn lic_src(e: &Env, name: &str) -> PathBuf {
     let src = e.root.join("src").join(name);
@@ -67,124 +65,57 @@ fn run_with(e: &Env, args: &[&str], vars: &[(&str, &str)]) -> Out {
     }
 }
 
+/// WP-78 (contract v5 §19.27.3, replacing §19.24.3's "never set"): a clear licence file is
+/// recorded at add, marked as detected; `--no-license-detect`, `--own` and a given licence win.
 #[test]
-fn pack_add_prints_the_hint_and_never_sets_the_licence() {
+fn pack_add_records_a_clear_licence_as_detected() {
     let e = Env::new();
     let src = lic_src(&e, "lic");
 
-    // No --license: one hint line on stderr, nothing recorded.
     let o = add(&e, "lic", &src, &[]);
     assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
-    assert_eq!(
+    assert!(
         o.stderr
             .lines()
-            .filter(|l| l.starts_with("licence file found"))
-            .count(),
-        1,
+            .any(|l| l == "lic: licence CC0-1.0 recorded (detected from License.txt)"),
         "{}",
         o.stderr
     );
-    assert!(o.stderr.lines().any(|l| l == HINT_ADD), "{}", o.stderr);
-    assert!(
-        !o.stdout.contains("licence file found"),
-        "stdout is the result only"
-    );
+    assert!(!o.stdout.contains("recorded"), "stdout is the result only");
     let r = report(&e, "lic");
-    assert!(r.get("current").is_none(), "never set: {r}");
-    assert_eq!(r["detection"]["suggested"], "CC0-1.0", "{r}");
-    assert_eq!(r["detection"]["suggestedFile"], "License.txt");
-    let yaml = fs::read_to_string(e.catalog().join("packs/lic/pack.yaml")).unwrap();
-    assert!(!yaml.contains("license"), "{yaml}");
+    assert_eq!(r["current"]["id"], "CC0-1.0", "{r}");
+    assert_eq!(r["current"]["file"], "License.txt");
+    assert!(r["current"]["detected"].is_string(), "{r}");
 
-    // --json: stdout stays one JSON document; the hint is on stderr.
+    // --json: stdout stays one JSON document; the licence is still recorded.
     let o = add(&e, "lic2", &src, &["--json"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert_eq!(o.json()["pack"], "lic2");
-    assert!(o.stderr.contains(HINT_ADD), "{}", o.stderr);
-    assert!(report(&e, "lic2").get("current").is_none());
+    assert_eq!(report(&e, "lic2")["current"]["id"], "CC0-1.0");
 
-    // Another licence given: the hint still shows, and the given one is what is recorded.
+    // Turned off: nothing recorded.
+    assert_eq!(add(&e, "lic4", &src, &["--no-license-detect"]).code, 0);
+    assert!(report(&e, "lic4").get("current").is_none());
+
+    // The developer's own pack: nothing recorded, marked own.
+    assert_eq!(add(&e, "lic5", &src, &["--own"]).code, 0);
+    let r = report(&e, "lic5");
+    assert!(r.get("current").is_none(), "{r}");
+    assert_eq!(r["own"], true);
+
+    // Another licence given: the given one is what is recorded, not marked as detected.
     let o = add(&e, "lic3", &src, &["--license", "MIT"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
-    assert!(o.stderr.contains("licence file found"), "{}", o.stderr);
-    assert_eq!(report(&e, "lic3")["current"]["id"], "MIT");
-
-    // The suggested licence given: no hint. -q: no hint either.
-    let o = add(&e, "lic4", &src, &["--license", "CC0-1.0"]);
-    assert_eq!(o.code, 0, "{}", o.stderr);
-    assert!(!o.stderr.contains("licence file found"), "{}", o.stderr);
-    let o = add(&e, "lic5", &src, &["-q"]);
-    assert_eq!(o.code, 0, "{}", o.stderr);
-    assert!(!o.stderr.contains("licence file found"), "{}", o.stderr);
-
-    // A folder without a licence file: no hint.
-    let plain = e.root.join("src/plain");
-    fs::create_dir_all(&plain).unwrap();
-    fs::write(plain.join("b.obj"), "v 1 1 1\n").unwrap();
-    let o = add(&e, "plain", &plain, &[]);
-    assert_eq!(o.code, 0, "{}", o.stderr);
-    assert!(!o.stderr.contains("licence file found"), "{}", o.stderr);
-}
-
-#[test]
-fn pack_add_license_file_is_recorded_after_the_add() {
-    let e = Env::new();
-    let src = lic_src(&e, "lic");
-    let o = add(
-        &e,
-        "lic",
-        &src,
-        &[
-            "--license",
-            "CC0-1.0",
-            "--license-file",
-            "License.txt",
-            "--json",
-        ],
-    );
-    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
-    let warnings = o.json()["warnings"].clone();
-    assert!(!warnings.to_string().contains("not recorded"), "{warnings}");
-    assert_eq!(
-        report(&e, "lic")["current"],
-        json!({"id": "CC0-1.0", "file": "License.txt", "commitToRepo": "forbidden"})
-    );
-
-    // A file that is not in the release: a warning, exit 0, the id recorded without a file.
-    let o = add(
-        &e,
-        "lic2",
-        &src,
-        &["--license", "CC0-1.0", "--license-file", "Nope.txt"],
-    );
-    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
-    assert!(
-        o.stdout.starts_with("added lic2 release 1.0.0"),
-        "{}",
-        o.stdout
-    );
-    assert!(
-        o.stderr
-            .contains("warning: the licence file was not recorded")
-            && o.stderr.contains("Nope.txt"),
-        "{}",
-        o.stderr
-    );
-    assert_eq!(
-        report(&e, "lic2")["current"],
-        json!({"id": "CC0-1.0", "commitToRepo": "forbidden"})
-    );
-    // --license-file needs --license (usage, nothing added).
-    let o = add(&e, "lic3", &src, &["--license-file", "License.txt"]);
-    assert_eq!(o.code, 2, "{}", o.stderr);
-    assert!(!e.catalog().join("packs/lic3").exists());
+    let r = report(&e, "lic3");
+    assert_eq!(r["current"]["id"], "MIT");
+    assert!(r["current"].get("detected").is_none(), "{r}");
 }
 
 #[test]
 fn pack_license_exit_codes_json_shapes_and_clear() {
     let e = Env::new();
     let src = lic_src(&e, "lic");
-    assert_eq!(add(&e, "lic", &src, &[]).code, 0);
+    assert_eq!(add(&e, "lic", &src, &["--no-license-detect"]).code, 0);
 
     // Show (PackLicenseReport): nothing recorded, the detection.
     let r = report(&e, "lic");

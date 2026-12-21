@@ -1,7 +1,8 @@
 //! Licence file detection near a pack root (contract v5 §19.24.3). Owner: WP-71C (core-engineer).
 //!
-//! Read-only: the pack root and its first-level folders, regular files only, no links, at most 32
-//! candidates. File text is untrusted data: it is matched against fixed rules and never followed.
+//! Read-only: the pack root and the folders up to three levels below it (§19.27.3), regular files
+//! only, no links, at most 32 distinct licence texts. File text is untrusted data: it is matched
+//! against fixed rules and never followed.
 
 use std::fs;
 use std::io::Read;
@@ -9,8 +10,14 @@ use std::path::Path;
 
 use crate::dto::{LicenseCandidate, LicenseDetection};
 
-/// Candidates listed at most (§19.24.3).
+/// Distinct candidates listed at most (§19.24.3; identical texts count once, §19.27.3).
 pub const MAX_CANDIDATES: usize = 32;
+/// Folder levels below the pack root whose files are looked at (§19.27.3).
+pub const MAX_DEPTH: usize = 3;
+/// Folders listed at most in one detection; past it the result says `complete: false`.
+pub const MAX_FOLDERS: usize = 4096;
+/// Candidate files whose text is read at most (identical copies included).
+pub const MAX_TEXT_READS: usize = 512;
 /// Bytes of a text file read for matching (§19.24.3).
 pub const MAX_TEXT_BYTES: u64 = 256 * 1024;
 /// Characters of evidence around a match (§19.24.3).
@@ -81,11 +88,193 @@ fn read_text(path: &Path, ext: &str) -> Option<Text> {
     let f = fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
     f.take(MAX_TEXT_BYTES).read_to_end(&mut bytes).ok()?;
-    let (plain, markup) = plain_text_of(&String::from_utf8_lossy(&bytes), ext);
+    let (plain, markup) = plain_text_of(&decode_text(&bytes), ext);
     Some(Text {
         words: normalize_text(&plain),
         markup,
     })
+}
+
+/// UTF-16 with a byte-order mark (LE or BE) is decoded (§19.27.3); anything else is read as UTF-8,
+/// lossily.
+fn decode_text(bytes: &[u8]) -> String {
+    let utf16 = |be: bool| {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| {
+                if be {
+                    u16::from_be_bytes([c[0], c[1]])
+                } else {
+                    u16::from_le_bytes([c[0], c[1]])
+                }
+            })
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xFF, 0xFE, ..] => utf16(false),
+        [0xFE, 0xFF, ..] => utf16(true),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+// ------------------------------------------------------------------------------- recording
+
+/// What [`record_detected`] did for one pack (§19.27.3).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct DetectOutcome {
+    pub pack: String,
+    /// `recorded` | `would-record` (dry run) | `kept` | `own` | `ambiguous` | `unidentified` |
+    /// `none` | `no-folder` | `error`
+    pub status: String,
+    /// The licence recorded, kept or found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl DetectOutcome {
+    fn new(pack: &str, status: &str) -> Self {
+        Self {
+            pack: pack.to_owned(),
+            status: status.to_owned(),
+            license: None,
+            file: None,
+            reason: None,
+        }
+    }
+}
+
+/// Detect the licence of one pack and record it when the pack has none, is not the developer's
+/// own, its folder is here and the suggestion is unambiguous (§19.27.3). `apply: false` reports
+/// what would happen. Never replaces a licence.
+pub fn record_detected(
+    cfg: &crate::config::Config,
+    pack: &asset_core::types::PackId,
+    apply: bool,
+    clock: &dyn asset_core::clock::Clock,
+) -> DetectOutcome {
+    use asset_core::pack::PackYaml;
+    let mut out = DetectOutcome::new(pack.as_str(), "error");
+    let catalog = match cfg.catalog() {
+        Ok(c) => c.to_path_buf(),
+        Err(e) => {
+            out.reason = Some(e.to_string());
+            return out;
+        }
+    };
+    let py = match PackYaml::load(&PackYaml::path_in(&catalog, pack)) {
+        Ok(p) => p,
+        Err(e) => {
+            out.reason = Some(e.to_string());
+            return out;
+        }
+    };
+    let roots = asset_core::paths::Roots::load(&cfg.roots)
+        .unwrap_or_else(|_| asset_core::paths::Roots::from_map([]));
+    let root = roots
+        .root(pack)
+        .ok()
+        .filter(|r| r.is_dir())
+        .map(Path::to_path_buf);
+    let detection = root.as_deref().map(detect);
+    if let Some(l) = &py.license {
+        out.status = "kept".to_owned();
+        out.license = Some(l.id.clone());
+        out.file = l.file.clone();
+        if let Some(sug) = detection.as_ref().and_then(|d| d.suggested.as_deref()) {
+            if sug != l.id {
+                out.reason = Some(format!("the pack's licence file suggests {sug}"));
+            }
+        }
+        return out;
+    }
+    if py.own {
+        out.status = "own".to_owned();
+        return out;
+    }
+    let Some(d) = detection else {
+        out.status = "no-folder".to_owned();
+        out.reason = Some("the pack's folder is not available on this machine".to_owned());
+        return out;
+    };
+    if d.ambiguous {
+        out.status = "ambiguous".to_owned();
+        out.reason = Some(format!(
+            "licence files disagree: {}",
+            d.candidates
+                .iter()
+                .filter_map(|c| c.suggested.as_ref().map(|s| format!("{} ({s})", c.path)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        return out;
+    }
+    let (Some(id), Some(file)) = (d.suggested.clone(), d.suggested_file.clone()) else {
+        out.status = if d.candidates.is_empty() {
+            "none"
+        } else {
+            "unidentified"
+        }
+        .to_owned();
+        if let Some(c) = d.candidates.first() {
+            out.file = Some(c.path.clone());
+        }
+        return out;
+    };
+    out.license = Some(id.clone());
+    out.file = Some(file.clone());
+    if !apply {
+        out.status = "would-record".to_owned();
+        return out;
+    }
+    let req = crate::dto::SetLicenseRequest {
+        pack: pack.to_string(),
+        license: Some(crate::dto::LicenseSpec {
+            id,
+            file: Some(file),
+            commit_to_repo: None,
+        }),
+    };
+    let date: String = clock.now_utc().chars().take(10).collect();
+    match crate::ingest::set_license_with(cfg, &req, Some(date)) {
+        Ok(_) => out.status = "recorded".to_owned(),
+        Err(e) => out.reason = Some(e.to_string()),
+    }
+    out
+}
+
+/// [`record_detected`] for every active pack (or only those with no licence and not own when
+/// `missing_only`), in pack order (§19.27.3).
+pub fn detect_all(
+    cfg: &crate::config::Config,
+    apply: bool,
+    missing_only: bool,
+    clock: &dyn asset_core::clock::Clock,
+) -> Result<Vec<DetectOutcome>, crate::CatalogError> {
+    use asset_core::pack::PackYaml;
+    let catalog = cfg.catalog()?.to_path_buf();
+    let slugs =
+        asset_core::index::build::list_pack_slugs(&catalog).map_err(crate::reader::map_data)?;
+    let mut out = Vec::new();
+    for slug in slugs {
+        let Ok(pack) = slug.parse::<asset_core::types::PackId>() else {
+            continue;
+        };
+        if missing_only {
+            match PackYaml::load(&PackYaml::path_in(&catalog, &pack)) {
+                Ok(p) if p.license.is_some() || p.own => continue,
+                _ => {}
+            }
+        }
+        out.push(record_detected(cfg, &pack, apply, clock));
+    }
+    Ok(out)
 }
 
 /// [`plain_text_of`] without the markup flag.
@@ -753,8 +942,8 @@ fn suggest(text: &str, markup: bool) -> Suggestion {
     }
 }
 
-/// Files (regular, not links) and folders (not links) directly in `dir`, each sorted by name, and
-/// whether the listing was read to its end.
+/// Candidate-named files (regular, not links) and folders (not links) directly in `dir`, each
+/// sorted by name, and whether the listing was read to its end.
 type DirListing = (Vec<(String, u64)>, Vec<String>, bool);
 
 fn list_dir(dir: &Path) -> DirListing {
@@ -772,14 +961,19 @@ fn list_dir(dir: &Path) -> DirListing {
         let Some(name) = e.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        // `symlink_metadata`: a link (to a file or a folder) is never followed.
-        let Ok(md) = fs::symlink_metadata(e.path()) else {
+        // `file_type` does not follow links: a link (to a file or a folder) is never followed.
+        let Ok(ft) = e.file_type() else {
             continue;
         };
-        if md.is_file() {
-            files.push((name, md.len()));
-        } else if md.is_dir() {
+        if ft.is_dir() {
             dirs.push(name);
+        } else if ft.is_file() && name_kind(&name).is_some() {
+            // Only candidate names are stat'ed: deep folders of a large pack stay cheap.
+            if let Ok(md) = fs::symlink_metadata(e.path()) {
+                if md.is_file() {
+                    files.push((name, md.len()));
+                }
+            }
         }
     }
     files.sort();
@@ -816,30 +1010,59 @@ fn finish(candidates: Vec<LicenseCandidate>, double: bool, complete: bool) -> Li
     }
 }
 
-/// Licence files under `root` (depth <= 1) and the SPDX id their text suggests, if unambiguous
-/// (§19.24.3).
+/// Licence files under `root` (up to [`MAX_DEPTH`] folders down, §19.27.3) and the SPDX id their
+/// text suggests, if unambiguous (§19.24.3). Identical texts are one candidate.
 pub fn detect(root: &Path) -> LicenseDetection {
-    let (root_files, dirs, mut complete) = list_dir(root);
-    // Root first (by name), then each first-level folder (by name), its files by name.
-    let mut places: Vec<(String, String, u64)> = root_files
-        .into_iter()
-        .map(|(n, b)| (n.clone(), n, b))
-        .collect();
-    for d in &dirs {
-        let (files, _, ok) = list_dir(&root.join(d));
-        complete &= ok;
-        places.extend(files.into_iter().map(|(n, b)| (format!("{d}/{n}"), n, b)));
+    // Breadth first (§19.27.3): the root's files, then the files of every first-level folder in
+    // name order, then the second level, down to MAX_DEPTH folders below the root.
+    let mut places: Vec<(String, String, u64)> = Vec::new();
+    let mut complete = true;
+    let mut level: Vec<String> = vec![String::new()];
+    let mut folders = 0usize;
+    for depth in 0..=MAX_DEPTH {
+        let mut next = Vec::new();
+        for rel in &level {
+            if folders >= MAX_FOLDERS {
+                complete = false;
+                break;
+            }
+            folders += 1;
+            let dir = rel
+                .split('/')
+                .filter(|s| !s.is_empty())
+                .fold(root.to_path_buf(), |p, s| p.join(s));
+            let (files, dirs, ok) = list_dir(&dir);
+            complete &= ok;
+            let join = |n: &str| {
+                if rel.is_empty() {
+                    n.to_owned()
+                } else {
+                    format!("{rel}/{n}")
+                }
+            };
+            places.extend(files.into_iter().map(|(n, b)| (join(&n), n, b)));
+            if depth < MAX_DEPTH {
+                next.extend(dirs.iter().map(|d| join(d)));
+            }
+        }
+        if next.is_empty() || folders >= MAX_FOLDERS {
+            if !next.is_empty() {
+                complete = false;
+            }
+            break;
+        }
+        level = next;
     }
-    let mut candidates = Vec::new();
+
+    let mut candidates: Vec<LicenseCandidate> = Vec::new();
+    // Normalized text hash -> index in `candidates` (identical texts are one candidate).
+    let mut seen: std::collections::HashMap<blake3::Hash, usize> = std::collections::HashMap::new();
     let mut double = false;
+    let mut reads = 0usize;
     for (rel, name, bytes) in places {
         let Some(kind) = name_kind(&name) else {
             continue;
         };
-        if candidates.len() >= MAX_CANDIDATES {
-            complete = false;
-            break;
-        }
         let path = rel.split('/').fold(root.to_path_buf(), |p, s| p.join(s));
         let mut c = LicenseCandidate {
             path: rel,
@@ -852,30 +1075,56 @@ pub fn detect(root: &Path) -> LicenseDetection {
             .to_owned(),
             suggested: None,
             evidence: None,
+            duplicates: 0,
         };
-        if kind != NameKind::Pdf {
-            let Some(text) = read_text(&path, ext_of(&name.to_lowercase())) else {
-                // Unreadable: a licence file by name is still listed, a read-me is not.
-                if kind == NameKind::License {
-                    candidates.push(c);
-                }
-                continue;
-            };
-            if kind == NameKind::Readme && !mentions_licence(&text.words) {
-                continue;
+        if kind == NameKind::Pdf {
+            if candidates.len() >= MAX_CANDIDATES {
+                complete = false;
+                break;
             }
-            match suggest(&text.words, text.markup) {
-                Ok(Some((id, ev))) => {
-                    c.suggested = Some(id.to_owned());
-                    c.evidence = Some(ev);
+            candidates.push(c);
+            continue;
+        }
+        if reads >= MAX_TEXT_READS {
+            complete = false;
+            break;
+        }
+        reads += 1;
+        let Some(text) = read_text(&path, ext_of(&name.to_lowercase())) else {
+            // Unreadable: a licence file by name is still listed, a read-me is not.
+            if kind == NameKind::License {
+                if candidates.len() >= MAX_CANDIDATES {
+                    complete = false;
+                    break;
                 }
-                Ok(None) => {}
-                Err(ev) => {
-                    double = true;
-                    c.evidence = Some(ev);
-                }
+                candidates.push(c);
+            }
+            continue;
+        };
+        if kind == NameKind::Readme && !mentions_licence(&text.words) {
+            continue;
+        }
+        let key = blake3::hash(text.words.as_bytes());
+        if let Some(&i) = seen.get(&key) {
+            candidates[i].duplicates += 1;
+            continue;
+        }
+        if candidates.len() >= MAX_CANDIDATES {
+            complete = false;
+            break;
+        }
+        match suggest(&text.words, text.markup) {
+            Ok(Some((id, ev))) => {
+                c.suggested = Some(id.to_owned());
+                c.evidence = Some(ev);
+            }
+            Ok(None) => {}
+            Err(ev) => {
+                double = true;
+                c.evidence = Some(ev);
             }
         }
+        seen.insert(key, candidates.len());
         candidates.push(c);
     }
     finish(candidates, double, complete)
@@ -904,6 +1153,7 @@ pub fn detect_names<'a>(files: impl IntoIterator<Item = (&'a str, u64)>) -> Lice
         .into_iter()
         .take(MAX_CANDIDATES)
         .map(|(_, path, bytes, k)| LicenseCandidate {
+            duplicates: 0,
             path,
             bytes,
             kind: if k == NameKind::Pdf { "pdf" } else { "license" }.to_owned(),

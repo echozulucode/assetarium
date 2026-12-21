@@ -47,8 +47,9 @@ pub struct Args {
     /// Stage even when reference-bearing files have no references (grouping will differ)
     #[arg(long, conflicts_with = "apply")]
     pub allow_missing_refs: bool,
-    /// Release version label of the new release
-    #[arg(long, required_unless_present = "apply", conflicts_with = "apply")]
+    /// Release version label of the new release. Leave it out for a release that has no version
+    /// (contract v5 §19.27.4); required with --from-manifest
+    #[arg(long, conflicts_with = "apply")]
     pub version: Option<String>,
     /// Explicit release sequence number (needed for a version that sorts before the current one)
     #[arg(long, conflicts_with = "apply")]
@@ -73,6 +74,9 @@ pub struct Args {
     /// Also point roots.toml at the folder the release was staged from
     #[arg(long, requires = "apply")]
     pub relink: bool,
+    /// After --apply, do not record the licence found in the pack's licence file (§19.27.3)
+    #[arg(long, requires = "apply")]
+    pub no_license_detect: bool,
 }
 
 /// Slug arguments of `--accept-tombstones`; a malformed one is a usage error.
@@ -159,6 +163,7 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
         apply,
         accept_tombstones,
         relink,
+        no_license_detect,
     } = args;
     support::run(global, |cfg| {
         let pack: PackId = pack.parse().map_err(map_core)?;
@@ -204,16 +209,23 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
                     eprintln!("warning: {w}");
                 }
             }
+            if r.applied && !no_license_detect {
+                crate::commands::pack_license::record_after(global, cfg, &r.pack);
+            }
             return Ok(exit::OK);
         }
 
-        let version: ReleaseVersion = version
-            .ok_or_else(|| CatalogError::Invalid("--version is required".to_owned()))?
-            .parse()
-            .map_err(map_core)?;
+        let clock = clock_from_env();
+        if from_manifest.is_some() && version.as_deref().is_none_or(|v| v.trim().is_empty()) {
+            return Err(CatalogError::Invalid(
+                "--version is required with --from-manifest".to_owned(),
+            ));
+        }
+        let (version, auto_seq): (ReleaseVersion, Option<u64>) =
+            asset_catalog::packs::release_for(cfg, &pack, version.as_deref(), clock.as_ref())?;
+        let seq = seq.or(auto_seq);
         install_progress(global);
         stage::set_no_cache(no_cache);
-        let clock = clock_from_env();
         let mut minter = minter_from_env()?;
         let budget = budget_secs.map(Duration::from_secs);
         let folder = from.clone();

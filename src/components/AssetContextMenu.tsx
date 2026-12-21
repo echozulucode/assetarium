@@ -1,4 +1,4 @@
-import { Copy, Download, FolderSearch, Info, Link2, X } from "lucide-react";
+import { Copy, Download, FolderSearch, Hash, Info, Link2, Maximize2, X } from "lucide-react";
 import { useMemo } from "react";
 import { backend } from "../app/backendRef";
 import { copyPaths, copyText, revealAsset } from "../app/commands";
@@ -32,8 +32,12 @@ export function buildItems(ids: string[], primary: string): MenuEntry[] {
   const id = ids[0] ?? primary;
   const card = cardCache.byId(id);
   return [
+    // Full-screen preview (contract v5 §19.27.5).
+    { id: "preview", label: "Open preview", icon: <Maximize2 size={15} />, shortcut: "Shift+Enter", onSelect: () => useDialogs.getState().openPreview(id) },
+    { type: "separator", id: "sp" },
     { id: "path", label: "Copy path", icon: <Link2 size={15} />, shortcut: `${modKey}+C`, onSelect: () => void copyPaths([id]) },
     { id: "handle", label: "Copy handle", icon: <Copy size={15} />, disabled: !card, onSelect: () => card && void copyText(card.handle, "handle") },
+    { id: "id", label: "Copy ID", icon: <Hash size={15} />, onSelect: () => void copyText(id, "asset ID") },
     { type: "separator", id: "s0" },
     { id: "reveal", label: "Show in Explorer", icon: <FolderSearch size={15} />, disabled: !desktop, secondary: desktop ? undefined : "desktop app", onSelect: () => void revealAsset(id) },
     { id: "import", label: "Import into project…", icon: <Download size={15} />, onSelect: () => useDialogs.getState().openImport([id]) },

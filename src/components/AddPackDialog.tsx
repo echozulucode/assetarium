@@ -39,9 +39,11 @@ interface Form {
   sha256: boolean;
   ignore: string;
   chain: boolean;
+  /** The developer made this pack: no licence needed (contract v5 §19.27.2). */
+  own: boolean;
 }
 
-const EMPTY: Form = { pack: "", version: "", title: "", license: "", licenseFile: "", rules: "default", sha256: false, ignore: "", chain: true };
+const EMPTY: Form = { pack: "", version: "", title: "", license: "", licenseFile: "", rules: "default", sha256: false, ignore: "", chain: true, own: false };
 
 function Dialog({ initialDir }: { initialDir: string }) {
   const close = useDialogs((s) => s.closeAddPack);
@@ -104,7 +106,8 @@ function Dialog({ initialDir }: { initialDir: string }) {
   const problems = useMemo(
     () => ({
       pack: packIdProblem(form.pack, taken),
-      version: versionProblem(form.version),
+      // No version is valid (§19.27.4): free or self-made packs.
+      version: versionProblem(form.version, { optional: true }),
       license: licenseProblem(form.license),
       licenseFile: licenseFileProblem(form.licenseFile) ?? (form.licenseFile.trim() && !form.license.trim() ? "Enter the license to record its file." : null),
       ignore: ignoreProblem(form.ignore),
@@ -131,6 +134,7 @@ function Dialog({ initialDir }: { initialDir: string }) {
         sha256: form.sha256,
         ignore: splitIgnore(form.ignore),
         chain: form.chain,
+        own: form.own,
       });
       toast.info(`Adding ${form.pack.trim()}`, "Progress shows in the status bar; you can keep browsing.");
       close();
@@ -211,8 +215,8 @@ function Dialog({ initialDir }: { initialDir: string }) {
               <Field label="Pack ID" problem={form.pack ? problems.pack : null} hint="Permanent: handles start with it and it cannot be changed later.">
                 <input aria-label="Pack ID" value={form.pack} onChange={(e) => set("pack", e.target.value.toLowerCase())} spellCheck={false} className={`${inputCls} font-mono`} />
               </Field>
-              <Field label="Version" problem={problems.version} hint="Release label of this folder, e.g. 1.0.0.">
-                <input aria-label="Version" value={form.version} onChange={(e) => set("version", e.target.value)} placeholder="1.0.0" spellCheck={false} className={`${inputCls} font-mono`} />
+              <Field label="Version (optional)" problem={problems.version} hint="Release label, e.g. 1.0.0. Leave empty if the pack has no version (free or not purchased).">
+                <input aria-label="Version" value={form.version} onChange={(e) => set("version", e.target.value)} placeholder="no version" spellCheck={false} className={`${inputCls} font-mono`} />
               </Field>
               <Field label="Title">
                 <input aria-label="Title" value={form.title} onChange={(e) => set("title", e.target.value)} className={inputCls} />
@@ -232,6 +236,13 @@ function Dialog({ initialDir }: { initialDir: string }) {
               <Field label="License file (in the pack, optional)" problem={problems.licenseFile}>
                 <input aria-label="License file" value={form.licenseFile} onChange={(e) => set("licenseFile", e.target.value)} placeholder="License.txt" spellCheck={false} className={`${inputCls} font-mono`} />
               </Field>
+              <label className="col-span-2 -mt-1 flex items-start gap-2 text-[12.5px] text-fg">
+                <input type="checkbox" aria-label="I made this pack" checked={form.own} onChange={(e) => set("own", e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
+                <span>
+                  I made this pack
+                  <span className="block text-[11.5px] text-fg-subtle">Your own packs need no licence. Otherwise a licence found in the pack&rsquo;s licence file is recorded when it is clear.</span>
+                </span>
+              </label>
               {(prefill || (pf.license && pf.license.candidates.length > 0)) && (
                 <div className="col-span-2 -mt-1 space-y-1.5" data-testid="add-pack-license">
                   <DetectedNote prefill={prefill} id={form.license} file={form.licenseFile} />

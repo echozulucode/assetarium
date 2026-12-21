@@ -22,6 +22,11 @@ asset-catalog = { path = "../crates/asset-catalog" }
 tauri = { version = "=2.12.1", features = [] }
 tauri-plugin-dialog = "=2.8.1"
 tauri-plugin-opener = "=2.7.0"
+# Auto-update (contract v5 §19.27.7, Iconarium 9f248c9): the updater fetches plugins.updater.endpoints
+# and refuses anything not signed by the matching private key; the process plugin relaunches.
+# Keep the Rust and JS updater on the same 2.14 line.
+tauri-plugin-updater = "=2.14.1"
+tauri-plugin-process = "=2.4.0"
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

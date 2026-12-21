@@ -40,7 +40,7 @@ import type {
 type Keys<T> = { [K in keyof T]-?: boolean };
 
 const settings: Keys<Settings> = { cellSize: true, autoAnalyze: true, background: true, preferredFormat: true, viewerGrid: true };
-const pack: Keys<PackDto> = { pack: true, title: true, publisher: false, license: false, commitToRepo: true, release: true, assets: true, available: true };
+const pack: Keys<PackDto> = { pack: true, title: true, publisher: false, license: false, commitToRepo: true, release: true, assets: true, available: true, own: false, licenseDetected: false };
 const catalog: Keys<CatalogInfo> = { path: true, generation: true, packs: true, assets: true, warnings: true };
 const job: Keys<JobStatus> = { job: true, state: true, done: true, total: true, pack: true, message: true };
 const appState: Keys<AppState> = {
@@ -69,13 +69,13 @@ const rigMatch: Keys<RigMatch> = {
   signature: true, relation: true, joints: true, assets: true, animations: true, missingHere: true, missingThere: true, missingTruncated: false,
 };
 const rigSummary: Keys<RigSummary> = { signature: true, joints: true, complete: true, matches: true, matchesTruncated: true };
-const licenseCandidate: Keys<LicenseCandidate> = { path: true, bytes: true, kind: true, suggested: false, evidence: false };
+const licenseCandidate: Keys<LicenseCandidate> = { path: true, bytes: true, kind: true, suggested: false, evidence: false, duplicates: false };
 const licenseDetection: Keys<LicenseDetection> = { candidates: true, suggested: false, suggestedFile: false, ambiguous: true, complete: true };
 const licenseSpec: Keys<LicenseSpec> = { id: true, file: false, commitToRepo: false };
-const licenseInfo: Keys<LicenseInfo> = { id: true, file: false, commitToRepo: true };
+const licenseInfo: Keys<LicenseInfo> = { id: true, file: false, commitToRepo: true, detected: false };
 const setLicenseRequest: Keys<SetLicenseRequest> = { pack: true, license: false };
 const setLicenseResult: Keys<SetLicenseResult> = { pack: true, before: false, after: false, changed: true, stagedUpdates: true, warnings: true };
-const packLicenseReport: Keys<PackLicenseReport> = { pack: true, current: false, detection: false };
+const packLicenseReport: Keys<PackLicenseReport> = { pack: true, current: false, detection: false, own: true };
 const rasterView: Keys<RasterView> = { sizes: true, version: true, width: false, height: false, timeline: false };
 // Contract v5 §19.26.5 / §19.26.8 (WP-76F).
 const timeline: Keys<Timeline> = { frames: true, frameRate: true, sample: true, sizes: true };

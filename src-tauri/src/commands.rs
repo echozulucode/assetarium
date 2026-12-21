@@ -352,6 +352,83 @@ pub async fn set_hidden_formats(core: Core<'_>, formats: Vec<String>) -> R<Vec<S
     blocking(&core, move |c| cmd::set_hidden_formats(c, &formats)).await
 }
 
+// Pack management and licence detection (contract v5 §19.27, WP-78).
+#[tauri::command]
+pub async fn remove_pack(
+    core: Core<'_>,
+    req: asset_catalog::packs::RemovePackRequest,
+) -> R<asset_catalog::packs::RemovePackReport> {
+    blocking(&core, move |c| cmd::remove_pack(c, &req)).await
+}
+#[tauri::command]
+pub async fn restore_pack(
+    core: Core<'_>,
+    req: asset_catalog::packs::RestorePackRequest,
+) -> R<asset_catalog::packs::RestorePackResult> {
+    blocking(&core, move |c| cmd::restore_pack(c, &req)).await
+}
+#[tauri::command]
+pub async fn edit_pack(
+    core: Core<'_>,
+    req: asset_catalog::packs::EditPackRequest,
+) -> R<asset_catalog::packs::EditPackResult> {
+    blocking(&core, move |c| cmd::edit_pack(c, &req)).await
+}
+#[tauri::command]
+pub async fn list_removed_packs(core: Core<'_>) -> R<Vec<asset_catalog::packs::RemovedPack>> {
+    blocking(&core, cmd::list_removed_packs).await
+}
+#[tauri::command]
+pub async fn detect_licenses(
+    core: Core<'_>,
+    apply: Option<bool>,
+    missing_only: Option<bool>,
+) -> R<Vec<asset_catalog::license::DetectOutcome>> {
+    blocking(&core, move |c| {
+        cmd::detect_licenses(c, apply.unwrap_or(false), missing_only.unwrap_or(false))
+    })
+    .await
+}
+#[tauri::command]
+pub async fn refresh_pack(core: Core<'_>, pack: String) -> R<JobStatus> {
+    blocking(&core, move |c| cmd::refresh_pack(c, &pack)).await
+}
+#[tauri::command]
+pub async fn folder_path(core: Core<'_>, pack: String, folder: Option<String>) -> R<String> {
+    blocking(&core, move |c| {
+        cmd::folder_path(c, &pack, folder.as_deref().unwrap_or(""))
+    })
+    .await
+}
+/// Window-only: toggle the main window's full screen (F11 in the full-screen preview, §19.27.5).
+/// A command rather than a window permission, so the capability stays `core:default`.
+#[tauri::command]
+pub async fn toggle_fullscreen(window: tauri::WebviewWindow) -> R<bool> {
+    let on = !window
+        .is_fullscreen()
+        .map_err(|e| AppError::new("error", e.to_string()))?;
+    window
+        .set_fullscreen(on)
+        .map_err(|e| AppError::new("error", e.to_string()))?;
+    Ok(on)
+}
+/// Window-only: open a pack folder in the file manager (§19.27.5 pack and folder menus).
+#[tauri::command]
+pub async fn reveal_folder(
+    app: tauri::AppHandle,
+    core: Core<'_>,
+    pack: String,
+    folder: Option<String>,
+) -> R<()> {
+    blocking(&core, move |c| {
+        let dir = cmd::pack_folder(c, &pack, folder.as_deref().unwrap_or(""))?;
+        app.opener()
+            .open_path(dir.to_string_lossy().into_owned(), None::<&str>)
+            .map_err(|e| AppError::new("error", e.to_string()))
+    })
+    .await
+}
+
 // ------------------------------------------------------------------------------- protocols
 
 fn core_of<R: tauri::Runtime>(ctx: &UriSchemeContext<'_, R>) -> Option<Arc<AppCore>> {

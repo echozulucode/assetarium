@@ -50,9 +50,29 @@ dev-ui-bridge: deps
 bridge *ARGS:
     cargo run -q --release -p assetarium-app --bin assetarium-bridge -- {{ARGS}}
 
-# Installer (NSIS, bundles assetarium-cli) in target/release/bundle/nsis/. Prototype: unsigned, no updater
+# The bundler signs the installer for the auto-updater, so `build` needs the private key. Checking
+# first fails in a second instead of after a long compile that leaves an .exe without a .sig.
+
+# Signed release installer (NSIS, bundles assetarium-cli) in target/release/bundle/nsis/ — needs TAURI_SIGNING_PRIVATE_KEY
 build: deps
+    @node tools/updater-key.mjs --check
     npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
+
+# Installer WITHOUT updater signing — local testing only, never for a release
+build-unsigned: deps
+    npm run tauri build -- --config src-tauri/tauri.bundle.conf.json --config src-tauri/tauri.unsigned.conf.json
+
+# Bump the version in all three files that carry it, e.g. `just bump patch --tag` (never pushes)
+bump *ARGS:
+    node tools/bump-version.mjs {{ARGS}}
+
+# Verify the three version files agree with a version or tag (what the release workflow checks)
+check-version VERSION:
+    node tools/bump-version.mjs --check {{VERSION}}
+
+# One-time: generate the updater signing key in ~/.tauri and write its PUBLIC key into tauri.conf.json
+updater-key:
+    node tools/updater-key.mjs
 
 # Debug build of the app without installers
 build-debug: deps

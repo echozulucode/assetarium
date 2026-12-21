@@ -14,7 +14,7 @@ import type { JobStatus, SetLicenseResult, StagedUpdate, UpdatePreflight } from 
 import { backend } from "../app/backendRef";
 import { useDialogs } from "../app/dialogs";
 import { clipText, formatCount } from "../lib/format";
-import { formatBytes, packStage, seqProblem, updateVersionProblem } from "../lib/packForm";
+import { formatBytes, packStage, releaseLabel, seqProblem, updateVersionProblem } from "../lib/packForm";
 import { useApp } from "../stores/appStore";
 import { toast } from "../stores/uiStore";
 import { Alert } from "./AddPackDialog";
@@ -327,9 +327,9 @@ function Choose({ pack, recorded, initialDir, onStarted, onClose }: { pack: stri
           {!pf.blocked && (
             <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3">
               <div>
-                <div className={labelCls}>New version</div>
-                <input aria-label="New version" value={version} onChange={(e) => setVersion(e.target.value)} placeholder="2.0.0" spellCheck={false} className={`${inputCls} mt-1 font-mono`} />
-                {vProblem ? <div className="mt-1 text-[11.5px] text-danger">{vProblem}</div> : <div className="mt-1 text-[11.5px] text-fg-subtle">{pf.suggestedVersion && version.trim() === pf.suggestedVersion ? "Suggested from the folder name." : `After ${pf.currentRelease}.`}</div>}
+                <div className={labelCls}>New version (optional)</div>
+                <input aria-label="New version" value={version} onChange={(e) => setVersion(e.target.value)} placeholder="no version" spellCheck={false} className={`${inputCls} mt-1 font-mono`} />
+                {vProblem ? <div className="mt-1 text-[11.5px] text-danger">{vProblem}</div> : <div className="mt-1 text-[11.5px] text-fg-subtle">{!version.trim() ? `No version: recorded as a release after ${releaseLabel(pf.currentRelease)}.` : pf.suggestedVersion && version.trim() === pf.suggestedVersion ? "Suggested from the folder name." : `After ${releaseLabel(pf.currentRelease)}.`}</div>}
               </div>
               <div className="flex items-end pb-5">
                 <button type="button" onClick={() => setAdvanced(!advanced)} aria-expanded={advanced} className="text-[12px] text-accent hover:underline">

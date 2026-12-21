@@ -134,21 +134,72 @@ fn license_detect_table() {
     );
     assert!(d.candidates[0].evidence.is_none() && d.suggested.is_none());
 
-    // Depth <= 1, root first, then path order; at most 32 candidates.
+    // WP-78 (§19.27.3): depth <= 3, root first, then breadth first in path order; identical texts
+    // are one candidate (the first file represents them); at most 32 distinct candidates.
     let many = t.join("many");
     write(&many, "B/License.txt", CUSTOM.as_bytes());
     write(&many, "A/deep/License.txt", CC0.as_bytes());
     write(&many, "License.txt", CUSTOM.as_bytes());
     write(&many, "A/License.txt", CUSTOM.as_bytes());
+    write(&many, "A/b/c/d/License.txt", CC_BY.as_bytes()); // four levels down: not looked at
     let d = license::detect(&many);
     let paths: Vec<&str> = d.candidates.iter().map(|c| c.path.as_str()).collect();
-    assert_eq!(paths, vec!["License.txt", "A/License.txt", "B/License.txt"]);
+    assert_eq!(paths, vec!["License.txt", "A/deep/License.txt"]);
+    assert_eq!(d.candidates[0].duplicates, 2);
+    assert_eq!(d.suggested.as_deref(), Some("CC0-1.0"));
     for i in 0..40 {
-        write(&many, &format!("C/license_{i:02}.txt"), CUSTOM.as_bytes());
+        write(
+            &many,
+            &format!("C/license_{i:02}.txt"),
+            format!("{CUSTOM}terms {i}\n").as_bytes(),
+        );
     }
     let d = license::detect(&many);
     assert_eq!(d.candidates.len(), MAX_CANDIDATES);
     assert!(!d.complete);
+
+    // A collection whose 40 sub-packs ship the same licence: one candidate, complete, suggested.
+    let kit = t.join("collection");
+    for i in 0..40 {
+        write(
+            &kit,
+            &format!("KayKit Pack {i:02}/License.txt"),
+            KENNEY.as_bytes(),
+        );
+    }
+    let d = license::detect(&kit);
+    assert_eq!(d.candidates.len(), 1);
+    assert_eq!(d.candidates[0].duplicates, 39);
+    assert!(d.complete && !d.ambiguous);
+    assert_eq!(d.suggested.as_deref(), Some("CC0-1.0"));
+    assert_eq!(
+        d.suggested_file.as_deref(),
+        Some("KayKit Pack 00/License.txt")
+    );
+
+    // A licence two folders down (a sub-pack's Docs folder) is found.
+    let deep = t.join("deep");
+    write(&deep, "Sub/Docs/License.txt", KENNEY.as_bytes());
+    assert_eq!(license::detect(&deep).suggested.as_deref(), Some("CC0-1.0"));
+
+    // UTF-16 with a byte-order mark, little- and big-endian.
+    for (name, be) in [("le", false), ("be", true)] {
+        let dir = t.join(format!("utf16-{name}"));
+        let mut bytes: Vec<u8> = if be {
+            vec![0xFE, 0xFF]
+        } else {
+            vec![0xFF, 0xFE]
+        };
+        for u in KENNEY.encode_utf16() {
+            bytes.extend(if be { u.to_be_bytes() } else { u.to_le_bytes() });
+        }
+        write(&dir, "License.txt", &bytes);
+        assert_eq!(
+            license::detect(&dir).suggested.as_deref(),
+            Some("CC0-1.0"),
+            "{name}"
+        );
+    }
 
     // Links are never followed.
     #[cfg(unix)]

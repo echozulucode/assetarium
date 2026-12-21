@@ -1,4 +1,4 @@
-import { Check, ChevronDown, EyeOff, FolderOpen, FolderPlus, Layers, PackagePlus, PanelLeft, PanelRight, RefreshCcwDot, Settings2, SquareTerminal } from "lucide-react";
+import { Check, ChevronDown, Download, EyeOff, FolderOpen, FolderPlus, Layers, PackagePlus, PanelLeft, PanelRight, RefreshCcwDot, RefreshCw, RotateCw, Settings2, SquareTerminal } from "lucide-react";
 import { useState } from "react";
 import type { Settings } from "../api/types";
 import { backend } from "../app/backendRef";
@@ -9,6 +9,7 @@ import { formatListText, useHiddenFormats } from "../stores/hiddenFormats";
 import { useUi } from "../stores/uiStore";
 import { jobItems } from "./JobsMenu";
 import { Menu, type MenuEntry } from "./Menu";
+import { hasPendingUpdate, updateStore, useUpdateStore, type UpdateState } from "../stores/updateStore";
 import { SearchBar } from "./SearchBar";
 
 export function TopBar() {
@@ -139,8 +140,46 @@ const FORMATS: Settings["preferredFormat"][] = ["glb", "gltf", "fbx", "obj"];
 const hiddenSummary = (h: string[]) => (h.length ? `hidden here: ${formatListText(h)}` : "nothing hidden");
 const NO_HIDDEN: string[] = [];
 
+/** The "Updates" section of the settings menu (Iconarium; contract v5 §19.27.7). Failed and
+ *  offline checks look like idle. */
+export function updateEntries(state: UpdateState, currentVersion: string | null): MenuEntry[] {
+  const name = currentVersion ? `Assetarium ${currentVersion}` : "Assetarium";
+  const head: MenuEntry = { type: "heading", id: "hu", label: "Updates" };
+  switch (state.kind) {
+    case "available":
+      return [
+        head,
+        { id: "upd-get", label: `Update to ${state.version}`, secondary: "Download now, install on restart", icon: <Download size={14} className="text-accent" />, keepOpen: true, onSelect: () => void updateStore.getState().startDownload() },
+      ];
+    case "downloading":
+      return [head, { id: "upd-dl", label: state.percent === null ? `Downloading ${state.version}…` : `Downloading ${state.version}… ${state.percent}%`, disabled: true, onSelect: () => {} }];
+    case "ready-to-install":
+      return [
+        head,
+        { id: "upd-restart", label: "Restart to update", secondary: `Installs ${state.version} and reopens Assetarium`, icon: <RotateCw size={14} className="text-accent" />, onSelect: () => void updateStore.getState().restart() },
+      ];
+    default:
+      return [
+        head,
+        {
+          id: "upd-check",
+          label: state.kind === "checking" ? "Checking for updates…" : "Check for updates",
+          secondary: state.kind === "up-to-date" ? `${name} is up to date` : name,
+          icon: <RefreshCw size={14} className={state.kind === "checking" ? "spin" : undefined} />,
+          disabled: state.kind === "checking",
+          keepOpen: true,
+          onSelect: () => void updateStore.getState().checkForUpdates(),
+        },
+      ];
+  }
+}
+
 function SettingsMenu() {
   const settings = useApp((s) => s.settings);
+  const updateState = useUpdateStore((s) => s.state);
+  const currentVersion = useUpdateStore((s) => s.currentVersion);
+  const pending = hasPendingUpdate(updateState);
+  const updaterAvailable = updateState.kind !== "idle" || currentVersion !== null;
   const hidden = useApp((s) => s.state?.hiddenFormats ?? NO_HIDDEN);
   const jobs = useApp((s) => s.jobs);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
@@ -165,20 +204,23 @@ function SettingsMenu() {
         ...jobItems(jobs, undefined).filter((e) => e.type !== "heading" && e.id !== "add-pack" && e.id !== "update-pack"),
         { type: "separator", id: "s5" },
         { id: "cli", label: "Command line & MCP…", icon: <SquareTerminal size={14} />, secondary: "where assetarium-cli is; MCP registration", onSelect: () => useDialogs.getState().openCli() },
+        ...(updaterAvailable ? [{ type: "separator", id: "s6" } as MenuEntry, ...updateEntries(updateState, currentVersion)] : []),
       ]
     : [];
   return (
     <>
       <button
         type="button"
-        aria-label="Settings"
+        aria-label={pending ? "Settings — update available" : "Settings"}
         aria-haspopup="menu"
         aria-expanded={!!anchor}
-        title="Settings"
+        title={pending ? "Settings — update available" : "Settings"}
         onClick={(e) => setAnchor(anchor ? null : e.currentTarget.getBoundingClientRect())}
-        className={["focus-ring flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[7px] transition-colors duration-150", anchor ? "bg-surface-2 text-fg" : "text-fg-subtle hover:bg-surface-2 hover:text-fg"].join(" ")}
+        className={["focus-ring relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[7px] transition-colors duration-150", anchor ? "bg-surface-2 text-fg" : "text-fg-subtle hover:bg-surface-2 hover:text-fg"].join(" ")}
       >
         <Settings2 size={16} />
+        {/* The update feature's only claim on attention: one small dot. */}
+        {pending && <span data-testid="update-dot" className="absolute top-[5px] right-[5px] h-[6px] w-[6px] rounded-full bg-accent" />}
       </button>
       {anchor && <Menu at={anchor} items={items} onClose={() => setAnchor(null)} align="end" minWidth={260} label="Settings" />}
     </>

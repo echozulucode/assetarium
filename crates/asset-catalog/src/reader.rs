@@ -589,17 +589,30 @@ impl CatalogReader {
     pub fn packs(&self) -> Result<Vec<PackDto>, CatalogError> {
         let roots = self.roots.lock().clone();
         let rows = db_packs(&self.cfg.index, &roots).map_err(map_data)?;
+        let catalog = self.cfg.catalog().ok().map(Path::to_path_buf);
         Ok(rows
             .into_iter()
-            .map(|r| PackDto {
-                pack: r.slug,
-                title: r.title,
-                publisher: r.publisher,
-                license: r.license,
-                commit_to_repo: r.commit_to_repo,
-                release: r.release,
-                assets: r.assets,
-                available: r.available,
+            .map(|r| {
+                // `own` and the detection date live only in pack.yaml (§19.27.2, §19.27.3).
+                let yaml = catalog.as_ref().and_then(|c| {
+                    let id: PackId = r.slug.parse().ok()?;
+                    PackYaml::load(&PackYaml::path_in(c, &id)).ok()
+                });
+                PackDto {
+                    own: yaml.as_ref().is_some_and(|y| y.own),
+                    license_detected: yaml
+                        .as_ref()
+                        .and_then(|y| y.license.as_ref())
+                        .and_then(|l| l.detected.clone()),
+                    pack: r.slug,
+                    title: r.title,
+                    publisher: r.publisher,
+                    license: r.license,
+                    commit_to_repo: r.commit_to_repo,
+                    release: r.release,
+                    assets: r.assets,
+                    available: r.available,
+                }
             })
             .collect())
     }
@@ -701,7 +714,21 @@ impl CatalogReader {
     pub(crate) fn asset_rows(&self, key: &str) -> Result<AssetRecord, CatalogError> {
         db_asset(&self.cfg.index, key.trim())
             .map_err(map_core_key)?
-            .ok_or_else(|| CatalogError::NotFound(format!("no asset {}", key.trim())))
+            .ok_or_else(|| {
+                let key = key.trim();
+                // §19.27.1: an asset of a removed pack is named as such, not as unknown.
+                let removed = self
+                    .cfg
+                    .catalog()
+                    .ok()
+                    .and_then(|c| crate::packs::removed_pack_of(c, key));
+                match removed {
+                    Some((pack, date)) => CatalogError::NotFound(
+                        crate::packs::removed_asset_message(key, &pack, date.as_deref()),
+                    ),
+                    None => CatalogError::NotFound(format!("no asset {key}")),
+                }
+            })
     }
 
     /// [`core_read::unresolved_obj_maps`] over one index session (FE-7 D2). Many assets over a
@@ -1127,7 +1154,8 @@ pub fn doctor(cfg: &Config) -> Result<DoctorReport, CatalogError> {
         }
     }
 
-    let slugs = build::list_pack_slugs(&catalog).map_err(map_data)?;
+    // Every pack folder, removed ones included (§19.27.1): their files and IDs still count.
+    let slugs = build::list_all_pack_slugs(&catalog).map_err(map_data)?;
     let mut ids: HashMap<String, String> = HashMap::new();
     let mut handles: HashMap<String, String> = HashMap::new();
     for slug in &slugs {

@@ -55,7 +55,7 @@ const sampleId = (name: string) => {
 };
 
 /** The badge's text in the top-left corner of the viewer frame. */
-const badge = () => document.body.querySelector("[data-viewer-kind] > span.absolute")!.textContent!.trim();
+const badge = () => document.body.querySelector("[data-viewer-kind] > div.absolute > span")!.textContent!.trim();
 
 /** A minimal view: `format` and `reps` as given, no viewer of its own (kind `none`). */
 function viewWith(format: string | null, reps: string[], kind = "none", mainRel?: string): AssetView {

@@ -27,6 +27,7 @@ fn req(dir: &Path, pack: &str, version: &str) -> AddPackRequest {
         ignore: vec![],
         chain: false,
         license_file: None,
+        ..Default::default()
     }
 }
 

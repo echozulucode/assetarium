@@ -48,9 +48,9 @@ No step definitions exist yet. The existing Rust tests (`crates/*/tests/`) and t
 | `updates/pack_update.feature` | 3 | Delivered; QA-3, QA-3b |
 | `previews/asset_previews.feature` | 4 | Delivered; QA-4 |
 | `classification/asset_classification.feature` | 5 | Delivered; QA-5 (full-collection coverage pending, issue 25) |
-| `catalog/pack_management.feature` | 6 | WP-78 |
-| `ingest/pack_licences.feature` | 6 | WP-78 |
-| `app/context_menus.feature` | 6 | WP-78 |
-| `app/full_screen_preview.feature` | 6 | WP-78 |
-| `release/app_release.feature` | 7 | WP-78 (tooling; publishing stays with Eric) |
+| `catalog/pack_management.feature` | 6 | Delivered in the container (WP-78: Rust and vitest); Windows W13–W16 pending |
+| `ingest/pack_licences.feature` | 6 | Delivered in the container (WP-78: Rust and vitest); Windows W13–W16 pending |
+| `app/context_menus.feature` | 6 | Delivered in the container (WP-78: Rust and vitest); Windows W13–W16 pending |
+| `app/full_screen_preview.feature` | 6 | Delivered in the container (WP-78: Rust and vitest); Windows W13–W16 pending |
+| `release/app_release.feature` | 7 | Tooling delivered (WP-78); the first signed release, the dry run and the update path are Eric's W15 |
 | `app/desktop_browsing.feature` | 6 | Delivered in the container through the dev bridge; Windows rows pending (checklist W1–W12) |

@@ -1,6 +1,7 @@
 {
   "after": {
     "commitToRepo": "allowed",
+    "detected": "2026-12-21",
     "file": "License.txt",
     "id": "CC0-1.0"
   },

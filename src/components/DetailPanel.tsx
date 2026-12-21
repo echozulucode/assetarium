@@ -120,7 +120,15 @@ function Skeleton() {
 function Header({ view }: { view: AssetView }) {
   const d = view.detail;
   return (
-    <div className="mt-3">
+    <div
+      className="mt-3"
+      onContextMenu={(e) => {
+        // Selected text keeps its Copy menu; otherwise the asset's actions (§19.27.5).
+        if (window.getSelection()?.toString().trim()) return;
+        e.preventDefault();
+        useUi.getState().openAssetMenu({ x: e.clientX, y: e.clientY, ids: [d.id], primary: d.id });
+      }}
+    >
       <h2 className="font-[family-name:var(--font-display)] text-[16px] leading-tight font-semibold [overflow-wrap:anywhere] text-fg select-text" title={d.name.length > DISPLAY_MAX ? clipTitle(d.name) : undefined}>
         {clipText(d.name)}
       </h2>

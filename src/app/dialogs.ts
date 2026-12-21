@@ -31,6 +31,24 @@ interface Dialogs {
   cliOpen: boolean;
   openCli(): void;
   closeCli(): void;
+
+  // Pack management (contract v5 §19.27, WP-78).
+  /** Remove-pack confirmation for this pack; null = closed. */
+  removePack: string | null;
+  openRemovePack(pack: string): void;
+  closeRemovePack(): void;
+  /** Edit-pack dialog for this pack; null = closed. */
+  editPack: string | null;
+  openEditPack(pack: string): void;
+  closeEditPack(): void;
+  /** Licence dialog opened from a menu, outside the Packs dialog; null = closed. */
+  licensePack: { pack: string; title: string } | null;
+  openLicense(pack: string, title: string): void;
+  closeLicense(): void;
+  /** Full-screen preview of this asset (§19.27.5); null = closed. */
+  previewId: AssetId | null;
+  openPreview(id: AssetId): void;
+  closePreview(): void;
 }
 
 export const useDialogs = create<Dialogs>((set) => ({
@@ -56,4 +74,17 @@ export const useDialogs = create<Dialogs>((set) => ({
   cliOpen: false,
   openCli: () => set({ cliOpen: true }),
   closeCli: () => set({ cliOpen: false }),
+
+  removePack: null,
+  openRemovePack: (pack) => set({ removePack: pack, packsOpen: false }),
+  closeRemovePack: () => set({ removePack: null }),
+  editPack: null,
+  openEditPack: (pack) => set({ editPack: pack, packsOpen: false }),
+  closeEditPack: () => set({ editPack: null }),
+  licensePack: null,
+  openLicense: (pack, title) => set({ licensePack: { pack, title }, packsOpen: false }),
+  closeLicense: () => set({ licensePack: null }),
+  previewId: null,
+  openPreview: (id) => set({ previewId: id }),
+  closePreview: () => set({ previewId: null }),
 }));

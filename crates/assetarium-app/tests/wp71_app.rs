@@ -217,6 +217,7 @@ fn add_req(dir: &Path, license: Option<&str>, file: Option<&str>) -> AddPackRequ
         ignore: vec![],
         chain: false,
         license_file: file.map(str::to_owned),
+        ..Default::default()
     }
 }
 

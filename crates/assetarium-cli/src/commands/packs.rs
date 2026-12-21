@@ -22,13 +22,19 @@ pub fn run(global: &Global, _args: Args) -> ExitCode {
             println!("no packs; add one with `pack add`");
         } else {
             for p in &packs {
+                let license = match (&p.license, p.own) {
+                    (Some(l), _) if p.license_detected.is_some() => format!("{l} (detected)"),
+                    (Some(l), _) => l.clone(),
+                    (None, true) => "own pack".to_owned(),
+                    (None, false) => "-".to_owned(),
+                };
                 println!(
                     "{}  {}  release {}  {} assets  license {}  {}",
                     p.pack,
                     p.title,
-                    p.release,
+                    asset_core::types::release_label(&p.release),
                     p.assets,
-                    p.license.as_deref().unwrap_or("-"),
+                    license,
                     if p.available {
                         "available"
                     } else {

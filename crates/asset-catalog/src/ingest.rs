@@ -255,6 +255,7 @@ fn merge_flags(py: &mut PackYaml, req: &PackAddRequest) -> Result<bool, CatalogE
                     id: id.clone(),
                     file: None,
                     commit_to_repo: CommitToRepo::Forbidden,
+                    detected: None,
                     extra: Default::default(),
                 });
                 changed = true;
@@ -336,7 +337,8 @@ pub(crate) fn issued_in_catalog(
 ) -> Result<(BTreeSet<String>, BTreeSet<String>), CatalogError> {
     let mut ids = BTreeSet::new();
     let mut handles = BTreeSet::new();
-    for slug in build::list_pack_slugs(catalog).map_err(map_data)? {
+    // Every pack, removed ones included (§19.27.1): their IDs and handles stay reserved.
+    for slug in build::list_all_pack_slugs(catalog).map_err(map_data)? {
         let path = build::packs_dir(catalog)
             .join(&slug)
             .join(build::LEDGER_NAME);
@@ -399,6 +401,7 @@ pub fn pack_add_with(
     clock: &dyn Clock,
     minter: &mut IdMinter,
 ) -> Result<PackAddResult, CatalogError> {
+    crate::packs::refuse_removed(cfg, &req.pack)?;
     pack_add_inner(cfg, req, clock, minter, None)
 }
 
@@ -429,6 +432,7 @@ pub fn pack_add_resumable(
     minter: &mut IdMinter,
 ) -> Result<PackAddOutcome, CatalogError> {
     use crate::update::stage::{self, HashOutcome, HashRequest};
+    crate::packs::refuse_removed(cfg, &req.pack)?;
     let catalog = cfg.catalog()?.to_path_buf();
     let from = canonical_dir(&req.from, "--from")?;
     refuse_catalog_in_roots(&catalog, Some(&from), &cfg.roots)?;
@@ -795,6 +799,7 @@ pub fn pack_add_listed_with(
     clock: &dyn Clock,
     minter: &mut IdMinter,
 ) -> Result<PackAddResult, CatalogError> {
+    crate::packs::refuse_removed(cfg, &req.pack)?;
     use crate::update::stage::{
         manifest_from_listing, missing_refs, refs_from_cache, store_refs_in_cache,
     };
@@ -1281,6 +1286,7 @@ fn license_info(l: &License) -> crate::dto::LicenseInfo {
         id: l.id.clone(),
         file: l.file.clone(),
         commit_to_repo: commit_name(l.commit_to_repo).to_owned(),
+        detected: l.detected.clone(),
     }
 }
 
@@ -1326,6 +1332,7 @@ pub fn license_report(
         pack: pack.to_string(),
         current: py.license.as_ref().map(license_info),
         detection,
+        own: py.own,
     })
 }
 
@@ -1339,8 +1346,19 @@ pub fn set_license(
     cfg: &Config,
     req: &SetLicenseRequest,
 ) -> Result<SetLicenseResult, CatalogError> {
+    set_license_with(cfg, req, None)
+}
+
+/// [`set_license`] recording, with a new licence, the date detection found it (§19.27.3). A
+/// licence the developer sets (`detected: None`) never carries the marker.
+pub(crate) fn set_license_with(
+    cfg: &Config,
+    req: &SetLicenseRequest,
+    detected: Option<String>,
+) -> Result<SetLicenseResult, CatalogError> {
     let catalog = cfg.catalog()?.to_path_buf();
     let pack = pack_arg(&req.pack)?;
+    crate::packs::refuse_removed(cfg, &pack)?;
     // What the request asks for, checked for form before the lock: (id, file, commit_to_repo or
     // keep). The file is checked against the manifest under the lock (FE-7 L9).
     let wanted = match &req.license {
@@ -1420,6 +1438,7 @@ pub fn set_license(
         commit_to_repo: commit
             .or(before.as_ref().map(|l| l.commit_to_repo))
             .unwrap_or(CommitToRepo::Forbidden),
+        detected,
         // Unknown keys of the licence block survive the change.
         extra: before.as_ref().map(|l| l.extra.clone()).unwrap_or_default(),
     });

@@ -222,9 +222,31 @@ pub fn stage_update(core: &AppCore, r: &StageUpdateRequest) -> Result<JobStatus,
     catalog_job_idle(core)?;
     let s = need_open(core)?;
     let pack = pack_id(&r.pack)?;
-    let version = release_version(&r.version)?;
+    if asset_core::index::build::pack_removed(s.reader.catalog_dir(), pack.as_str()) {
+        return Err(AppError::new(
+            "denied",
+            asset_catalog::packs::removed_message(pack.as_str(), None),
+        ));
+    }
     let (current, current_seq) = committed(&s, &pack)?;
-    if let Some(seq) = r.seq {
+    // An empty version is valid (contract v5 §19.27.4): the release gets a key `0+YYYYMMDD` and,
+    // when that key does not sort after the current release, the next sequence number.
+    let (version, auto_seq) = if r.version.trim().is_empty() {
+        let clock = ingest::clock_from_env();
+        guarded("pack update", || {
+            asset_catalog::packs::release_for(&s.cfg, &pack, None, clock.as_ref()).map_err(cat_err)
+        })?
+    } else {
+        let v = release_version(&r.version)?;
+        if v.is_unversioned() {
+            return Err(invalid(
+                "that version form is reserved for releases without a version; leave the version empty instead",
+            ));
+        }
+        (v, None)
+    };
+    let seq_given = r.seq.or(auto_seq);
+    if let Some(seq) = seq_given {
         if seq <= current_seq {
             return Err(invalid(format!(
                 "sequence {seq} is not above the committed sequence {current_seq} of pack {pack}"
@@ -248,7 +270,7 @@ pub fn stage_update(core: &AppCore, r: &StageUpdateRequest) -> Result<JobStatus,
     let plan = Arc::new(StagePlan {
         pack,
         version,
-        seq: r.seq,
+        seq: seq_given,
         dir: folder,
         rescan: r.rescan,
     });
@@ -605,6 +627,9 @@ fn run_apply(core: &AppCore, plan: &ApplyPlan, ctx: &JobCtx) -> Result<Option<St
     }
     if let Some(w) = warnings.first() {
         msg.push_str(&format!(" (warning: {})", clip(w, 160)));
+    }
+    if r.applied {
+        msg.push_str(&super::catalog_admin::license_note(&s.cfg, &pack));
     }
     // The new release shows in the gallery now (one refresh), before the slower steps (WP-65).
     refresh_reader(core);

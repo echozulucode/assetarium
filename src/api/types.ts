@@ -35,6 +35,10 @@ export interface PackDto {
   release: string;
   assets: number;
   available: boolean;
+  /** The developer made this pack; it needs no licence (contract v5 §19.27.2). */
+  own?: boolean;
+  /** Date the licence was recorded from the pack's licence file (§19.27.3). */
+  licenseDetected?: string;
 }
 
 export interface CatalogInfo {
@@ -443,6 +447,10 @@ export interface AddPackRequest {
   chain?: boolean;
   /** Pack-relative licence file, recorded with `license` (contract v5 §19.24.3). */
   licenseFile?: string | null;
+  /** The developer made this pack: it needs no licence (contract v5 §19.27.2). */
+  own?: boolean;
+  /** false: do not record the licence found in the pack's licence file (§19.27.3). */
+  detectLicense?: boolean;
 }
 
 export interface PackInfo {
@@ -455,6 +463,10 @@ export interface PackInfo {
   rootStatus: "available" | "missing" | "unset";
   /** Version of a staged update waiting for review (WP-69). */
   staged?: string | null;
+  /** The developer made this pack; it needs no licence (§19.27.2). */
+  own?: boolean;
+  /** Date the licence was recorded from the pack's licence file (§19.27.3). */
+  licenseDetected?: string | null;
 }
 
 /** asset-catalog `PackLocateResult`. */
@@ -684,6 +696,8 @@ export interface LicenseCandidate {
   suggested?: string;
   /** At most 160 characters around the match. Untrusted data. */
   evidence?: string;
+  /** Other files with the same licence text, represented by this one (§19.27.3). */
+  duplicates?: number;
 }
 
 export interface LicenseDetection {
@@ -714,6 +728,8 @@ export interface LicenseInfo {
   id: string;
   file?: string;
   commitToRepo: CommitToRepo;
+  /** Date detection recorded it from the pack's licence file (§19.27.3); absent when set by hand. */
+  detected?: string;
 }
 
 export interface SetLicenseResult {
@@ -731,4 +747,74 @@ export interface PackLicenseReport {
   pack: string;
   current?: LicenseInfo;
   detection?: LicenseDetection;
+  /** The developer made this pack; it needs no licence (§19.27.2). */
+  own?: boolean;
+}
+
+// ---- pack management and licence detection (contract v5 §19.27, WP-78)
+
+export interface RemovePackRequest {
+  pack: string;
+  /** Report only; change nothing. */
+  dryRun?: boolean;
+  /** The developer confirmed removing a pack that registered projects lock assets of. */
+  confirmProjects?: boolean;
+}
+
+export interface RemovePackReport {
+  pack: string;
+  title: string;
+  release: string;
+  assets: number;
+  tombstoned: number;
+  /** The folder on this machine (forgotten on removal). */
+  root?: string;
+  projects: { path: string; assets: number }[];
+  references: { pack: string; file: string; ids: number }[];
+  staged: string[];
+  removed: boolean;
+  warnings: string[];
+}
+
+export interface RestorePackRequest {
+  pack: string;
+  root?: string;
+}
+
+export interface RestorePackResult {
+  pack: string;
+  root?: string;
+  warnings: string[];
+}
+
+export interface EditPackRequest {
+  pack: string;
+  title?: string;
+  publisher?: string;
+  homepage?: string;
+  rules?: string;
+  own?: boolean;
+}
+
+export interface EditPackResult {
+  pack: string;
+  changed: boolean;
+  warnings: string[];
+}
+
+export interface RemovedPack {
+  pack: string;
+  title: string;
+  /** YYYY-MM-DD */
+  removed: string;
+  release: string;
+  assets: number;
+}
+
+export interface DetectOutcome {
+  pack: string;
+  status: "recorded" | "would-record" | "kept" | "own" | "ambiguous" | "unidentified" | "none" | "no-folder" | "error";
+  license?: string;
+  file?: string;
+  reason?: string;
 }

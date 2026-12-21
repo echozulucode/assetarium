@@ -79,6 +79,7 @@ fn legend_text(l: &PreviewLegend) -> String {
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct PreviewParams {
     /// Asset IDs or handles from search_assets (1-48). Cells are numbered in this order.
+    #[serde(deserialize_with = "super::lenient::list")]
     pub ids: Vec<String>,
     /// Cell size in pixels: 64-256 (default 128); up to 512 when previewing one asset.
     #[serde(default)]

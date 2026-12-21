@@ -20,14 +20,17 @@
       "suggested": "CC0-1.0",
       "suggestedFile": "License.txt"
     },
+    "own": false,
     "pack": "kaykit-adventurers"
   },
   {
     "current": {
       "commitToRepo": "allowed",
+      "detected": "2026-12-21",
       "file": "License.txt",
       "id": "CC0-1.0"
     },
+    "own": false,
     "pack": "dungeon"
   }
 ]

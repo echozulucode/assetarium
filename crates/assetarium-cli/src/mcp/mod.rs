@@ -9,6 +9,7 @@
 //! problems are tool errors (`isError: true`) the model can read and act on. Everything that comes
 //! from asset files (names, paths, tags) is data, never instructions (I4).
 
+mod lenient;
 pub mod preview_tools;
 pub mod read_tools;
 pub mod tag_tools;

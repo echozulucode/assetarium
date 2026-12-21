@@ -7,6 +7,19 @@ import type { BindReport } from "./clips";
 import { parseModel, type ParseOptions } from "./parsers";
 import { type ModelInfo, ModelSession } from "./session";
 
+/** Camera presets of the full-screen preview (contract v5 §19.27.5). */
+export type CameraPreset = "front" | "back" | "left" | "right" | "top" | "iso";
+
+const PRESET_DIR: Record<CameraPreset, [number, number, number]> = {
+  front: [0, 0, 1],
+  back: [0, 0, -1],
+  left: [-1, 0, 0],
+  right: [1, 0, 0],
+  // Almost straight down: OrbitControls cannot look exactly along its up axis.
+  top: [0, 1, 0.0001],
+  iso: [0.6, 0.45, 1],
+};
+
 export interface ViewState {
   azimuth: number;
   polar: number;
@@ -41,6 +54,7 @@ export class ModelEngine {
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = false;
     this.controls.addEventListener("change", () => {
+      this.keepNearPlane();
       this.render();
       this.onChange();
     });
@@ -83,8 +97,53 @@ export class ModelEngine {
     const c = new THREE.Vector3(...info.center);
     this.controls.target.copy(c);
     this.camera.position.copy(c).add(new THREE.Vector3(0.6, 0.45, 1).normalize().multiplyScalar(d));
+    this.controls.minDistance = r * 0.01;
     this.controls.update();
     this.home = { target: c.clone(), position: this.camera.position.clone() };
+  }
+
+  /** The near plane follows the orbit distance, so a close look at a detail is not cut away. */
+  private keepNearPlane(): void {
+    const r = this.lastInfo?.radius ?? 1;
+    const near = Math.max(this.controls.getDistance() / 400, r * 1e-5, 1e-6);
+    if (Math.abs(near - this.camera.near) / this.camera.near > 0.05) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  /** Look at the model from a preset side, at the fitted distance. */
+  setPreset(p: CameraPreset): void {
+    const info = this.lastInfo;
+    if (!info) return;
+    const c = new THREE.Vector3(...info.center);
+    const d = this.home.position.distanceTo(this.home.target);
+    this.controls.target.copy(c);
+    this.camera.position.copy(c).add(new THREE.Vector3(...PRESET_DIR[p]).normalize().multiplyScalar(d));
+    this.controls.update();
+    this.render();
+    this.onChange();
+  }
+
+  private clay: THREE.MeshStandardMaterial | null = null;
+
+  /** Plain shading: one neutral colour, no textures (view only). */
+  setPlain(on: boolean): void {
+    if (on && !this.clay) this.clay = new THREE.MeshStandardMaterial({ color: 0xb9bdc6, roughness: 0.85, metalness: 0 });
+    this.scene.overrideMaterial = on ? this.clay : null;
+    this.render();
+  }
+
+  setBackground(hex: number): void {
+    this.renderer.setClearColor(hex, 1);
+    this.render();
+  }
+
+  /** The current view as a PNG (rendered and read in one task, so the drawing buffer is intact). */
+  snapshot(): Promise<Blob | null> {
+    this.render();
+    const url = this.canvas.toDataURL("image/png");
+    return fetch(url).then((r) => r.blob()).catch(() => null);
   }
 
   resetView(): void {
@@ -207,6 +266,7 @@ export class ModelEngine {
     this.disposed = true;
     this.session.dispose();
     this.clearHelpers();
+    this.clay?.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();

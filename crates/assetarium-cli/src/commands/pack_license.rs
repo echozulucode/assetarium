@@ -12,6 +12,7 @@ use asset_catalog::dto::{
     SetLicenseResult,
 };
 use asset_catalog::ingest;
+use asset_catalog::license::{self, DetectOutcome};
 
 use crate::support;
 use crate::Global;
@@ -19,7 +20,16 @@ use crate::Global;
 #[derive(clap::Args, Debug)]
 pub struct Args {
     /// Pack ID
-    pub pack: String,
+    #[arg(required_unless_present = "detect_all")]
+    pub pack: Option<String>,
+    /// Detect the licence of every pack and record the clear ones (contract v5 §19.27.3); without
+    /// --yes it only reports
+    #[arg(long, conflicts_with_all = ["pack", "set", "clear"])]
+    pub detect_all: bool,
+    /// With --detect-all: record what was found (packs with a licence or marked as your own are
+    /// never changed)
+    #[arg(long, requires = "detect_all")]
+    pub yes: bool,
     /// Record this licence (SPDX id or LicenseRef-...)
     #[arg(long, value_name = "ID", conflicts_with = "clear")]
     pub set: Option<String>,
@@ -36,8 +46,24 @@ pub struct Args {
 
 pub fn run(global: &Global, args: Args) -> ExitCode {
     support::run(global, |cfg| {
+        if args.detect_all {
+            let clock = ingest::clock_from_env();
+            let out = license::detect_all(cfg, args.yes, false, clock.as_ref())?;
+            if global.json {
+                support::print_json(&out);
+            } else {
+                for o in &out {
+                    println!("{}", outcome_line(o));
+                }
+                if !args.yes && out.iter().any(|o| o.status == "would-record") {
+                    println!("record these with 'assetarium-cli pack license --detect-all --yes'");
+                }
+            }
+            return Ok(crate::exit::OK);
+        }
+        let pack = args.pack.clone().unwrap_or_default();
         if args.set.is_none() && !args.clear {
-            let r = ingest::license_report(cfg, &args.pack)?;
+            let r = ingest::license_report(cfg, &pack)?;
             if global.json {
                 support::print_json(&r);
             } else {
@@ -46,7 +72,7 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             return Ok(crate::exit::OK);
         }
         let req = SetLicenseRequest {
-            pack: args.pack.clone(),
+            pack,
             license: args.set.map(|id| LicenseSpec {
                 id,
                 file: args.file,
@@ -68,11 +94,15 @@ fn info_text(l: Option<&LicenseInfo>) -> String {
     match l {
         None => "not recorded".to_owned(),
         Some(l) => format!(
-            "{} ({}commit to repository: {})",
+            "{} ({}{}commit to repository: {})",
             l.id,
             l.file
                 .as_deref()
                 .map(|f| format!("file {f}, "))
+                .unwrap_or_default(),
+            l.detected
+                .as_deref()
+                .map(|d| format!("detected {d}, "))
                 .unwrap_or_default(),
             l.commit_to_repo
         ),
@@ -93,7 +123,11 @@ pub(crate) fn hint_line(d: &LicenseDetection, how: &str) -> Option<String> {
 
 fn print_report(r: &PackLicenseReport) {
     println!("pack {}", r.pack);
-    println!("license: {}", info_text(r.current.as_ref()));
+    if r.own && r.current.is_none() {
+        println!("license: own pack (none needed)");
+    } else {
+        println!("license: {}", info_text(r.current.as_ref()));
+    }
     let Some(d) = &r.detection else {
         println!("licence files: not checked (the pack folder is not on this machine)");
         return;
@@ -152,5 +186,54 @@ fn print_result(r: &SetLicenseResult) {
     }
     for w in &r.warnings {
         eprintln!("warning: {w}");
+    }
+}
+
+/// One line per pack of `--detect-all` and after `pack add` / `pack update --apply` (§19.27.3).
+pub(crate) fn outcome_line(o: &DetectOutcome) -> String {
+    let lic = o.license.as_deref().unwrap_or("?");
+    let file = o
+        .file
+        .as_deref()
+        .map(|f| format!(" from {f}"))
+        .unwrap_or_default();
+    let why = o
+        .reason
+        .as_deref()
+        .map(|r| format!(": {r}"))
+        .unwrap_or_default();
+    match o.status.as_str() {
+        "recorded" => format!("{}: licence {lic} recorded (detected{file})", o.pack),
+        "would-record" => format!("{}: would record {lic} (detected{file})", o.pack),
+        "kept" => format!("{}: licence {lic} kept{why}", o.pack),
+        "own" => format!("{}: own pack, no licence needed", o.pack),
+        "ambiguous" => format!("{}: not recorded{why}", o.pack),
+        "unidentified" => format!(
+            "{}: licence file{file} not identified; record it with 'assetarium-cli pack license {} --set <ID>'",
+            o.pack, o.pack
+        ),
+        "none" => format!("{}: no licence file found", o.pack),
+        "no-folder" => format!("{}: not checked{why}", o.pack),
+        _ => format!("{}: licence check failed{why}", o.pack),
+    }
+}
+
+/// After `pack add --from` or `pack update --apply`: record a clear licence (§19.27.3) and say so
+/// on stderr. Warnings only; never fails the command.
+pub(crate) fn record_after(global: &Global, cfg: &asset_catalog::config::Config, pack: &str) {
+    let Ok(id) = pack.parse::<asset_core::types::PackId>() else {
+        return;
+    };
+    let clock = ingest::clock_from_env();
+    let o = license::record_detected(cfg, &id, true, clock.as_ref());
+    if global.quiet || global.json {
+        return;
+    }
+    if matches!(
+        o.status.as_str(),
+        "recorded" | "ambiguous" | "unidentified" | "error"
+    ) || (o.status == "kept" && o.reason.is_some())
+    {
+        eprintln!("{}", outcome_line(&o));
     }
 }

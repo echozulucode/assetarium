@@ -10,17 +10,24 @@ export function hasViewer(kind: AssetView["viewer"]["kind"]): boolean {
   return kind !== "none";
 }
 
-/** `extras` is a DOM node below the viewer box where the sheet slicer renders its controls. */
-export function AssetViewer({ view, extras }: { view: AssetView; extras: HTMLElement | null }) {
+/** Viewer kinds the full-screen preview offers (contract v5 §19.27.5); audio, font and material
+ *  have nothing to enlarge. */
+export function previewable(kind: AssetView["viewer"]["kind"]): boolean {
+  return kind === "model" || kind === "image" || kind === "sheet" || kind === "raster";
+}
+
+/** `extras` is a DOM node below the viewer box where the sheet slicer renders its controls.
+ *  `full`: the full-screen preview's extra tools (contract v5 §19.27.5). */
+export function AssetViewer({ view, extras, full = false }: { view: AssetView; extras: HTMLElement | null; full?: boolean }) {
   const v = view.viewer;
   // Remount per asset and representation so each viewer starts clean and disposes what it held.
   const key = `${view.detail.id}:${v.format ?? ""}:${v.main?.packPath ?? ""}:${v.view?.version ?? ""}`;
   switch (v.kind) {
     case "model":
-      return <ModelViewer key={key} view={view} />;
+      return <ModelViewer key={key} view={view} full={full} />;
     case "image":
     case "sheet":
-      return <ImageViewer key={key} view={view} extras={extras} />;
+      return <ImageViewer key={key} view={view} extras={extras} full={full} />;
     case "audio":
       return <AudioViewer key={key} view={view} />;
     case "font":

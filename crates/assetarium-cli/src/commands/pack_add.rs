@@ -5,20 +5,18 @@
 //! The environment variables `ASSETARIUM_TEST_SEED` and `ASSETARIUM_TEST_CLOCK` are test-only
 //! (see `asset_catalog::ingest`): they make IDs and timestamps reproducible for golden tests.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use asset_catalog::config::Config;
 use asset_catalog::dto::{LicenseSpec, SetLicenseRequest};
 use asset_catalog::ingest::{self, PackAddListedRequest, PackAddRequest};
-use asset_catalog::license;
 use asset_catalog::reader::map_core;
 use asset_catalog::update::stage::{self, BorrowOutcome, ListingFormat, RefsTable};
 use asset_catalog::CatalogError;
 use asset_core::types::{PackId, ReleaseVersion};
 
-use crate::commands::pack_license::hint_line;
 use crate::commands::pack_update::print_incomplete;
 use crate::support;
 use crate::Global;
@@ -59,9 +57,16 @@ pub struct Args {
     /// to it; use this when that matters
     #[arg(long)]
     pub no_cache: bool,
-    /// Release version label, e.g. 1.0.0
+    /// Release version label, e.g. 1.0.0. Leave it out for a pack that has no version (a free
+    /// or self-made pack); required with --from-manifest (contract v5 §19.27.4)
     #[arg(long)]
-    pub version: String,
+    pub version: Option<String>,
+    /// The pack is your own work: it needs no licence (contract v5 §19.27.2)
+    #[arg(long)]
+    pub own: bool,
+    /// Do not record the licence found in the pack's licence file (contract v5 §19.27.3)
+    #[arg(long)]
+    pub no_license_detect: bool,
     /// Display title
     #[arg(long)]
     pub title: Option<String>,
@@ -102,10 +107,11 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             ));
         }
         let pack: PackId = args.pack.parse().map_err(map_core)?;
-        let version: ReleaseVersion = args.version.parse().map_err(map_core)?;
+        let clock = ingest::clock_from_env();
+        let (version, _) =
+            asset_catalog::packs::release_for(cfg, &pack, args.version.as_deref(), clock.as_ref())?;
         crate::commands::pack_update::install_progress(global);
         stage::set_no_cache(args.no_cache);
-        let root = from.clone();
         let (license, license_file) = (args.license.clone(), args.license_file);
         let req = PackAddRequest {
             pack,
@@ -118,7 +124,6 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             sha256: args.sha256,
             ignore: args.ignore,
         };
-        let clock = ingest::clock_from_env();
         let mut minter = ingest::minter_from_env()?;
         let resume = ingest::AddResume {
             budget: args.budget_secs.map(Duration::from_secs),
@@ -139,13 +144,21 @@ pub fn run(global: &Global, args: Args) -> ExitCode {
             license_file,
             &mut r.warnings,
         );
-        license_hint(global, &root, license.as_deref());
+        mark_own(cfg, &r.pack, args.own, &mut r.warnings);
+        if license.is_none() && !args.own && !args.no_license_detect {
+            crate::commands::pack_license::record_after(global, cfg, &r.pack);
+        }
         if global.json {
             support::print_json(&r);
         } else {
             println!(
                 "added {} release {}: {} files, {} assets ({} ignored, {} unindexable)",
-                r.pack, r.release, r.files, r.assets, r.ignored, r.unindexable
+                r.pack,
+                asset_core::types::release_label(&r.release),
+                r.files,
+                r.assets,
+                r.ignored,
+                r.unindexable
             );
             for w in &r.warnings {
                 eprintln!("warning: {w}");
@@ -166,7 +179,20 @@ fn run_listed(global: &Global, args: Args, listing: PathBuf) -> ExitCode {
         crate::commands::pack_update::install_progress(global);
         stage::set_no_cache(args.no_cache);
         let pack: PackId = args.pack.parse().map_err(map_core)?;
-        let version: ReleaseVersion = args.version.parse().map_err(map_core)?;
+        // A listing names a real release: its version is required (§19.27.4).
+        let version: ReleaseVersion = args
+            .version
+            .as_deref()
+            .ok_or_else(|| {
+                CatalogError::Invalid("--version is required with --from-manifest".to_owned())
+            })?
+            .parse()
+            .map_err(map_core)?;
+        if version.is_unversioned() {
+            return Err(CatalogError::Invalid(
+                "that version form is reserved for releases without a version".to_owned(),
+            ));
+        }
         let format: ListingFormat = args.format.as_deref().unwrap_or("assetarium").parse()?;
         let files = stage::read_listing(&listing, format)?;
         let mut refs = RefsTable::new();
@@ -207,6 +233,7 @@ fn run_listed(global: &Global, args: Args, listing: PathBuf) -> ExitCode {
             license_file,
             &mut r.warnings,
         );
+        mark_own(cfg, &r.pack, args.own, &mut r.warnings);
         if global.json {
             support::print_json(&r);
         } else {
@@ -256,19 +283,24 @@ fn record_license_file(
     }
 }
 
-/// The one hint line when a licence file near the pack root suggests a licence the user did not
-/// give (contract v5 §19.24.3). Printed on stderr (stdout carries the result); never sets it.
-fn license_hint(global: &Global, root: &Path, given: Option<&str>) {
-    if global.quiet || !root.is_dir() {
+/// `--own` (contract v5 §19.27.2): mark the new pack as the developer's own. A failure is a warning.
+fn mark_own(cfg: &Config, pack: &str, own: bool, warnings: &mut Vec<String>) {
+    if !own {
         return;
     }
-    let d = license::detect(root);
-    if d.suggested.is_some() && d.suggested.as_deref() != given {
-        if let Some(line) = hint_line(
-            &d,
-            "record it with --license {id} or 'assetarium-cli pack license'",
-        ) {
-            eprintln!("{line}");
-        }
+    let req = asset_catalog::packs::EditPackRequest {
+        pack: pack.to_owned(),
+        own: Some(true),
+        ..Default::default()
+    };
+    match asset_catalog::packs::edit_pack(cfg, &req) {
+        Ok(r) => warnings.extend(
+            r.warnings
+                .into_iter()
+                .filter(|w| !w.starts_with("the catalog has an uncommitted change")),
+        ),
+        Err(e) => warnings.push(format!(
+            "the pack was not marked as your own ({e}); run 'assetarium-cli pack edit {pack} --own'"
+        )),
     }
 }

@@ -116,7 +116,9 @@ fn pack_update_json_and_exit_codes() {
     // Flag combinations clap refuses: usage, exit 2.
     for args in [
         vec!["pack", "update", "fixture"],
-        vec!["pack", "update", "fixture", "--from", s(&v2)],
+        // WP-78 (§19.27.4): `--from` without --version is a release with no version, but a listing
+        // names a real release and still needs one.
+        vec!["pack", "update", "fixture", "--from-manifest", "x.ndjson"],
         vec![
             "pack",
             "update",

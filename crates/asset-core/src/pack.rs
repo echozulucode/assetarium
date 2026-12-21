@@ -28,8 +28,20 @@ pub struct License {
     pub file: Option<String>,
     #[serde(default)]
     pub commit_to_repo: CommitToRepo,
+    /// Date (`YYYY-MM-DD`) the licence was recorded from the pack's own licence file by
+    /// detection (contract v5 §19.27.3). Absent for a licence the developer set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// `pack.yaml` `status` (contract v5 §19.27.1). Absent means active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PackStatus {
+    /// Hidden from viewing and indexing; nothing of the pack is deleted.
+    Removed,
 }
 
 /// Authored labels for a sub-pack, keyed by its minted slug.
@@ -75,6 +87,15 @@ pub struct PackYaml {
     pub ignore: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub subpacks: BTreeMap<SubpackId, SubpackLabel>,
+    /// The developer made this pack: it needs no licence (contract v5 §19.27.2).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
+    /// `removed` when the developer removed the pack (contract v5 §19.27.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<PackStatus>,
+    /// Date (`YYYY-MM-DD`) of the removal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<String>,
     /// Unknown top-level keys survive every rewrite.
     #[serde(flatten)]
     pub extra: Extra,
@@ -93,8 +114,16 @@ impl PackYaml {
             hashes: default_hashes(),
             ignore: Vec::new(),
             subpacks: BTreeMap::new(),
+            own: false,
+            status: None,
+            removed: None,
             extra: Extra::new(),
         }
+    }
+
+    /// The developer removed the pack (contract v5 §19.27.1).
+    pub fn is_removed(&self) -> bool {
+        self.status == Some(PackStatus::Removed)
     }
 
     /// `<catalog>/packs/<pack>/pack.yaml`

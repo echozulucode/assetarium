@@ -27,19 +27,19 @@ pub struct SearchParams {
     #[serde(default)]
     pub query: String,
     /// Restrict to these packs (slugs from list_packs). Empty = all.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::lenient::list")]
     pub packs: Vec<String>,
     /// Restrict to these kinds (model, sprite, tile, audio, ...); a parent kind such as "image" matches its children.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::lenient::list")]
     pub kinds: Vec<String>,
     /// Restrict to these categories (see list_taxonomy).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::lenient::list")]
     pub categories: Vec<String>,
     /// Every one of these tags must be present.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::lenient::list")]
     pub tags: Vec<String>,
     /// Only assets that have one of these representation formats (gltf, glb, fbx, obj, png, ...). A format named here is shown even when it is hidden on this machine.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::lenient::list")]
     pub formats: Vec<String>,
     /// Pack-relative folder prefix, e.g. "Dungeon/gltf".
     #[serde(default)]
@@ -92,6 +92,7 @@ pub struct ListTaxonomyParams {
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct ListFoldersParams {
     /// Pack slug (from list_packs).
+    #[serde(deserialize_with = "super::lenient::req_ref")]
     pub pack: String,
     /// Pack-relative folder (default: the pack root).
     #[serde(default)]
@@ -104,7 +105,7 @@ pub struct ListFoldersParams {
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct ListKitsParams {
     /// Only this pack's kits.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::lenient::opt_ref")]
     pub pack: Option<String>,
 }
 
@@ -495,9 +496,14 @@ impl Server {
                             "{}: {} (release {}, {} assets, license: {}, {})\n",
                             p.pack,
                             p.title,
-                            p.release,
+                            asset_core::types::release_label(&p.release),
                             p.assets,
-                            license_text(p.license.as_deref()),
+                            match (&p.license, p.own) {
+                                (None, true) => "own pack (none recorded)".to_owned(),
+                                (Some(l), _) if p.license_detected.is_some() =>
+                                    format!("{l} (detected from the pack's licence file)"),
+                                (l, _) => license_text(l.as_deref()).to_owned(),
+                            },
                             if p.available {
                                 "available"
                             } else {

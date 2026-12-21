@@ -2,6 +2,9 @@ import { useEffect } from "react";
 import { AddPackDialog } from "../components/AddPackDialog";
 import { AssetContextMenu } from "../components/AssetContextMenu";
 import { CliDialog } from "../components/CliDialog";
+import { ContextMenuHost, installContextMenuRule } from "../components/ContextMenuHost";
+import { PackManageDialogs } from "../components/PackManageDialogs";
+import { PreviewOverlay } from "../components/PreviewOverlay";
 import { AssetGrid } from "../components/AssetGrid";
 import { DetailPanel } from "../components/DetailPanel";
 import { EmptyCatalog, NoResults, Searching, SetupScreen } from "../components/EmptyState";
@@ -19,7 +22,8 @@ import { useApp } from "../stores/appStore";
 import { useDetail } from "../stores/detailStore";
 import { useSearch } from "../stores/searchStore";
 import { useSelection } from "../stores/selectionStore";
-import { useUi } from "../stores/uiStore";
+import { toast, useUi } from "../stores/uiStore";
+import { updateStore } from "../stores/updateStore";
 import { backend } from "./backendRef";
 
 export function App() {
@@ -55,6 +59,36 @@ export function App() {
     if (catalogPath !== null) void useSearch.getState().runNow();
   }, [ready, catalogPath]);
 
+  // Once per opened catalog: record the clear licences of packs that have none (contract v5
+  // §19.27.3). Packs marked as the developer's own are skipped. A refusal (the bridge without
+  // --allow-writes, a running job) is silent: Packs → Check licences does the same on demand.
+  useEffect(() => {
+    if (!ready || catalogPath === null || backend().kind === "mock") return;
+    let live = true;
+    void backend()
+      .detectLicenses(true, true)
+      .then((out) => {
+        if (!live) return;
+        const rec = out.filter((o) => o.status === "recorded");
+        if (rec.length) {
+          toast.success(`${rec.length} pack licence${rec.length === 1 ? "" : "s"} recorded`, rec.map((o) => `${o.pack}: ${o.license}`).join(", "));
+          void useApp.getState().refresh();
+        }
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [ready, catalogPath]);
+
+  // Ask for an app update once per session (best effort; offline is fine, §19.27.7).
+  useEffect(() => {
+    void updateStore.getState().checkOnLaunch();
+  }, []);
+
+  // The web page's own context menu never appears (contract v5 §19.27.5).
+  useEffect(() => installContextMenuRule(import.meta.env.DEV), []);
+
   // Ctrl+B toggles the filters panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -74,6 +108,9 @@ export function App() {
       <main className="relative flex min-h-0 flex-1">{ready && <Main />}</main>
       <StatusBar />
       <AssetContextMenu />
+      <ContextMenuHost />
+      <PackManageDialogs />
+      <PreviewOverlay />
       <ImportDialog />
       <AddPackDialog />
       <PacksDialog />

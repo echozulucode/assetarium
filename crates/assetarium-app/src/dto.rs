@@ -409,6 +409,12 @@ pub struct AddPackRequest {
     /// Pack-relative licence file, recorded with `license` (contract v5 §19.24.3).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub license_file: Option<String>,
+    /// The developer made this pack: it needs no licence (contract v5 §19.27.2).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
+    /// `false`: do not record the licence found in the pack's licence file (§19.27.3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detect_license: Option<bool>,
 }
 
 /// `list_packs` row (WP-68).
@@ -427,6 +433,12 @@ pub struct PackInfo {
     /// Version of a staged update waiting for review (WP-69), newest first.
     #[serde(default)]
     pub staged: Option<String>,
+    /// The developer made this pack; it needs no licence (contract v5 §19.27.2).
+    #[serde(default)]
+    pub own: bool,
+    /// Date the licence was recorded from the pack's licence file (§19.27.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_detected: Option<String>,
 }
 
 /// `detect_git` (WP-68): whether `git` is on PATH, for the new-catalog dialog.

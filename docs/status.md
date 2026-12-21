@@ -6,7 +6,7 @@ blockers:
   - "Interactive Windows checks and installer verification remain outside the local CI run."
   - "Role discovery not yet checked in a real `claude` session on Windows (issue 1)"
 next_actions:
-  - "WP-78 in progress on branch wp78 (brief docs/evidence/phase6/wp-78/brief.md, contract §19.27, @wp-78 features). Eric: just ci (W1) on the branch, then W13-W16"
+  - "WP-78 built on branch wp78 (contract §19.27, §19.27.8 as built; @wp-78 features). Eric: `just ci` (W1) on the branch, then W13-W17; review and merge. Release: docs/runbooks/release.md (W15)"
   - "Review the local branch and the remaining Windows checklist. Keep installers and release on hold."
   - "Eric: follow docs/runbooks/prototype.md to create the real catalog and add KayKit (v5 then 6.1.0), Kenney per top folder, LimeZu; then the Windows checklist"
   - "Eric: confirm the Haiku model ID and a spending cap before any `classify llm submit` (nothing has been submitted)"
@@ -15,6 +15,22 @@ next_actions:
 # Status Log
 
 Newest session first.
+
+## WP-78: pack management, licences, menus, full-screen preview, release tooling (2026-12-21)
+
+Eric's requests after the dependency update: review Iconarium's recent changes, our own right-click menus on items and packs, removing packs, a full-screen preview with deeper zoom, adding a pack without a version, licence detection that "does not detect at all", and Iconarium's version bump and release. Decisions D1–D4 and the own-pack ruling are in the brief; contract §19.27 (v5 amendment) and §19.27.8 (as built). Built by the lead in one session on branch `wp78` (no subagents), in the Linux container.
+
+| Area | Delivered |
+|---|---|
+| Licences | Cause found: detection worked on the texts but nothing ever recorded it (the runbook adds packs without `--license`; the CLI only hinted). Now a clear licence is recorded at add and update and for existing packs (`pack license --detect-all`, Packs → Check licences, once per opened catalog in the app), marked `detected`; own packs (`own: true`) need none; walk depth 3, identical texts grouped, UTF-16 |
+| Packs | `pack remove` (hide and forget the folder; nothing deleted; IDs and handles stay reserved), `pack restore`, `pack edit` (`--own`); app Remove dialog, Removed packs with Restore, Edit details |
+| No version | `--version` optional on `pack add/update --from`; key `0+YYYYMMDD[.N]`, shown as "no version" |
+| Menus | Global rule (no WebView menu), text menu, pack/folder/asset menus on every surface, Shift+F10 |
+| Preview | Full-window overlay (Shift+Enter, Maximize, menu): ←/→, F11, 2D colour copy and flip/rotate, 3D presets, plain shading, background, snapshot; deferred items in issue 37 |
+| MCP | One-or-many list parameters, numbers as references (Iconarium `048575e`); removed-pack wording |
+| Release | `just bump`, `just check-version`, `just updater-key`, signed `just build` / `build-unsigned`, updater + process plugins on the 2.14 / 2.4 lines, CI/release/dry-run workflows, update UI, `docs/runbooks/release.md` |
+
+**Gates in the container:** `cargo fmt --check`; `cargo clippy --workspace --exclude assetarium --all-targets -D warnings`; all Rust tests except the Tauri crate; `tsc -b`; vitest 338 tests in 29 files. New tests: `asset-catalog/tests/wp78_packs.rs`, `assetarium-cli/tests/wp78_cli.rs`, `mcp/lenient.rs`, `src/app/wp78.test.tsx`; tests that encoded the replaced rules were updated (wp71 licence table and CLI, wp32 usage list, wp65 capability list, wp69 version rule, wp73 badge selector). **Not run:** `just ci` on Windows (W1), the Tauri shell's tests on Windows, the real catalog, QA-12 and FE-9.
 
 ## Windows W1 and dependency maintenance (2026-12-21)
 

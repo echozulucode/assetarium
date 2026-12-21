@@ -16,6 +16,11 @@ Everything below was built and tested in a Linux container without WebKitGTK and
 | W10 | Scroll performance | scroll the whole catalog quickly | smooth; search shows first cards fast |
 | W11 | Long paths | a pack file path over 260 characters through the viewer, drag-out, reveal and copy path (FE-6 L8: such paths keep the `\\?\` prefix) | works, or note which action rejects the path |
 | W12 | Native timings | time `pack add`, `analyze`, `thumbs` on the full collection | record in `docs/status.md` |
+| W13 | WP-78 context menus | right-click a card, a related asset, the detail header, the viewer, a pack in the folder tree, a folder, a pack facet, a Packs row, the search box and empty space | our menus everywhere; the WebView menu (Back, Refresh, Inspect…) never appears; the search box shows Cut/Copy/Paste/Select all |
+| W14 | WP-78 full-screen preview | select a textured FBX, press Shift+Enter; try presets, plain shading, snapshot, F11, ←/→; then a 16 px sprite at 64× and an SVG | the overlay fills the window; F11 toggles native full screen; the detail panel does not run a second 3D view |
+| W15 | WP-78 release dry run | `just updater-key` once; add the two secrets; run the Release dry run workflow; install its artifact | installer works; Settings shows "Check for updates" with the version (docs/runbooks/release.md) |
+| W16 | WP-78 remove and restore on the real catalog | commit the catalog first; Packs → ⋯ → Remove pack… on a small pack; then Restore with its folder | no file in the pack folder or the catalog is deleted (`git status` shows only pack.yaml); same asset IDs after restore |
+| W17 | WP-78 licences | open the app on the real catalog (or `assetarium-cli pack license --detect-all`) | KayKit 6.1 and the Kenney top folders get CC0-1.0, marked detected; LimeZu shows its licence file to review |
 | earlier | Godot `.import` sidecars and GLB texture extraction (issue 17) | import a textured `.glb` with `--dest`, open the project in Godot 4, `git status --porcelain` | no asset file visible to git |
 | earlier | NTFS 8.3 short names (issue 19) | `dir /x` in a Godot project; `assetarium-cli import <id> --dest GIT~1/x` | refused |
 | earlier | Cold-open time of the CLI at large catalogs (issue 13) | `Measure-Command { assetarium-cli search knight }` on the full catalog | about 1 s or less |

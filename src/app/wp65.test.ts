@@ -26,9 +26,10 @@ describe("desktop config", () => {
     expect(directive("script-src")).toEqual(["'self'"]);
     expect(directive("default-src")).toEqual(["'self'"]);
   });
-  it("the window gets core permissions only (L1)", () => {
+  it("the window gets core permissions and the updater's only (L1, WP-78 §19.27.7)", () => {
     const cap = JSON.parse(readFileSync(new URL("../../src-tauri/capabilities/default.json", import.meta.url), "utf8")) as { permissions: string[] };
-    expect(cap.permissions).toEqual(["core:default"]);
+    // The auto-updater (Iconarium's design) needs its plugin and a restart; nothing else is added.
+    expect(cap.permissions).toEqual(["core:default", "updater:default", "process:allow-restart"]);
   });
 });
 

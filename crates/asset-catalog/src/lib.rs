@@ -20,6 +20,7 @@ pub mod migrate;
 pub mod tagging;
 // WP-71 (contract v5 §19.24.2, §19.24.3)
 pub mod license;
+pub mod packs;
 pub mod rig;
 
 use asset_core::CoreError;

@@ -479,6 +479,10 @@ struct AddPlan {
     /// `AddPackRequest.licenseFile` (contract v5 §19.24.3): recorded with the licence once the
     /// release is committed (`ingest::set_license` checks it is a file of that release).
     license_file: Option<String>,
+    /// `AddPackRequest.own` (§19.27.2).
+    own: bool,
+    /// Record the licence found in the pack's licence file (§19.27.3).
+    detect_license: bool,
 }
 
 fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
@@ -489,12 +493,33 @@ fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
             clip(r.pack.trim(), 64)
         ))
     })?;
-    let version: ReleaseVersion = r.version.trim().parse().map_err(|_| {
-        invalid(format!(
-            "version {:?}: use up to 32 characters a-z, 0-9 and . + _ -, starting with a letter or digit",
-            clip(r.version.trim(), 64)
-        ))
-    })?;
+    // An empty version is valid (contract v5 §19.27.4): the release gets a key `0+YYYYMMDD`.
+    let version: ReleaseVersion = if r.version.trim().is_empty() {
+        let clock = ingest::clock_from_env();
+        guarded("pack add", || {
+            asset_catalog::packs::release_for(&s.cfg, &pack, None, clock.as_ref()).map_err(cat_err)
+        })?
+        .0
+    } else {
+        let v: ReleaseVersion = r.version.trim().parse().map_err(|_| {
+            invalid(format!(
+                "version {:?}: use up to 32 characters a-z, 0-9 and . + _ -, starting with a letter or digit",
+                clip(r.version.trim(), 64)
+            ))
+        })?;
+        if v.is_unversioned() {
+            return Err(invalid(
+                "that version form is reserved for packs without a version; leave the version empty instead",
+            ));
+        }
+        v
+    };
+    if asset_core::index::build::pack_removed(s.reader.catalog_dir(), pack.as_str()) {
+        return Err(AppError::new(
+            "denied",
+            asset_catalog::packs::removed_message(pack.as_str(), None),
+        ));
+    }
     let rules = r
         .rules
         .as_deref()
@@ -588,6 +613,8 @@ fn plan(core: &AppCore, r: &AddPackRequest) -> Result<AddPlan, AppError> {
         },
         chain: r.chain,
         license_file,
+        own: r.own,
+        detect_license: r.detect_license.unwrap_or(true),
     })
 }
 
@@ -722,6 +749,21 @@ fn run_add(
             ));
         }
     }
+    if plan.own {
+        let req = asset_catalog::packs::EditPackRequest {
+            pack: pack.clone(),
+            own: Some(true),
+            ..Default::default()
+        };
+        if let Err(e) = asset_catalog::packs::edit_pack(&s.cfg, &req) {
+            msg.push_str(&format!(
+                "; not marked as your own: {}",
+                clip(&e.to_string(), 160)
+            ));
+        }
+    } else if plan.req.license.is_none() && plan.detect_license {
+        msg.push_str(&license_note(&s.cfg, &pack));
+    }
     // The pack appears in the gallery now (one refresh), before the slower steps.
     refresh_reader(core);
     if !plan.chain {
@@ -834,6 +876,8 @@ pub fn list_packs(core: &AppCore) -> Result<Vec<PackInfo>, AppError> {
                 release: p.release,
                 assets: p.assets as u64,
                 license: p.license,
+                own: p.own,
+                license_detected: p.license_detected,
             }
         })
         .collect())
@@ -998,6 +1042,207 @@ pub fn init_catalog(core: &AppCore, dir: &str, git: bool) -> Result<InitCatalogR
         warnings,
         state,
     })
+}
+
+/// Record a clear licence after a pack was added or updated (contract v5 §19.27.3) and say what
+/// happened, for the job message: `""` when nothing worth saying happened.
+pub(super) fn license_note(cfg: &asset_catalog::config::Config, pack: &str) -> String {
+    let Ok(id) = pack.parse::<PackId>() else {
+        return String::new();
+    };
+    let clock = ingest::clock_from_env();
+    let o = asset_catalog::license::record_detected(cfg, &id, true, clock.as_ref());
+    match o.status.as_str() {
+        "recorded" => format!(
+            "; licence {} recorded from {}",
+            o.license.as_deref().unwrap_or("?"),
+            o.file.as_deref().unwrap_or("its licence file")
+        ),
+        "ambiguous" => "; licence files disagree, none recorded (Packs → Licence…)".to_owned(),
+        "unidentified" => format!(
+            "; licence file {} not identified (Packs → Licence…)",
+            o.file.as_deref().unwrap_or("?")
+        ),
+        _ => String::new(),
+    }
+}
+
+// ------------------------------------------------------------------------------- manage (WP-78)
+
+/// `remove_pack {req}` (contract v5 §19.27.1): hide the pack from viewing and indexing and forget
+/// its folder; nothing is deleted. `dryRun` reports only. Write command for the bridge.
+pub fn remove_pack(
+    core: &AppCore,
+    req: &asset_catalog::packs::RemovePackRequest,
+) -> Result<asset_catalog::packs::RemovePackReport, AppError> {
+    let s = need_open(core)?;
+    if !req.dry_run {
+        catalog_job_idle(core)?;
+        let busy = crate::jobs::JOB_NAMES
+            .into_iter()
+            .find(|j| core.inner.jobs.get(j).is_ok_and(|st| st.state == "running"));
+        if let Some(j) = busy {
+            return Err(AppError::new(
+                "unavailable",
+                format!("the {j} job is running; wait for it or cancel it first"),
+            ));
+        }
+    }
+    let clock = ingest::clock_from_env();
+    let r = guarded("pack remove", || {
+        asset_catalog::packs::remove_pack(&s.cfg, req, clock.as_ref()).map_err(cat_err)
+    })?;
+    if r.removed {
+        refresh_reader(core);
+    }
+    Ok(r)
+}
+
+/// `restore_pack {req}` (§19.27.1). Write command for the bridge.
+pub fn restore_pack(
+    core: &AppCore,
+    req: &asset_catalog::packs::RestorePackRequest,
+) -> Result<asset_catalog::packs::RestorePackResult, AppError> {
+    let s = need_open(core)?;
+    catalog_job_idle(core)?;
+    let r = guarded("pack restore", || {
+        asset_catalog::packs::restore_pack(&s.cfg, req).map_err(cat_err)
+    })?;
+    refresh_reader(core);
+    Ok(r)
+}
+
+/// `edit_pack {req}` (§19.27.1, §19.27.2). Write command for the bridge.
+pub fn edit_pack(
+    core: &AppCore,
+    req: &asset_catalog::packs::EditPackRequest,
+) -> Result<asset_catalog::packs::EditPackResult, AppError> {
+    let s = need_open(core)?;
+    catalog_job_idle(core)?;
+    let r = guarded("pack edit", || {
+        asset_catalog::packs::edit_pack(&s.cfg, req).map_err(cat_err)
+    })?;
+    if r.changed {
+        refresh_reader(core);
+    }
+    Ok(r)
+}
+
+/// `list_removed_packs` (§19.27.1): removed packs, newest first. Read command.
+pub fn list_removed_packs(
+    core: &AppCore,
+) -> Result<Vec<asset_catalog::packs::RemovedPack>, AppError> {
+    let s = need_open(core)?;
+    guarded("removed packs", || {
+        asset_catalog::packs::list_removed(&s.cfg).map_err(cat_err)
+    })
+}
+
+/// `detect_licenses {apply, missingOnly}` (§19.27.3): detect every active pack's licence; with
+/// `apply`, record the clear ones. Write command for the bridge (it writes `pack.yaml`).
+pub fn detect_licenses(
+    core: &AppCore,
+    apply: bool,
+    missing_only: bool,
+) -> Result<Vec<asset_catalog::license::DetectOutcome>, AppError> {
+    let s = need_open(core)?;
+    if apply {
+        catalog_job_idle(core)?;
+    }
+    let clock = ingest::clock_from_env();
+    let out = guarded("licence check", || {
+        asset_catalog::license::detect_all(&s.cfg, apply, missing_only, clock.as_ref())
+            .map_err(cat_err)
+    })?;
+    if apply && out.iter().any(|o| o.status == "recorded") {
+        refresh_reader(core);
+    }
+    Ok(out)
+}
+
+/// `refresh_pack {pack}` (§19.27.5 pack menu "Run"): analyze, render thumbnails and classify one
+/// pack as the `pack` job; finished work is skipped. Write command for the bridge.
+pub fn refresh_pack(core: &AppCore, pack: &str) -> Result<JobStatus, AppError> {
+    catalog_job_idle(core)?;
+    let s = need_open(core)?;
+    let id: PackId = pack
+        .trim()
+        .parse()
+        .map_err(|_| invalid(format!("unknown pack {:?}", clip(pack, 64))))?;
+    if !s
+        .reader
+        .packs()
+        .map_err(cat_err)?
+        .iter()
+        .any(|p| p.pack == id.as_str())
+    {
+        return Err(AppError::new(
+            "not_found",
+            format!("no pack {id} in the catalog"),
+        ));
+    }
+    let w = core.inner.me.clone();
+    let pack = id.to_string();
+    let runner: JobRunner = std::sync::Arc::new(move |_job: &str, ctx: &JobCtx| {
+        let core = w
+            .upgrade()
+            .ok_or_else(|| AppError::new("unavailable", "shutting down"))?;
+        let s = need_open(&core)?;
+        Ok(Some(run_chain(&core, &s, &pack, ctx, pack.clone())))
+    });
+    launch_job(core, PACK_JOB, runner)
+}
+
+/// The folder `folder` (pack-relative, `""` = the pack root) of `pack` on this machine, checked to
+/// lie inside the pack's canonical root (contract v5 §19.27.5, pack and folder menus). Used by
+/// `folder_path` (Copy folder path) and the window-only `reveal_folder`.
+pub fn pack_folder(core: &AppCore, pack: &str, folder: &str) -> Result<PathBuf, AppError> {
+    let s = need_open(core)?;
+    let id: PackId = pack
+        .trim()
+        .parse()
+        .map_err(|_| invalid(format!("unknown pack {:?}", clip(pack, 64))))?;
+    let roots = Roots::load(&s.cfg.roots).map_err(|e| AppError::new("error", e.to_string()))?;
+    let root = roots
+        .root(&id)
+        .map_err(|_| {
+            AppError::new(
+                "not_found",
+                format!("the folder of pack {id} is not on this machine"),
+            )
+        })?
+        .to_path_buf();
+    let rel = folder.trim().trim_matches('/');
+    if rel.is_empty() {
+        return if root.is_dir() {
+            Ok(root)
+        } else {
+            Err(AppError::new(
+                "not_found",
+                format!("the folder of pack {id} is missing"),
+            ))
+        };
+    }
+    let rel = asset_core::RelPath::parse(rel).map_err(|_| {
+        invalid(format!(
+            "folder {:?}: not a pack-relative path",
+            clip(rel, 64)
+        ))
+    })?;
+    let r = asset_core::paths::resolve(&roots, &id, &rel)
+        .map_err(|e| AppError::new("denied", e.to_string()))?;
+    if !r.exists || !r.path.is_dir() {
+        return Err(AppError::new(
+            "not_found",
+            format!("{rel} is not a folder of pack {id} on this machine"),
+        ));
+    }
+    Ok(r.path)
+}
+
+/// `folder_path {pack, folder}`: the display path of [`pack_folder`]. Read command.
+pub fn folder_path(core: &AppCore, pack: &str, folder: &str) -> Result<String, AppError> {
+    pack_folder(core, pack, folder).map(|p| display_path(&p))
 }
 
 #[cfg(test)]

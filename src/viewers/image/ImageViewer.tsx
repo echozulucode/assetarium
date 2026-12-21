@@ -1,4 +1,4 @@
-import { Copy, Grid3x3, Maximize, Minus, Plus, Square, Pause, Play } from "lucide-react";
+import { Copy, FlipHorizontal2, FlipVertical2, Grid3x3, Maximize, Minus, Plus, RotateCw, Square, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { AssetView } from "../../api/types";
@@ -31,7 +31,15 @@ function drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number, bg:
   ctx.fillRect(0, 0, w, h);
 }
 
-export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLElement | null }) {
+/** `#rrggbb` (or `#rrggbbaa` when not opaque) from `r,g,b,a`. */
+export function hexOf(rgba: string): string {
+  const [r, g, b, a] = rgba.split(",").map(Number);
+  const h = (n: number) => n.toString(16).padStart(2, "0");
+  return `#${h(r)}${h(g)}${h(b)}${a === 255 ? "" : h(a)}`;
+}
+
+/** `full`: the full-screen preview (contract v5 §19.27.5) adds colour copy and view-only flip and rotate. */
+export function ImageViewer({ view, extras, full = false }: { view: AssetView; extras: HTMLElement | null; full?: boolean }) {
   const v = view.viewer;
   const sheet = v.kind === "sheet";
   const hostRef = useRef<HTMLDivElement>(null);
@@ -52,6 +60,9 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
   const [hover, setHover] = useState<{ px: number; py: number; cell: Cell | null; rgba: string | null } | null>(null);
   const [selected, setSelected] = useState<Cell | null>(null);
   const [frame, setFrame] = useState<string | null>(null);
+  // View-only orientation in the full-screen preview; the file never changes.
+  const [flip, setFlip] = useState({ h: false, v: false, rot: 0 });
+  const oriented = flip.h || flip.v || flip.rot !== 0;
   const fitted = useRef(false);
   const drag = useRef<{ x: number; y: number; px: number; py: number; moved: boolean } | null>(null);
   const probe = useRef<CanvasRenderingContext2D | null>(null);
@@ -203,6 +214,8 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
         return;
       }
     }
+    // A flipped or rotated view has no pixel readout (its pointer mapping is the plain one).
+    if (oriented) return setHover(null);
     const { px, py } = toImage(e);
     if (px < 0 || py < 0 || px >= iw || py >= ih) return setHover(null);
     let rgba: string | null = null;
@@ -222,6 +235,9 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
       const c = cellAt(iw, ih, spec, px, py);
       setSelected(c);
       setFrame(null);
+    } else if (d && !d.moved && full && hover?.rgba) {
+      // Full-screen preview: a click copies the colour under the pointer.
+      void copyText(hexOf(hover.rgba));
     }
   };
 
@@ -271,7 +287,7 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
     }
   };
 
-  const status = hover ? `${hover.px},${hover.py}${hover.rgba ? `  rgba(${hover.rgba})` : ""}${hover.cell ? `  ·  cell ${hover.cell.col},${hover.cell.row}` : ""}` : `${iw} x ${ih}`;
+  const status = hover ? `${hover.px},${hover.py}${hover.rgba ? `  rgba(${hover.rgba})${full ? `  ${hexOf(hover.rgba)}` : ""}` : ""}${hover.cell ? `  ·  cell ${hover.cell.col},${hover.cell.row}` : ""}` : `${iw} x ${ih}`;
   const num = (k: keyof GridSpec, label: string, min: number) => (
     <label className="flex min-w-0 flex-col gap-0.5 text-[11px] text-fg-subtle">
       {label}
@@ -281,7 +297,18 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
 
   return (
     <div ref={hostRef} className="absolute inset-0" data-viewer={sheet ? "sheet" : "image"} data-zoom={zoom.toFixed(3)} data-selected={selected ? `${selected.col},${selected.row}` : ""} data-cols={dims.cols} data-rows={dims.rows}>
-      <canvas ref={canvasRef} onWheel={onWheel} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setHover(null)} className="block h-full w-full cursor-crosshair touch-none" style={{ width: size.width, height: size.height }} aria-label="Image preview. Scroll to zoom, drag to pan." />
+      <canvas
+        ref={canvasRef}
+        onWheel={onWheel}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerLeave={() => setHover(null)}
+        className="block h-full w-full cursor-crosshair touch-none"
+        data-oriented={oriented ? `${flip.h ? "h" : ""}${flip.v ? "v" : ""}${flip.rot * 90}` : ""}
+        style={{ width: size.width, height: size.height, transform: oriented ? `scale(${flip.h ? -1 : 1}, ${flip.v ? -1 : 1}) rotate(${flip.rot * 90}deg)` : undefined }}
+        aria-label="Image preview. Scroll to zoom, drag to pan."
+      />
       <div className="absolute top-9 right-2 flex items-center gap-0.5 rounded-[7px] bg-bg/75 p-0.5 backdrop-blur-sm">
         <ToolButton label="Zoom out" onClick={() => zoomAt(0.8)}><Minus size={13} /></ToolButton>
         <span className="w-10 text-center text-[11px] text-fg-muted tabular-nums">{zoom >= 1 ? `${Math.round(zoom * 100)}%` : `${(zoom * 100).toFixed(0)}%`}</span>
@@ -291,6 +318,13 @@ export function ImageViewer({ view, extras }: { view: AssetView; extras: HTMLEle
         <ToolButton label="Pixel grid (zoom 800% and up)" active={pixelGrid} onClick={() => setPixelGrid(!pixelGrid)}><Grid3x3 size={13} /></ToolButton>
         <ToolButton label="Background" onClick={() => setBg(NEXT_BG[bg])}><Square size={13} fill={bg === "white" ? "currentColor" : "none"} /></ToolButton>
         {sheet && <ToolButton label="Cell grid" active={overlay} onClick={() => setOverlay(!overlay)}>Cells</ToolButton>}
+        {full && (
+          <>
+            <ToolButton label="Flip horizontally (view only)" active={flip.h} onClick={() => setFlip({ ...flip, h: !flip.h })}><FlipHorizontal2 size={13} /></ToolButton>
+            <ToolButton label="Flip vertically (view only)" active={flip.v} onClick={() => setFlip({ ...flip, v: !flip.v })}><FlipVertical2 size={13} /></ToolButton>
+            <ToolButton label="Rotate 90° (view only)" active={flip.rot !== 0} onClick={() => setFlip({ ...flip, rot: (flip.rot + 1) % 4 })}><RotateCw size={13} /></ToolButton>
+          </>
+        )}
       </div>
       <div className="absolute right-2 bottom-2 left-2 flex flex-col gap-1">
         {problem && <Notice>{problem}</Notice>}

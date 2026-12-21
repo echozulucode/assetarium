@@ -29,6 +29,8 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .register_asynchronous_uri_scheme_protocol("pack", commands::pack_protocol)
         .register_asynchronous_uri_scheme_protocol("thumb", commands::thumb_protocol)
         .setup(|app| {
@@ -92,6 +94,15 @@ pub fn run() {
             commands::get_pack_license,
             commands::set_pack_license,
             commands::set_hidden_formats,
+            commands::remove_pack,
+            commands::restore_pack,
+            commands::edit_pack,
+            commands::list_removed_packs,
+            commands::detect_licenses,
+            commands::refresh_pack,
+            commands::folder_path,
+            commands::reveal_folder,
+            commands::toggle_fullscreen,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Assetarium");

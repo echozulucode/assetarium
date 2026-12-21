@@ -20,6 +20,14 @@ import { thumbDataUri, thumbVersionFor } from "./mocklib/thumbs";
 import { MOCK_FAILED_FRAMES, rasterSpecFromVersion, rasterVersion, sampleCompanions, sampleFacts, sampleFiles, sampleViewer, swfTimeline, type GeneratedFile } from "./mocklib/formats";
 import { rasterPng } from "./mocklib/raster";
 import type {
+  DetectOutcome,
+  EditPackRequest,
+  EditPackResult,
+  RemovedPack,
+  RemovePackReport,
+  RemovePackRequest,
+  RestorePackRequest,
+  RestorePackResult,
   AddListingRequest,
   ApplyUpdateRequest,
   CliInfo,
@@ -157,6 +165,9 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
   const staged = new Map<string, StagedUpdate>();
   // Licences (WP-71U): set or changed in this session (null = cleared), with the recorded file.
   const licenses = new Map<string, LicenseInfo | null>();
+  // Pack management (WP-78, §19.27): removed packs (date), own packs. Nothing is ever deleted.
+  const removedPacks = new Map<string, { date: string; root: string | undefined; pack: PackDto }>();
+  const ownPacks = new Set<string>();
   const load = () => {
     cat = generateCatalog(count, 7, options.samples ?? false);
     ix = buildIndex(cat.assets, cat.packs);
@@ -166,6 +177,8 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     releases.clear();
     staged.clear();
     licenses.clear();
+    removedPacks.clear();
+    ownPacks.clear();
     added = [];
     for (const p of cat.packs) roots.set(p.pack, `${MOCK_ROOT}\\${p.pack}`);
     const last = cat.packs[cat.packs.length - 1];
@@ -186,8 +199,9 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     [...(cat?.packs ?? []).map(({ kinds: _k, subpacks: _s, theme: _t, ...p }) => ({ ...p, available: !missing.has(p.pack) && roots.has(p.pack) })), ...added].map((p) => {
       const l = licenses.get(p.pack);
       const lic = l === undefined ? {} : { license: l?.id, commitToRepo: l ? l.commitToRepo === "allowed" : p.commitToRepo };
-      return { ...p, ...lic, release: releases.get(p.pack) ?? p.release, available: roots.has(p.pack) && !missing.has(p.pack) };
-    });
+      const detected = l?.detected ? { licenseDetected: l.detected } : {};
+      return { ...p, ...lic, ...detected, ...(ownPacks.has(p.pack) ? { own: true } : {}), release: releases.get(p.pack) ?? p.release, available: roots.has(p.pack) && !missing.has(p.pack) };
+    }).filter((p) => !removedPacks.has(p.pack));
   if (options.mode !== "empty") load();
 
   const pause = async () => {
@@ -209,7 +223,9 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     const hidden = effectiveHidden(q.filters);
     const key = JSON.stringify([generation, q.query, q.filters, hidden]);
     if (cache?.key === key) return cache;
-    const all = searchMock(ix, q.query, q.filters);
+    let all = searchMock(ix, q.query, q.filters);
+    // A removed pack's assets leave search and facets (§19.27.1).
+    if (removedPacks.size) all = all.filter((r) => !removedPacks.has(cat.assets[r].pack));
     let rows = all;
     if (hidden.length) {
       const h = new Set(hidden);
@@ -461,6 +477,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
     );
     return first;
   };
+  const today = (): string => new Date().toISOString().slice(0, 10);
   const catalogJobIdle = () => {
     if (jobs.find((j) => j.job === "pack")?.state === "running") throw new BackendFault("unavailable", "a pack is being added; wait for it or cancel it first");
     if (jobs.find((j) => j.job === "update")?.state === "running") throw new BackendFault("unavailable", "a pack update is running; wait for it or cancel it first");
@@ -702,6 +719,9 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       const blocking = pf.notes.find((n) => n.blocking);
       if (blocking) throw new BackendFault("denied", blocking.message);
       if (packList().some((p) => p.pack === req.pack)) throw new BackendFault("denied", `pack ${req.pack} is already in this catalog; choose another pack ID (or use Update pack for a new release)`);
+      if (removedPacks.has(req.pack)) throw new BackendFault("denied", `pack ${req.pack} was removed on ${removedPacks.get(req.pack)!.date}; restore it with 'assetarium-cli pack restore ${req.pack}' or choose another pack ID`);
+      // No version is valid (§19.27.4): the release gets the key 0+YYYYMMDD.
+      const version = req.version.trim() || `0+${today().replace(/-/g, "")}`;
       const files = Math.min(pf.files, 4000);
       const steps: { stage: string; ticks: number; total: number }[] = [
         { stage: "walk", ticks: 3, total: 0 },
@@ -725,8 +745,13 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
             // Committed: the pack is in the catalog now (one refresh), before the slower steps.
             const wasEmpty = (cat?.assets.length ?? 0) === 0 && added.length === 0;
             if (wasEmpty) load();
-            added.push({ pack: req.pack, title: req.title || req.pack, license: req.license || undefined, commitToRepo: false, release: req.version, assets, available: true });
+            added.push({ pack: req.pack, title: req.title || req.pack, license: req.license || undefined, commitToRepo: false, release: version, assets, available: true });
             if (req.license) licenses.set(req.pack, { id: req.license, ...(req.licenseFile ? { file: req.licenseFile } : {}), commitToRepo: "forbidden" });
+            if (req.own) ownPacks.add(req.pack);
+            else if (!req.license && req.detectLicense !== false) {
+              const d = mockPackDetect(req.dir, undefined);
+              if (d.suggested && !d.ambiguous) licenses.set(req.pack, { id: d.suggested, ...(d.suggestedFile ? { file: d.suggestedFile } : {}), commitToRepo: "forbidden", detected: today() });
+            }
             roots.set(req.pack, req.dir);
             backend.__bump();
           }
@@ -736,7 +761,9 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
             clearInterval(timers.get("pack"));
             timers.delete("pack");
             const tail = req.chain ? `; ${assets} analyzed; ${assets} thumbnails; ${Math.round(assets * 0.8)} classified` : "";
-            setJob("pack", { state: "done", done: 0, total: 0, message: `added ${req.pack} ${req.version}: ${files} files, ${assets} assets${tail}` });
+            const lic = licenses.get(req.pack);
+            const licNote = lic?.detected ? `; licence ${lic.id} recorded from ${lic.file ?? "its licence file"}` : "";
+            setJob("pack", { state: "done", done: 0, total: 0, message: `added ${req.pack} ${version}: ${files} files, ${assets} assets${licNote}${tail}` });
             backend.__bump();
           }
         }, 250),
@@ -755,6 +782,8 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
         root: roots.get(p.pack) ?? null,
         rootStatus: !roots.has(p.pack) ? "unset" : missing.has(p.pack) ? "missing" : "available",
         staged: staged.get(p.pack)?.to ?? null,
+        own: p.own ?? false,
+        licenseDetected: p.licenseDetected ?? null,
       }));
     },
     async locatePack(pack, dir) {
@@ -925,7 +954,7 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       if (!p) throw new BackendFault("not_found", `no pack ${pack} in the catalog`);
       const current = licenseInfoOf(p);
       const root = roots.get(pack);
-      return { pack, ...(current ? { current } : {}), ...(p.available && root ? { detection: mockPackDetect(root, p.license) } : {}) };
+      return { pack, ...(current ? { current } : {}), ...(p.available && root ? { detection: mockPackDetect(root, p.license) } : {}), own: ownPacks.has(pack) };
     },
     async setPackLicense(req: SetLicenseRequest): Promise<SetLicenseResult> {
       await pause();
@@ -962,6 +991,139 @@ export function createMockBackend(options: MockOptions = optionsFromUrl()): Back
       await pause();
       hiddenFormats = [...new Set(formats.map((f) => f.trim().toLowerCase()).filter((f) => /^[a-z0-9][a-z0-9_-]{0,15}$/.test(f)))].slice(0, 64);
       return [...hiddenFormats];
+    },
+
+    // Pack management and licence detection (contract v5 §19.27, WP-78). Nothing is deleted.
+    async removePack(req: RemovePackRequest): Promise<RemovePackReport> {
+      await pause();
+      need();
+      const p = packList().find((x) => x.pack === req.pack);
+      if (!p) {
+        if (removedPacks.has(req.pack)) throw new BackendFault("invalid", `pack ${req.pack} is already removed (on ${removedPacks.get(req.pack)!.date})`);
+        throw new BackendFault("not_found", `no pack ${req.pack} in the catalog`);
+      }
+      const projects = /dungeon/.test(req.pack) ? [{ path: "D:\\games\\crypt-crawler", assets: 12 }] : [];
+      const report: RemovePackReport = {
+        pack: p.pack,
+        title: p.title,
+        release: p.release,
+        assets: p.assets,
+        tombstoned: 0,
+        ...(roots.get(p.pack) ? { root: roots.get(p.pack) } : {}),
+        projects,
+        references: [],
+        staged: staged.get(p.pack) ? [staged.get(p.pack)!.to] : [],
+        removed: false,
+        warnings: [],
+      };
+      if (req.dryRun) return report;
+      catalogJobIdle();
+      if (projects.length && !req.confirmProjects) throw new BackendFault("invalid", `registered project(s) lock assets of pack ${p.pack}: ${projects.map((x) => x.path).join(", ")}; confirm the removal to go on`);
+      removedPacks.set(p.pack, { date: today(), root: roots.get(p.pack), pack: p });
+      roots.delete(p.pack);
+      backend.__bump();
+      return { ...report, removed: true, warnings: [`the catalog has an uncommitted change (packs/${p.pack}/pack.yaml); commit it with git`] };
+    },
+    async restorePack(req: RestorePackRequest): Promise<RestorePackResult> {
+      await pause();
+      need();
+      if (!removedPacks.has(req.pack)) throw new BackendFault("invalid", `pack ${req.pack} is not removed`);
+      removedPacks.delete(req.pack);
+      const warnings: string[] = [];
+      let root: string | undefined;
+      if (req.root?.trim()) {
+        if (/wrong|other/i.test(req.root)) warnings.push(`the pack is restored without a folder: 9 of 64 sampled file(s) do not match pack ${req.pack}; point it at its folder with 'assetarium-cli pack locate ${req.pack} <DIR>'`);
+        else {
+          root = req.root.trim();
+          roots.set(req.pack, root);
+        }
+      }
+      warnings.push(`the catalog has an uncommitted change (packs/${req.pack}/pack.yaml); commit it with git`);
+      backend.__bump();
+      return { pack: req.pack, ...(root ? { root } : {}), warnings };
+    },
+    async editPack(req: EditPackRequest): Promise<EditPackResult> {
+      await pause();
+      need();
+      const p = packList().find((x) => x.pack === req.pack);
+      if (!p) throw new BackendFault("not_found", `no pack ${req.pack} in the catalog`);
+      catalogJobIdle();
+      let changed = false;
+      if (req.own !== undefined && req.own !== ownPacks.has(p.pack)) {
+        if (req.own) ownPacks.add(p.pack);
+        else ownPacks.delete(p.pack);
+        changed = true;
+      }
+      const target = (cat?.packs.find((x) => x.pack === p.pack) ?? added.find((x) => x.pack === p.pack)) as { title: string; publisher?: string } | undefined;
+      if (target && req.title !== undefined && req.title.trim() && req.title.trim() !== target.title) {
+        target.title = req.title.trim();
+        changed = true;
+      }
+      if (target && req.publisher !== undefined && req.publisher.trim() !== (target.publisher ?? "")) {
+        target.publisher = req.publisher.trim() || undefined;
+        changed = true;
+      }
+      const warnings: string[] = [];
+      if (req.rules !== undefined) warnings.push(`grouping changes only when you run 'assetarium-cli pack regroup ${p.pack}'`);
+      if (changed) {
+        warnings.push(`the catalog has an uncommitted change (packs/${p.pack}/pack.yaml); commit it with git`);
+        backend.__bump();
+      }
+      return { pack: p.pack, changed, warnings };
+    },
+    async listRemovedPacks(): Promise<RemovedPack[]> {
+      await pause();
+      need();
+      return [...removedPacks.values()].map(({ date, pack }) => ({ pack: pack.pack, title: pack.title, removed: date, release: pack.release, assets: pack.assets }));
+    },
+    async detectLicenses(apply, missingOnly): Promise<DetectOutcome[]> {
+      await pause();
+      need();
+      const out: DetectOutcome[] = [];
+      for (const p of packList()) {
+        const cur = licenseInfoOf(p);
+        if (missingOnly && (cur || ownPacks.has(p.pack))) continue;
+        if (cur) {
+          out.push({ pack: p.pack, status: "kept", license: cur.id, ...(cur.file ? { file: cur.file } : {}) });
+          continue;
+        }
+        if (ownPacks.has(p.pack)) {
+          out.push({ pack: p.pack, status: "own" });
+          continue;
+        }
+        const root = roots.get(p.pack);
+        if (!root || missing.has(p.pack)) {
+          out.push({ pack: p.pack, status: "no-folder", reason: "the pack's folder is not available on this machine" });
+          continue;
+        }
+        const d = mockPackDetect(root, undefined);
+        if (d.ambiguous) out.push({ pack: p.pack, status: "ambiguous", reason: "licence files disagree" });
+        else if (d.suggested) {
+          if (apply) licenses.set(p.pack, { id: d.suggested, ...(d.suggestedFile ? { file: d.suggestedFile } : {}), commitToRepo: "forbidden", detected: today() });
+          out.push({ pack: p.pack, status: apply ? "recorded" : "would-record", license: d.suggested, ...(d.suggestedFile ? { file: d.suggestedFile } : {}) });
+        } else out.push({ pack: p.pack, status: d.candidates.length ? "unidentified" : "none", ...(d.candidates[0] ? { file: d.candidates[0].path } : {}) });
+      }
+      if (apply && out.some((o) => o.status === "recorded")) backend.__bump();
+      return out;
+    },
+    async folderPath(pack, folder) {
+      await pause();
+      need();
+      const root = roots.get(pack);
+      if (!root || missing.has(pack)) throw new BackendFault("not_found", `the folder of pack ${pack} is not on this machine`);
+      return folder ? `${root}\\${folder.replace(/\//g, "\\")}` : root;
+    },
+    async revealFolder() {
+      throw new BackendFault("unsupported", "Showing a folder needs the desktop app window");
+    },
+    async refreshPack(pack): Promise<JobStatus> {
+      await pause();
+      need();
+      if (!packList().some((p) => p.pack === pack)) throw new BackendFault("not_found", `no pack ${pack} in the catalog`);
+      catalogJobIdle();
+      const first = setJob("pack", { state: "running", done: 0, total: 0, pack, message: "analyze" });
+      setTimeout(() => setJob("pack", { state: "done", done: 0, total: 0, message: `${pack}; 0 analyzed; 0 thumbnails; 0 classified` }), 600);
+      return first;
     },
 
     async onEvent(cb): Promise<Unlisten> {

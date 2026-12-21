@@ -13,6 +13,7 @@ pub mod pack_add;
 pub mod pack_diff;
 pub mod pack_license;
 pub mod pack_locate;
+pub mod pack_manage;
 pub mod pack_regroup;
 pub mod pack_update;
 pub mod packs;

@@ -33,7 +33,9 @@ describe("update form rules", () => {
     expect(updateVersionProblem("5.0.0", "5.0.0", "")).toMatch(/current release/);
     expect(updateVersionProblem("4.9", "5.0.0", "")).toMatch(/sorts before.*sequence number/);
     expect(updateVersionProblem("4.9", "5.0.0", "3")).toBeNull();
-    expect(updateVersionProblem("", "5.0.0", "")).toMatch(/Enter/);
+    // WP-78 (§19.27.4): no version is valid; the backend orders it after the current release.
+    expect(updateVersionProblem("", "5.0.0", "")).toBeNull();
+    expect(updateVersionProblem("0+20261221", "5.0.0", "")).toMatch(/reserved/);
     expect(seqProblem("", 1)).toBeNull();
     expect(seqProblem("1", 1)).toMatch(/above 1/);
     expect(seqProblem("x", 1)).toMatch(/whole/);

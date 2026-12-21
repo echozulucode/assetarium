@@ -16,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use asset_core::error::GuardError;
-use asset_core::index::build::{list_pack_slugs, packs_dir, LEDGER_NAME};
+use asset_core::index::build::{list_all_pack_slugs, packs_dir, LEDGER_NAME};
 use asset_core::index::sync;
 use asset_core::ledger::guard;
 use asset_core::ledger::reconcile::tombstone_tally;
@@ -75,6 +75,7 @@ pub struct ApplyResult {
 
 /// Apply a staged report (see the module documentation for the order of checks).
 pub fn apply(cfg: &Config, req: &ApplyRequest) -> Result<ApplyResult, CatalogError> {
+    crate::packs::refuse_removed(cfg, &req.pack)?;
     let report = UpdateReport::read(&req.report)?;
     if report.pack != req.pack.as_str() {
         return Err(CatalogError::Invalid(format!(
@@ -199,7 +200,8 @@ pub fn apply(cfg: &Config, req: &ApplyRequest) -> Result<ApplyResult, CatalogErr
 
     // 4. New IDs and every handle against the catalog's other ledgers.
     let mut others: Vec<Ledger> = Vec::new();
-    for slug in list_pack_slugs(&catalog).map_err(map_data)? {
+    // Removed packs included (§19.27.1): their IDs and handles stay reserved.
+    for slug in list_all_pack_slugs(&catalog).map_err(map_data)? {
         if slug == req.pack.as_str() {
             continue;
         }

@@ -1,6 +1,6 @@
 # Lead brief: WP-78 (2026-12-21)
 
-Source: Eric's requests of 2026-12-21, after the dependency and W1 maintenance commit `462501b`. Base: `main` at `462501b` (`codex/assetarium-advisory-refresh` points at the same commit). The lead checked the facts below against the code at that commit and Iconarium at `9f248c9` (read-only). No asset folder was opened. Eric's decisions on D1–D4 (10:31) are recorded below. The licence matcher was run on synthetic texts (E); Eric's own pack folders have not been opened.
+Source: Eric's requests of 2026-12-21, after the dependency and W1 maintenance commit `462501b`. Base: `main` at `462501b` (`codex/assetarium-advisory-refresh` points at the same commit). The lead checked the facts below against the code at that commit and Iconarium at `9f248c9` (read-only). No asset folder was opened. Eric's decisions on D1–D4 (10:31) and the own-pack ruling (10:37) are recorded below; what was built is contract §19.27.8. The licence matcher was run on synthetic texts (E); Eric's own pack folders have not been opened.
 
 | # | Request (Eric) | Section |
 |---|---|---|

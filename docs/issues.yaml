@@ -495,3 +495,16 @@ issues:
         outcome: "All initial failures passed. The full run also exposed a read-hook race and a slow render."
     resolution: "Isolated Windows CLI data, fixed path and test fixture assumptions, measured native process counters, coordinated preview readers and optimized full-frame fills. W1 passed locally."
     lesson: "Check actual child output locations and repeat the full concurrent test binary after a focused pass."
+  - id: 37
+    date: 2026-12-21
+    title: "WP-78 deferred: preview tools and a 4096 raster view"
+    status: open
+    description: |
+      Contract §19.27.8. The full-screen preview ships without an alpha-only view, a smooth/nearest
+      toggle, a skeleton helper, a turntable, lighting presets, clip speed and a clip scrubber.
+      Raster kinds (SVG, SWF, TMX, DXF) use the largest existing view size (2048); a 4096 size
+      needs the renderer budgets checked (FE-8/QA-10 recipes). The Packs dialog has no sort or
+      releases popover yet.
+    attempts: []
+    resolution: null
+    lesson: null

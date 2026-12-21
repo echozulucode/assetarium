@@ -361,3 +361,83 @@ pub enum Status {
     Active,
     Tombstoned,
 }
+
+/// Release keys of releases added without a version (contract v5 §19.27.4): `0+YYYYMMDD`, then
+/// `0+YYYYMMDD.2`, `.3`, … when the key is taken. Reserved: a typed version of this form is refused.
+impl ReleaseVersion {
+    /// The key names a release that has no version.
+    pub fn is_unversioned(&self) -> bool {
+        is_unversioned_key(self.as_str())
+    }
+
+    /// The key for a release without a version added on `date` (`YYYY-MM-DD…`), the first one
+    /// for which `taken` is false.
+    pub fn unversioned(date: &str, taken: impl Fn(&str) -> bool) -> Result<Self, CoreError> {
+        let day: String = date.chars().filter(char::is_ascii_digit).take(8).collect();
+        if day.len() != 8 {
+            return Err(CoreError::invalid(format!(
+                "date {date:?} is not YYYY-MM-DD"
+            )));
+        }
+        let base = format!("0+{day}");
+        let mut key = base.clone();
+        let mut n = 1u32;
+        while taken(&key) {
+            n += 1;
+            key = format!("{base}.{n}");
+        }
+        key.parse()
+    }
+}
+
+/// `^0\+\d{8}(\.\d+)?$` (§19.27.4).
+pub fn is_unversioned_key(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("0+") else {
+        return false;
+    };
+    let (day, seq) = match rest.split_once('.') {
+        Some((d, n)) => (d, Some(n)),
+        None => (rest, None),
+    };
+    day.len() == 8
+        && day.bytes().all(|b| b.is_ascii_digit())
+        && seq.is_none_or(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// How a release is shown to people (§19.27.4): the version itself, or `no version · added
+/// YYYY-MM-DD` for the key of a release without one.
+pub fn release_label(release: &str) -> String {
+    if is_unversioned_key(release) {
+        let d = &release[2..10];
+        format!("no version · added {}-{}-{}", &d[..4], &d[4..6], &d[6..8])
+    } else {
+        release.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod unversioned_tests {
+    use super::*;
+
+    #[test]
+    fn keys_are_recognized_and_generated_in_order() {
+        assert!(is_unversioned_key("0+20261221"));
+        assert!(is_unversioned_key("0+20261221.2"));
+        assert!(!is_unversioned_key("0+2026122"));
+        assert!(!is_unversioned_key("0+20261221."));
+        assert!(!is_unversioned_key("1.0.0"));
+        assert!(!is_unversioned_key("0.20261221"));
+        let k = ReleaseVersion::unversioned("2026-12-21T10:00:00Z", |_| false).unwrap();
+        assert_eq!(k.as_str(), "0+20261221");
+        assert!(k.is_unversioned());
+        let k2 =
+            ReleaseVersion::unversioned("2026-12-21", |k| k == "0+20261221" || k == "0+20261221.2")
+                .unwrap();
+        assert_eq!(k2.as_str(), "0+20261221.3");
+        assert_eq!(
+            release_label("0+20261221.2"),
+            "no version · added 2026-12-21"
+        );
+        assert_eq!(release_label("6.1.0"), "6.1.0");
+    }
+}

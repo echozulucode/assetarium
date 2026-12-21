@@ -6,6 +6,7 @@ import { normalizeError } from "./errors";
 import type { AddPackRequest, GitInfo, InitCatalogResult, PackInfo, PackLocateResult, PackPreflight } from "./types";
 import type { AddListingRequest, ApplyUpdateRequest, CliInfo, ListingPreflight, ListingPreflightRequest, StagedUpdate, StageUpdateRequest, UpdatePreflight } from "./types";
 import type { PackLicenseReport, SetLicenseRequest, SetLicenseResult } from "./types";
+import type { DetectOutcome, EditPackRequest, EditPackResult, RemovedPack, RemovePackReport, RemovePackRequest, RestorePackRequest, RestorePackResult } from "./types";
 import type { AppEvent, AppState, AssetCard, AssetView, CardsResponse, ClipSource, FacetCounts, FolderListing, JobStatus, KitsResponse, PackFile, ProjectDto, RelatedResponse, SearchQuery, SearchRows, Settings, SyncResult, TagResult, TaxonomyResponse } from "./types";
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -105,6 +106,16 @@ export function createTauriBackend(): Backend {
     getPackLicense: (pack) => call<PackLicenseReport>("get_pack_license", { pack }),
     setPackLicense: (req: SetLicenseRequest) => call<SetLicenseResult>("set_pack_license", { req }),
     setHiddenFormats: (formats) => call<string[]>("set_hidden_formats", { formats }),
+
+    // Pack management and licence detection (contract v5 §19.27, WP-78).
+    removePack: (req: RemovePackRequest) => call<RemovePackReport>("remove_pack", { req }),
+    restorePack: (req: RestorePackRequest) => call<RestorePackResult>("restore_pack", { req }),
+    editPack: (req: EditPackRequest) => call<EditPackResult>("edit_pack", { req }),
+    listRemovedPacks: () => call<RemovedPack[]>("list_removed_packs"),
+    detectLicenses: (apply, missingOnly) => call<DetectOutcome[]>("detect_licenses", { apply, missingOnly }),
+    refreshPack: (pack) => call<JobStatus>("refresh_pack", { pack }),
+    folderPath: (pack, folder) => call<string>("folder_path", { pack, folder }),
+    revealFolder: (pack, folder) => call<void>("reveal_folder", { pack, folder }),
 
     async onEvent(cb: (e: AppEvent) => void): Promise<Unlisten> {
       const a = await listen<AppEvent>("catalog-changed", (e) => cb(e.payload));

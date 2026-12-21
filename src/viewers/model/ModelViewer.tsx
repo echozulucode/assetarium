@@ -1,18 +1,35 @@
-import { Axis3d, Grid3x3, Pause, Play, RotateCcw, Waypoints } from "lucide-react";
+import { Axis3d, Box, Camera, Grid3x3, Pause, Play, RotateCcw, Waypoints } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AssetView, ClipSource } from "../../api/types";
 import { backend } from "../../app/backendRef";
 import { useElementSize } from "../../hooks/useElementSize";
 import { useApp } from "../../stores/appStore";
+import { toast } from "../../stores/uiStore";
 import { Notice, ToolButton } from "../ui";
 import { modelFormat, viewerUrl } from "../urls";
 import { buildClipChoices, clipOptionLabel, missingOnModelText } from "./clips";
-import { ModelEngine } from "./engine";
+import { type CameraPreset, ModelEngine } from "./engine";
 import { SupersededError, type ModelInfo } from "./session";
 
 const fmt = (n: number) => (Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(2));
 
-export function ModelViewer({ view }: { view: AssetView }) {
+const PRESETS: { id: CameraPreset; label: string }[] = [
+  { id: "front", label: "Front" },
+  { id: "back", label: "Back" },
+  { id: "left", label: "Left" },
+  { id: "right", label: "Right" },
+  { id: "top", label: "Top" },
+  { id: "iso", label: "3/4" },
+];
+const BACKGROUNDS: { id: string; label: string; hex: number }[] = [
+  { id: "dark", label: "Dark", hex: 0x0f1114 },
+  { id: "grey", label: "Grey", hex: 0x5a5f68 },
+  { id: "light", label: "Light", hex: 0xe8eaee },
+];
+
+/** `full`: the full-screen preview (contract v5 §19.27.5) adds camera presets, plain shading, a
+ *  background choice and a snapshot. */
+export function ModelViewer({ view, full = false }: { view: AssetView; full?: boolean }) {
   const v = view.viewer;
   const hostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ModelEngine | null>(null);
@@ -30,6 +47,8 @@ export function ModelViewer({ view }: { view: AssetView }) {
   const [unbound, setUnbound] = useState(0);
   const [azimuth, setAzimuth] = useState(0);
   const [clipTime, setClipTime] = useState(0);
+  const [plain, setPlain] = useState(false);
+  const [bgIdx, setBgIdx] = useState(0);
 
   const url = v.main ? viewerUrl(v.main, "model") : null;
   const format = modelFormat(v);
@@ -158,6 +177,30 @@ export function ModelViewer({ view }: { view: AssetView }) {
     setWire(!wire);
     eng()?.setWireframe(!wire);
   };
+  const togglePlain = () => {
+    setPlain(!plain);
+    eng()?.setPlain(!plain);
+  };
+  const nextBackground = () => {
+    const i = (bgIdx + 1) % BACKGROUNDS.length;
+    setBgIdx(i);
+    eng()?.setBackground(BACKGROUNDS[i].hex);
+  };
+  const snapshot = async () => {
+    const blob = await eng()?.snapshot();
+    if (!blob) return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      toast.success("Snapshot copied", "The current view is on the clipboard as a picture.");
+    } catch {
+      // No image clipboard here (browser preview): save it instead.
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${view.detail.name || "snapshot"}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }
+  };
   const togglePlay = () => {
     const e = eng();
     if (!e || !clipKey) return;
@@ -179,7 +222,21 @@ export function ModelViewer({ view }: { view: AssetView }) {
         <ToolButton label="Axes" active={axes} onClick={toggleAxes}><Axis3d size={13} /></ToolButton>
         <ToolButton label="Wireframe" active={wire} onClick={toggleWire}><Waypoints size={13} /></ToolButton>
         <ToolButton label="Reset view" onClick={() => eng()?.resetView()}><RotateCcw size={13} /></ToolButton>
+        {full && (
+          <>
+            <ToolButton label="Plain shading (no textures)" active={plain} onClick={togglePlain}><Box size={13} /></ToolButton>
+            <ToolButton label={`Background: ${BACKGROUNDS[bgIdx].label}`} onClick={nextBackground}>{BACKGROUNDS[bgIdx].label}</ToolButton>
+            <ToolButton label="Copy a snapshot of the view" onClick={() => void snapshot()}><Camera size={13} /></ToolButton>
+          </>
+        )}
       </div>
+      {full && (
+        <div className="absolute top-10 right-2 flex items-center gap-0.5 rounded-[7px] bg-bg/75 p-0.5 backdrop-blur-sm" role="group" aria-label="Camera">
+          {PRESETS.map((p) => (
+            <ToolButton key={p.id} label={`${p.label} view`} onClick={() => eng()?.setPreset(p.id)}>{p.label}</ToolButton>
+          ))}
+        </div>
+      )}
       <div className="absolute right-2 bottom-2 left-2 flex flex-col gap-1">
         {problem && <Notice>{problem}</Notice>}
         {dropped && (

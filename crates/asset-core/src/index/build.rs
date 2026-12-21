@@ -198,8 +198,30 @@ pub fn packs_dir(catalog: &Path) -> PathBuf {
     catalog.join(PACKS_DIR)
 }
 
-/// Pack folders under `<catalog>/packs/` whose name is a valid pack ID, sorted.
+/// Active packs: pack folders under `<catalog>/packs/` whose name is a valid pack ID and whose
+/// `pack.yaml` does not say `status: removed` (contract v5 §19.27.1), sorted. Index builds and
+/// every job over "all packs" use this list.
 pub fn list_pack_slugs(catalog: &Path) -> Result<Vec<String>, CoreError> {
+    Ok(list_all_pack_slugs(catalog)?
+        .into_iter()
+        .filter(|slug| !pack_removed(catalog, slug))
+        .collect())
+}
+
+/// The developer removed the pack (`pack.yaml` `status: removed`, §19.27.1). An unreadable
+/// `pack.yaml` counts as active, so the problem is reported where the pack is loaded.
+pub fn pack_removed(catalog: &Path, slug: &str) -> bool {
+    let path = packs_dir(catalog).join(slug).join("pack.yaml");
+    if !path.is_file() {
+        return false;
+    }
+    crate::pack::PackYaml::load(&path).is_ok_and(|p| p.is_removed())
+}
+
+/// Every pack folder under `<catalog>/packs/` whose name is a valid pack ID, removed packs
+/// included, sorted. ID and handle reservation reads these (§19.27.1): a removed pack's IDs and
+/// handles are never issued again.
+pub fn list_all_pack_slugs(catalog: &Path) -> Result<Vec<String>, CoreError> {
     let dir = packs_dir(catalog);
     let rd = match fs::read_dir(&dir) {
         Ok(rd) => rd,

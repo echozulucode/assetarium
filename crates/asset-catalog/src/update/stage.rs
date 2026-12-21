@@ -1781,6 +1781,7 @@ pub fn stage_update(
         seq,
         input,
     } = req;
+    crate::packs::refuse_removed(cfg, &pack)?;
     let st = load_pack(cfg, &pack)?;
     refuse_local_in_catalog(&st.catalog, &local_paths(cfg))?;
     let seq = check_version_rules(&pack, &st, &version, seq)?;
@@ -1955,6 +1956,7 @@ pub fn stage_regroup(
     allow_missing_refs: bool,
     env: StageEnv<'_>,
 ) -> Result<Staged, CatalogError> {
+    crate::packs::refuse_removed(cfg, pack)?;
     let st = load_pack(cfg, pack)?;
     refuse_local_in_catalog(&st.catalog, &local_paths(cfg))?;
     cfg.ensure_dirs()?;

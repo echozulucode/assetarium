@@ -6,6 +6,7 @@ import { isTypingTarget } from "../app/focus";
 import type { MoveKey } from "../lib/selection";
 import { useSelection } from "../stores/selectionStore";
 import { useUi } from "../stores/uiStore";
+import { useDialogs } from "../app/dialogs";
 
 const MOVE_KEYS: Record<string, MoveKey> = {
   ArrowLeft: "left",
@@ -67,6 +68,13 @@ export function useGalleryKeyboard(ctx: GalleryKeyboardContext): void {
           e.preventDefault();
           sel.clear();
         }
+        return;
+      }
+      // Shift+Enter: the full-screen preview of the focused asset (contract v5 §19.27.5).
+      if (e.key === "Enter" && e.shiftKey) {
+        e.preventDefault();
+        const id = sel.primary;
+        if (id) useDialogs.getState().openPreview(id);
         return;
       }
       if (e.key === "Enter") {
